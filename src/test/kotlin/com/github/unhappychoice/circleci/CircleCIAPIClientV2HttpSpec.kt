@@ -93,6 +93,7 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         MockWebServer().use { server ->
             server.start()
             val projectSlug = "gh/my-org/my-repo"
+            val path = "/api/v2/project/gh%2Fmy-org%2Fmy-repo/checkout-key"
             val cursor = "page +/=%& token"
             server.enqueue(MockResponse(body = """{"items":[],"next_page_token":"$cursor"}"""))
             server.enqueue(MockResponse(body = """{"items":[],"next_page_token":null}"""))
@@ -100,6 +101,7 @@ object CircleCIAPIClientV2HttpSpec : Spek({
 
             val firstPage = client.getProjectCheckoutKeys(projectSlug, digest = "sha256").blockingSingle()
             val firstRequest = requireNotNull(server.takeRequest(1, SECONDS)).url
+            assertEquals(path, firstRequest.encodedPath)
             assertEquals(setOf("digest"), firstRequest.queryParameterNames)
             assertEquals("sha256", firstRequest.queryParameter("digest"))
             assertEquals(cursor, firstPage.nextPageToken)
@@ -107,7 +109,7 @@ object CircleCIAPIClientV2HttpSpec : Spek({
             val nextPage = client.getProjectCheckoutKeys(projectSlug, digest = "sha256", pageToken = firstPage.nextPageToken)
                 .blockingSingle()
             val nextRequest = requireNotNull(server.takeRequest(1, SECONDS)).url
-            assertEquals("/api/v2/project/gh%2Fmy-org%2Fmy-repo/checkout-key", nextRequest.encodedPath)
+            assertEquals(path, nextRequest.encodedPath)
             assertEquals(setOf("digest", "page-token"), nextRequest.queryParameterNames)
             assertEquals("sha256", nextRequest.queryParameter("digest"))
             assertEquals(cursor, nextRequest.queryParameter("page-token"))
@@ -119,6 +121,13 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         val path = "/project/gh%2Fmy-org%2Fmy-repo/checkout-key"
         withResponse("""{"items":[]}""", "GET", path) { client ->
             client.getProjectCheckoutKeys("gh/my-org/my-repo").blockingSingle()
+        }
+    }
+
+    test("lists a page of project checkout keys with a cursor and no digest") {
+        val path = "/project/gh%2Fmy-org%2Fmy-repo/checkout-key?page-token=next-page"
+        withResponse("""{"items":[]}""", "GET", path) { client ->
+            client.getProjectCheckoutKeys("gh/my-org/my-repo", digest = null, pageToken = "next-page").blockingSingle()
         }
     }
 
