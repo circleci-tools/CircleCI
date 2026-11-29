@@ -3,6 +3,7 @@ package com.github.unhappychoice.circleci
 import com.github.unhappychoice.circleci.v2.response.Artifact
 import com.github.unhappychoice.circleci.v2.response.PipelineParametersDeserializer
 import com.github.unhappychoice.circleci.v2.response.PipelineValues
+import com.github.unhappychoice.circleci.v2.response.PolicyBundleAdapterFactory
 import com.google.gson.FieldNamingPolicy
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonDeserializer
@@ -188,6 +189,7 @@ class CircleCIAPIClient private constructor(
     GsonBuilder()
       .setDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSSSS'Z'")
       .registerTypeAdapter(PipelineValues::class.java, pipelineValuesDeserializer)
+      .registerTypeAdapterFactory(PolicyBundleAdapterFactory)
       .registerTypeAdapter(
         OffsetDateTime::class.java,
         JsonDeserializer<OffsetDateTime> { json, _, _ -> OffsetDateTime.parse(json.asString) }

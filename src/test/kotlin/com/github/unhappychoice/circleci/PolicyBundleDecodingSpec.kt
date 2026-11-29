@@ -22,10 +22,30 @@ object PolicyBundleDecodingSpec : Spek({
         }
     }
 
-    test("rejects duplicate policy names even when the first value is null") {
+    test("replaces a null policy in the current bundle") {
+        assertPolicyBundle(
+            "/api/v2/owner/owner-id/context/config/policy-bundle",
+            """{"require-tests":null,"require-tests":[]}""",
+            mapOf("require-tests" to emptyList())
+        ) {
+            it.getPolicyBundle("owner-id", "config").blockingFirst()
+        }
+    }
+
+    test("replaces a null policy in a decision log bundle encoded as entries") {
+        assertPolicyBundle(
+            "/api/v2/owner/owner-id/context/config/decision/decision-id/policy-bundle",
+            """[["require-tests",null],["require-tests",[]]]""",
+            mapOf("require-tests" to emptyList())
+        ) {
+            it.getDecisionLogPolicyBundle("owner-id", "config", "decision-id").blockingFirst()
+        }
+    }
+
+    test("rejects duplicate policy names when the first value is non-null") {
         MockWebServer().use { server ->
             server.start()
-            server.enqueue(MockResponse(body = """{"require-tests":null,"require-tests":[]}"""))
+            server.enqueue(MockResponse(body = """{"require-tests":[],"require-tests":null}"""))
             val client = CircleCIAPIClient("token", server.url("/api/").toString()).clientV2()
 
             client.getPolicyBundle("owner-id", "config").test().assertFailure(JsonSyntaxException::class.java)
@@ -33,13 +53,18 @@ object PolicyBundleDecodingSpec : Spek({
     }
 })
 
-private fun assertPolicyBundle(path: String, read: (CircleCIAPIClientV2) -> PolicyBundle) {
+private fun assertPolicyBundle(
+    path: String,
+    body: String = bundleJson,
+    expected: PolicyBundle = expectedBundle,
+    read: (CircleCIAPIClientV2) -> PolicyBundle
+) {
     MockWebServer().use { server ->
         server.start()
-        server.enqueue(MockResponse(headers = headersOf("Content-Type", "application/json"), body = bundleJson))
+        server.enqueue(MockResponse(headers = headersOf("Content-Type", "application/json"), body = body))
         val client = CircleCIAPIClient("token", server.url("/api/").toString()).clientV2()
 
-        assertEquals(expectedBundle, read(client))
+        assertEquals(expected, read(client))
         val request = server.takeRequest()
         assertEquals("GET", request.method)
         assertEquals(path, request.target)
