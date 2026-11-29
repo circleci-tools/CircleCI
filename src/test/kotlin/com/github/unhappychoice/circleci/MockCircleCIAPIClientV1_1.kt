@@ -137,8 +137,8 @@ class MockCircleCIAPIClientV1_1: CircleCIAPIClientV1_1 {
         return Observable.just(EnvironmentVariable(name = request.name, value = "xxxx"))
     }
 
-    override fun deleteSshKey(vcsType: String, userName: String, project: String, request: DeleteSshKeyRequest): Observable<Unit> {
-        return Observable.just(Unit)
+    override fun deleteSshKey(vcsType: String, userName: String, project: String, request: DeleteSshKeyRequest): Completable {
+        return Completable.complete()
     }
 
     override fun deleteEnvironmentVariable(vcsType: String, userName: String, project: String, name: String): Observable<Unit> {

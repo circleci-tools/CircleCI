@@ -211,13 +211,15 @@ suspend fun printLogin(token: String) {
 `waitForRun` already returns a `Single`, so `kotlinx-coroutines-rx3`'s own `Single<T>.await()`
 extension covers it directly; no extra wrapper is needed for that one case.
 
-### Legacy SSH key creation
+### Legacy SSH key creation and deletion
 
-The V1 and V1.1 `addSshKey` methods return an RxJava 3 `Completable`.
-Use `blockingAwait()` or a completion callback to handle success. The methods
-complete when CircleCI returns a successful HTTP response, including an empty
-response, and HTTP failures still reach the error handler. Update explicit return
-types and custom client overrides from `Observable<SSHKey>` to `Completable`.
+The V1 and V1.1 `addSshKey` and `deleteSshKey` methods return an RxJava 3
+`Completable`. Use `await()` in coroutines, `blockingAwait()`, or a completion
+callback to handle success. The methods complete when CircleCI returns a
+successful HTTP response, including an empty response. HTTP failures still reach
+the error handler. Update explicit return types and custom client overrides to
+`Completable` from `Observable<SSHKey>` for `addSshKey` and `Observable<Unit>`
+for `deleteSshKey`.
 
 ### V2 context environment variables
 

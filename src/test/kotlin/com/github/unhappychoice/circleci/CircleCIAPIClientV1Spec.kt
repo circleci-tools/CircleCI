@@ -241,10 +241,9 @@ object CircleCIAPIClientV1Spec: Spek({
       expectNotNull(envVar)
     }
 
-    test("#deleteSshKey() should return response") {
+    test("#deleteSshKey() should complete") {
       val request = DeleteSshKeyRequest("fingerprint", "hostname")
-      val subscriber = client.deleteSshKey(userName, project, request).test()
-      expect(subscriber.isFinished()).to.be.`true`
+      client.deleteSshKey(userName, project, request).test().assertResult()
     }
 
     test("#deleteEnvironmentVariable() should return response") {
@@ -482,10 +481,9 @@ object CircleCIAPIClientV1Spec: Spek({
       expectNotNull(envVar)
     }
 
-    test("#deleteSshKey() should return response") {
+    test("#deleteSshKey() should complete") {
       val request = DeleteSshKeyRequest("fingerprint", "hostname")
-      val subscriber = client1_1.deleteSshKey(vcsType, userName, project, request).test()
-      expect(subscriber.isFinished()).to.be.`true`
+      client1_1.deleteSshKey(vcsType, userName, project, request).test().assertResult()
     }
 
     test("#deleteEnvironmentVariable() should return response") {

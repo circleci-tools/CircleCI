@@ -2,7 +2,8 @@ package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v1.request.DeleteSshKeyRequest
 import com.google.gson.JsonParser
-import io.reactivex.rxjava3.core.Observable
+import io.reactivex.rxjava3.core.Completable
+import kotlinx.coroutines.runBlocking
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -19,8 +20,22 @@ object LegacyDeleteSshKeyHttpSpec : Spek({
   val request = DeleteSshKeyRequest(fingerprint = "xx:xx:xx:xx:xx:xx:xx:xx:xx:xx:xx:xx:xx:xx:xx:xx", hostname = "example.com")
   val expectedBody = """{"fingerprint":"${request.fingerprint}","hostname":"${request.hostname}"}"""
 
-  fun checkEndpoint(path: String, deleteSshKey: (CircleCIAPIClient) -> Observable<Unit>) {
-    test("DELETE $path sends the fingerprint and hostname as a JSON body") {
+  fun checkEndpoint(path: String, deleteSshKey: (CircleCIAPIClient) -> Completable) {
+    listOf(200, 204).forEach { status ->
+      test("DELETE $path completes when awaiting an empty HTTP $status response") {
+        MockWebServer().use { server ->
+          server.start()
+          server.enqueue(MockResponse(code = status))
+          val client = CircleCIAPIClient("test-token", server.url("/api/").toString())
+
+          runBlocking { deleteSshKey(client).await() }
+
+          assertEquals(1, server.requestCount)
+        }
+      }
+    }
+
+    test("DELETE $path sends the fingerprint and hostname as JSON and exposes HTTP 403") {
       MockWebServer().use { server ->
         server.start()
         val body = """{"message":"Forbidden"}"""
