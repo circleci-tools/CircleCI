@@ -51,6 +51,21 @@ object ArtifactDownloadConcurrencySpec : Spek({
         }
     }
 
+    test("skips a nested download disposed on subscription") {
+        artifactServer().use { origin ->
+            origin.enqueue(MockResponse(body = "outer"))
+            origin.enqueue(MockResponse(body = "inner"))
+            val api = artifactClient(origin)
+
+            api.downloadArtifact(artifactAt(origin, "/outer")) { outer ->
+                api.downloadArtifact(artifactAt(origin, "/inner")) { it.read() }
+                    .test(true).assertNoValues().assertNoErrors().assertNotComplete()
+                outer.reader().readText()
+            }.test().awaitDone(10, SECONDS).assertResult("outer")
+            assertEquals(1, origin.requestCount)
+        }
+    }
+
     test("rejects nested downloads when all workers are consuming artifacts") {
         artifactServer().use { origin ->
             repeat(ARTIFACT_DOWNLOAD_LIMIT) { origin.enqueue(MockResponse(body = "outer")) }
