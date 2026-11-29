@@ -1,6 +1,5 @@
 package com.github.unhappychoice.circleci
 
-import com.github.unhappychoice.circleci.v2.response.PipelineConfig
 import com.google.gson.JsonSyntaxException
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -10,21 +9,26 @@ import retrofit2.HttpException
 import java.util.concurrent.TimeUnit.SECONDS
 
 object PipelineConfigHttpSpec : Spek({
-    test("getPipelineConfigById requests and decodes the source and compiled configuration") {
+    test("getPipelineConfigById decodes all four YAML fields and redacts them from toString") {
         val body = """
             {
-              "source": "version: 2.1\n",
-              "compiled": "version: 2\n",
-              "setup-config": "setup: true\n",
-              "compiled-setup-config": "version: 2\nsetup: true\n"
+              "source": "version: 2.1\ncredential: dummy-source-token\n",
+              "compiled": "version: 2\ncredential: dummy-compiled-token\n",
+              "setup-config": "setup: true\ncredential: dummy-setup-token\n",
+              "compiled-setup-config": "setup: true\ncredential: dummy-compiled-setup-token\n"
             }
         """.trimIndent()
 
         withConfigResponse(MockResponse(body = body)) { client, server ->
             val config = client.getPipelineConfigById("pipeline-id").blockingSingle()
+            assertEquals("version: 2.1\ncredential: dummy-source-token\n", config.source)
+            assertEquals("version: 2\ncredential: dummy-compiled-token\n", config.compiled)
+            assertEquals("setup: true\ncredential: dummy-setup-token\n", config.setupConfig)
+            assertEquals("setup: true\ncredential: dummy-compiled-setup-token\n", config.compiledSetupConfig)
             assertEquals(
-                PipelineConfig("version: 2.1\n", "version: 2\n", "setup: true\n", "version: 2\nsetup: true\n"),
-                config
+                "PipelineConfig(source=[REDACTED], compiled=[REDACTED], " +
+                    "setupConfig=[REDACTED], compiledSetupConfig=[REDACTED])",
+                config.toString()
             )
             val request = server.takeRequest(1, SECONDS)
             assertEquals("GET", request?.method)
