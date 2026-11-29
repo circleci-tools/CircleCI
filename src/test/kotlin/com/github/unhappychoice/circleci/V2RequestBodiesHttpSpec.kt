@@ -4,6 +4,8 @@ import com.github.unhappychoice.circleci.v2.request.CreateProjectRequest
 import com.github.unhappychoice.circleci.v2.request.TriggerPipelineRunRequest
 import com.github.unhappychoice.circleci.v2.request.UpdateScheduleParameters
 import com.github.unhappychoice.circleci.v2.request.UpdateWebhookRequest
+import com.github.unhappychoice.circleci.v2.response.Project
+import com.google.gson.JsonParseException
 import com.google.gson.JsonParser
 import io.reactivex.rxjava3.core.Observable
 import mockwebserver3.MockResponse
@@ -20,11 +22,46 @@ object V2RequestBodiesHttpSpec : Spek({
         ) { it.triggerPipelineRun("gh", "example", "project", TriggerPipelineRunRequest(definitionId = definitionId)) }
     }
 
-    test("createProject sends the project name") {
+    test("createProject posts to the organization and returns project data") {
+        val project = Project(
+            "gh/example/project", "project", "project-id", "example", "gh/example", "org-id",
+            Project.VcsInfo("https://github.com/example/project", "GitHub", "main")
+        )
+        assertRequest(
+            "POST", "/api/v2/organization/gh%2Fexample/project", """{"name":"project"}""",
+            response = MockResponse(body = projectResponse)
+        ) { client ->
+            client.createProject("gh/example", CreateProjectRequest("project")).doOnNext { assertEquals(project, it) }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    test("createProject with legacy arguments uses the organization route") {
+        assertRequest(
+            "POST", "/api/v2/organization/gh%2Fexample/project", """{"name":"project"}""",
+            response = MockResponse(body = projectResponse)
+        ) { it.createProject("gh", "example", "project", CreateProjectRequest("project")) }
+    }
+
+    test("createProject rejects a legacy settings response") {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse(body = legacySettingsResponse))
+            val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
+
+            client.createProject("org-id", CreateProjectRequest("project")).test()
+                .assertError(JsonParseException::class.java).assertNoValues().assertNotComplete()
+        }
+    }
+
+    test("createProjectLegacy returns settings from the project-scoped route") {
         assertRequest(
             "POST", "/api/v2/project/gh/example/project", """{"name":"project"}""",
-            response = MockResponse(code = 201, body = """{"id":"project-id"}""")
-        ) { it.createProject("gh", "example", "project", CreateProjectRequest(name = "project")) }
+            response = MockResponse(code = 201, body = legacySettingsResponse)
+        ) { client ->
+            client.createProjectLegacy("gh", "example", "project", CreateProjectRequest("project"))
+                .doOnNext { assertEquals(true, it.advanced.autocancelBuilds) }
+        }
     }
 
     test("updateSchedule sends an empty JSON object when all fields are omitted") {
@@ -45,6 +82,24 @@ object V2RequestBodiesHttpSpec : Spek({
         }
     }
 })
+
+private val projectResponse = """
+    {
+        "id": "project-id",
+        "name": "project",
+        "slug": "gh/example/project",
+        "organization_name": "example",
+        "organization_slug": "gh/example",
+        "organization_id": "org-id",
+        "vcs_info": {
+            "vcs_url": "https://github.com/example/project",
+            "provider": "GitHub",
+            "default_branch": "main"
+        }
+    }
+""".trimIndent()
+
+private const val legacySettingsResponse = """{"advanced":{"autocancel_builds":true}}"""
 
 private fun assertRequest(
     method: String,
