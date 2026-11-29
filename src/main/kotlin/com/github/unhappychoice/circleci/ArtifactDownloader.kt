@@ -13,9 +13,11 @@ import okhttp3.Response
 import java.io.IOException
 import java.io.InputStream
 import java.net.ProtocolException
+import java.time.Duration
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit.MILLISECONDS
 
 internal class ArtifactDownloader(
   transport: OkHttpClient,
@@ -23,13 +25,20 @@ internal class ArtifactDownloader(
   private val token: String,
   private val allowCloudArtifactHosts: Boolean
 ) {
-  fun <T : Any> download(artifact: Artifact, consume: (InputStream) -> T): Single<T> = Single.defer {
+  fun <T : Any> download(
+    artifact: Artifact,
+    transferTimeout: Duration?,
+    consume: (InputStream) -> T
+  ): Single<T> = Single.defer {
+    val timeoutMillis = transferTimeout?.toMillis()
+    require(timeoutMillis == null || timeoutMillis > 0) { "Artifact transfer timeout must be at least 1 ms" }
     val onDownloadWorker = Thread.currentThread() is ArtifactDownloadThread
     val download = Single.create<T> { emitter ->
       val result = try {
         withDownloadSlot(onDownloadWorker) {
           if (emitter.isDisposed) return@create
           val call = client.newCall(artifactRequest(artifact))
+          if (timeoutMillis != null) call.timeout().timeout(timeoutMillis, MILLISECONDS)
           emitter.setCancellable(call::cancel)
           if (emitter.isDisposed) return@create
           call.execute().use {
@@ -57,12 +66,14 @@ internal class ArtifactDownloader(
   }
 
   private val client = transport.newBuilder()
+    .callTimeout(transport.callTimeoutMillis.toLong().takeIf { it > 0 } ?: DEFAULT_ARTIFACT_TIMEOUT_MILLIS, MILLISECONDS)
     .followRedirects(false)
     .addInterceptor(ArtifactRedirectInterceptor)
     .build()
 }
 
 internal const val ARTIFACT_DOWNLOAD_LIMIT = 8
+private val DEFAULT_ARTIFACT_TIMEOUT_MILLIS = Duration.ofMinutes(5).toMillis()
 
 private val artifactDownloadSlots = Semaphore(ARTIFACT_DOWNLOAD_LIMIT)
 

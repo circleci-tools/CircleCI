@@ -16,6 +16,7 @@ import retrofit2.converter.gson.GsonConverterFactory
 import java.io.InputStream
 import java.net.URI
 import java.net.URISyntaxException
+import java.time.Duration
 import java.time.OffsetDateTime
 
 class CircleCIAPIClient private constructor(
@@ -92,10 +93,21 @@ class CircleCIAPIClient private constructor(
    * If all slots are busy, it receives a [java.util.concurrent.RejectedExecutionException].
    * The stream is valid only during [consume] and is closed before success or failure is
    * delivered on the RxJava I/O scheduler. Disposing a queued download never starts it.
-   * Disposing an active download cancels the call.
+   * Disposing an active download cancels the call. The transfer has a five-minute timeout
+   * that includes reading the response body and begins after a download slot is acquired.
    */
   fun <T : Any> downloadArtifact(artifact: Artifact, consume: (InputStream) -> T): Single<T> =
-    Single.defer { artifactDownloader.download(artifact, consume) }
+    Single.defer { artifactDownloader.download(artifact, null, consume) }
+
+  /**
+   * Downloads an artifact with a custom HTTP transfer timeout, including response body reads.
+   * [transferTimeout] must be at least one millisecond. Time spent queued is excluded.
+   */
+  fun <T : Any> downloadArtifact(
+    artifact: Artifact,
+    transferTimeout: Duration,
+    consume: (InputStream) -> T
+  ): Single<T> = Single.defer { artifactDownloader.download(artifact, transferTimeout, consume) }
 
   private val artifactDownloader by lazy {
     ArtifactDownloader(transport, baseUrl.toHttpUrl(), headerToken(), allowCloudArtifactHosts)
