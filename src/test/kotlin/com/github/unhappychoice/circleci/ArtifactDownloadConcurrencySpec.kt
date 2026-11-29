@@ -48,6 +48,39 @@ object ArtifactDownloadConcurrencySpec : Spek({
         }
     }
 
+    test("preserves a configured transport call timeout for artifact downloads") {
+        artifactServer().use { origin ->
+            origin.enqueue(MockResponse(body = "ok"))
+            val timeout = Duration.ofMinutes(2)
+            val transport = artifactTransport().newBuilder()
+                .callTimeout(timeout)
+                .addInterceptor { chain ->
+                    assertEquals(timeout.toNanos(), chain.call().timeout().timeoutNanos())
+                    chain.proceed(chain.request())
+                }
+                .build()
+            val api = CircleCIAPIClient("test-token", origin.url("/api/").toString(), transport)
+
+            api.downloadArtifact(artifactAt(origin, "/artifact")) { it.reader().readText() }
+                .test().awaitDone(5, SECONDS).assertResult("ok")
+        }
+    }
+
+    test("rejects transfer timeouts below one millisecond before sending a request") {
+        artifactServer().use { origin ->
+            val api = artifactClient(origin)
+            val artifact = artifactAt(origin, "/artifact")
+
+            listOf(Duration.ofMillis(-1), Duration.ZERO, Duration.ofNanos(999_999)).forEach { timeout ->
+                api.downloadArtifact(artifact, timeout) { it.readBytes() }.test().awaitDone(5, SECONDS)
+                    .assertError {
+                        it is IllegalArgumentException && it.message == "Artifact transfer timeout must be at least 1 ms"
+                    }
+            }
+            assertEquals(0, origin.requestCount)
+        }
+    }
+
     test("times out a progressing body and starts a queued download from another client") {
         artifactServer().use { origin ->
             val releaseHeld = CountDownLatch(1)
