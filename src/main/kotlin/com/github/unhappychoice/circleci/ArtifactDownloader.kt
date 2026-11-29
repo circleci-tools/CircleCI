@@ -46,7 +46,7 @@ internal class ArtifactDownloader(
       emitter.onSuccess(result)
     }
     if (onDownloadWorker) download else download.subscribeOn(artifactDownloadScheduler)
-  }
+  }.observeOn(Schedulers.io())
 
   private fun artifactRequest(artifact: Artifact): Request {
     val url = artifact.url.toHttpUrlOrNull()
