@@ -276,6 +276,8 @@ versions and other V2 endpoints is unverified.
 
 ## Installation
 
+### JitPack
+
 ```groovy
 allprojects {
     repositories {
@@ -284,6 +286,25 @@ allprojects {
 }
 dependencies {
     implementation 'com.github.circleci-tools:circleci:2.1.2'
+}
+```
+
+### Build from source
+
+To use the RxJava 3 build from `master`, clone this repository and run the
+Gradle wrapper from its root with JDK 21:
+
+```sh
+./gradlew publishToMavenLocal currentVersion
+```
+
+In your application, add `mavenLocal()` and `mavenCentral()` to the repositories
+used to resolve dependencies. Then use the generated version reported by
+`currentVersion` in your dependency declaration:
+
+```groovy
+dependencies {
+    implementation 'com.github.circleci-tools:circleci:<version>'
 }
 ```
 
