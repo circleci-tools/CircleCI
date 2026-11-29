@@ -2,6 +2,8 @@ package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v3.response.RunResponse
 import io.reactivex.rxjava3.core.Observable
+import io.reactivex.rxjava3.schedulers.Schedulers
+import io.reactivex.rxjava3.schedulers.TestScheduler
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -15,6 +17,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit.MILLISECONDS
 import java.util.concurrent.TimeUnit.SECONDS
 import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -39,7 +42,9 @@ object RunPollingConcurrencySpec : Spek({
             val client = CircleCIAPIClient("test-token", baseUrl).clientV3()
             val asynchronous = CircleCIAPIClient.async("test-token", baseUrl).clientV3()
             val delegate = CircleCIAPIClient("test-token", baseUrl).clientV3()
-            val decorated = object : CircleCIAPIClientV3 by delegate {}
+            val decorated = object : CircleCIAPIClientV3 by delegate {
+                override fun getRun(id: String): Observable<RunResponse> = Observable.defer { delegate.getRun(id) }
+            }
             val clients = listOf(client, decorated)
             val held = (0 until SYNCHRONOUS_POLL_LIMIT).map {
                 clients[it % clients.size].waitForRun("held-$it", 1.minutes, 1.minutes).test()
@@ -48,13 +53,21 @@ object RunPollingConcurrencySpec : Spek({
                 val targets = held.map { server.takeRequest(5, SECONDS)?.target }.toSet()
                 assertEquals(heldTargets.toSet(), targets)
 
-                val expired = decorated.waitForRun("expired", 1.minutes, 1.seconds).test()
-                val disposed = decorated.waitForRun("disposed", 1.minutes, 1.minutes).test()
-                val active = decorated.waitForRun("active", 1.minutes, 1.minutes).test()
+                val requests = Schedulers.trampoline()
+                val timers = TestScheduler()
+                val now = AtomicLong()
+                val expired = decorated.waitForRun(
+                    "expired", 1.minutes, 1.seconds, requests, timers, nanoTime = now::get
+                ).test()
+                val disposed = decorated.waitForRun("disposed", 1.minutes, 1.minutes, requests, timers).test()
+                val active = decorated.waitForRun("active", 1.minutes, 1.minutes, requests, timers).test()
                 try {
                     disposed.dispose()
-                    expired.awaitDone(5, SECONDS).assertFailure(TimeoutException::class.java)
+                    now.set(1.seconds.inWholeNanoseconds)
                     assertNull(server.takeRequest(200, MILLISECONDS))
+
+                    decorated.getRun("standalone").test().assertComplete().assertNoErrors().assertValueCount(1)
+                    assertEquals("/api/v3/runs/standalone", server.takeRequest(5, SECONDS)?.target)
 
                     asynchronous.waitForRun("async", 1.minutes, 5.seconds).test()
                         .awaitDone(5, SECONDS)
@@ -64,6 +77,9 @@ object RunPollingConcurrencySpec : Spek({
                     releaseFirst.countDown()
                     assertEquals("/api/v3/runs/active", server.takeRequest(5, SECONDS)?.target)
                     active.awaitDone(5, SECONDS).assertComplete().assertNoErrors().assertValueCount(1)
+                    expired.assertEmpty()
+                    timers.advanceTimeBy(1, SECONDS)
+                    expired.assertFailure(TimeoutException::class.java)
                     disposed.assertEmpty()
                     assertNull(server.takeRequest(200, MILLISECONDS))
                 } finally {
