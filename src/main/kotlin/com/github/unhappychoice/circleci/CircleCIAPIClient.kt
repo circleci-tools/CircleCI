@@ -181,6 +181,7 @@ class CircleCIAPIClient private constructor(
     GsonBuilder()
       .setFieldNamingPolicy(FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES)
       .setDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSXXX")
+      .registerTypeAdapterFactory(StringMapAdapterFactory)
       .create()
   )
 
@@ -188,6 +189,7 @@ class CircleCIAPIClient private constructor(
     GsonBuilder()
       .setDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSSSS'Z'")
       .registerTypeAdapter(PipelineValues::class.java, pipelineValuesDeserializer)
+      .registerTypeAdapterFactory(StringMapAdapterFactory)
       .registerTypeAdapter(
         OffsetDateTime::class.java,
         JsonDeserializer<OffsetDateTime> { json, _, _ -> OffsetDateTime.parse(json.asString) }
