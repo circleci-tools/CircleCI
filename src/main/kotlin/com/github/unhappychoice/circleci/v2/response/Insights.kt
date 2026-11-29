@@ -135,9 +135,9 @@ data class WorkflowSummary(
 data class TestMetricsResponse(
     @SerializedName("average_test_count") val averageTestCount: Long,
     @SerializedName("most_failed_tests") val mostFailedTests: List<FailedTest>,
-    @SerializedName("most_failed_tests_extra") val mostFailedTestsExtra: Int,
+    @SerializedName("most_failed_tests_extra") val mostFailedTestsExtra: Long,
     @SerializedName("slowest_tests") val slowestTests: List<SlowTest>,
-    @SerializedName("slowest_tests_extra") val slowestTestsExtra: Int,
+    @SerializedName("slowest_tests_extra") val slowestTestsExtra: Long,
     @SerializedName("total_test_runs") val totalTestRuns: Long,
     @SerializedName("test_runs") val testRuns: List<TestRun>
 ) {
