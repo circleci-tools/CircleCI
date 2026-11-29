@@ -154,7 +154,7 @@ interface CircleCIAPIClientV1 {
   fun deleteCache(
     @Path("username") userName: String,
     @Path("project") project: String
-  ): Observable<Unit>
+  ): Completable
 
   /**
    * POST: /project/:username/:project/ssh-key
@@ -213,7 +213,7 @@ interface CircleCIAPIClientV1 {
     @Path("username") userName: String,
     @Path("project") project: String,
     @Path("fingerprint") fingerprint: String
-  ): Observable<Unit>
+  ): Completable
 
   /**
    * POST: /user/ssh-key
@@ -326,5 +326,5 @@ interface CircleCIAPIClientV1 {
     @Path("username") userName: String,
     @Path("project") project: String,
     @Path("name") name: String
-  ): Observable<Unit>
+  ): Completable
 }
