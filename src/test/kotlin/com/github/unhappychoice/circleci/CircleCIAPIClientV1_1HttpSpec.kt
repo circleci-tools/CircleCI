@@ -44,6 +44,14 @@ object CircleCIAPIClientV1_1HttpSpec: Spek({
     }
   }
 
+  test("#getMe() should replace null values in project maps") {
+    val body = """{"projects":{"example":null,"example":{"build_num":null,"build_num":42}}}"""
+    withResponse(200, body) { client ->
+      val user = client.getMe().blockingSingle()
+      assertEquals(mapOf("build_num" to 42.0), user.projects["example"])
+    }
+  }
+
   group("checkout key issuance time") {
     val checkoutKeysPath = "/api/v1.1/project/github/octocat/example/checkout-key"
     val checkoutKeyBody = checkoutKeyFixture("checkout_key.json")

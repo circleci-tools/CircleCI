@@ -1,0 +1,62 @@
+package com.github.unhappychoice.circleci
+
+import com.google.gson.Gson
+import com.google.gson.JsonSyntaxException
+import com.google.gson.TypeAdapter
+import com.google.gson.TypeAdapterFactory
+import com.google.gson.reflect.TypeToken
+import com.google.gson.stream.JsonReader
+import com.google.gson.stream.JsonToken
+import com.google.gson.stream.JsonWriter
+import java.lang.reflect.ParameterizedType
+
+internal object StringMapAdapterFactory : TypeAdapterFactory {
+    override fun <T> create(gson: Gson, type: TypeToken<T>): TypeAdapter<T>? {
+        if (type.rawType != Map::class.java) return null
+        val mapType = type.type as? ParameterizedType ?: return null
+        val (keyType, valueType) = mapType.actualTypeArguments
+        if (keyType != String::class.java) return null
+
+        val delegate = gson.getDelegateAdapter(this, type)
+        val keys = gson.getAdapter(String::class.java)
+        val values = gson.getAdapter(TypeToken.get(valueType))
+        return object : TypeAdapter<T>() {
+            override fun read(reader: JsonReader): T {
+                @Suppress("UNCHECKED_CAST")
+                return readMap(reader, keys, values) as T
+            }
+
+            override fun write(writer: JsonWriter, value: T) = delegate.write(writer, value)
+        }.nullSafe()
+    }
+
+    private fun readMap(
+        reader: JsonReader,
+        keys: TypeAdapter<String>,
+        values: TypeAdapter<*>
+    ): Map<String, Any?> {
+        val map = linkedMapOf<String, Any?>()
+        if (reader.peek() == JsonToken.BEGIN_ARRAY) {
+            reader.beginArray()
+            while (reader.hasNext()) {
+                reader.beginArray()
+                putEntry(map, keys.read(reader), values.read(reader))
+                reader.endArray()
+            }
+            reader.endArray()
+        } else {
+            reader.beginObject()
+            while (reader.hasNext()) {
+                putEntry(map, reader.nextName(), values.read(reader))
+            }
+            reader.endObject()
+        }
+        return map
+    }
+
+    private fun putEntry(map: MutableMap<String, Any?>, key: String?, value: Any?) {
+        if (key == null) throw NullPointerException("key == null")
+        // Gson 2.13 treated a previous null value as absent during duplicate detection.
+        if (map.put(key, value) != null) throw JsonSyntaxException("duplicate key: $key")
+    }
+}
