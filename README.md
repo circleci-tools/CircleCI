@@ -44,6 +44,17 @@ CircleCI Cloud (`https://circleci.com/api/v2/`). The `CircleCIAPIClient.async(to
 on master uses the same URL.
 For example, `getMe()` sends the supplied token to `https://circleci.com/api/v2/me`.
 
+## Configuration
+
+Pass the personal API token to `CircleCIAPIClient(token)` for CircleCI Cloud.
+On master, pass the instance's token and HTTPS origin to `server(token, instanceUrl)`
+for [CircleCI Server](#circleci-server-on-master). Use `async` or `serverAsync`
+on master to make asynchronous HTTP calls.
+
+The examples read `CIRCLECI_TOKEN` and, for Server, `CIRCLECI_SERVER_URL` from
+the application's environment. The library takes these values as arguments,
+so the application can supply them from its own configuration.
+
 ## Asynchronous calls on master
 
 When using a build from the master branch, use the same `token` from the quick start:
