@@ -29,18 +29,21 @@ internal val redactionMetadataCache: ClassValue<List<RedactionField>> = object :
 
 private fun resolveRedactionFields(kClass: KClass<*>): List<RedactionField> {
     val properties = kClass.memberProperties.associateBy { it.name }
-    val parameterNames = kClass.primaryConstructor?.parameters?.mapNotNull { it.name } ?: properties.keys
+    val orderedProperties = kClass.primaryConstructor?.let { constructor ->
+        constructor.parameters.mapNotNull { properties[it.name] }
+    } ?: properties.values
 
-    return parameterNames.map { name ->
-        val property = properties.getValue(name)
+    return orderedProperties.map { property ->
         property.isAccessible = true
-        RedactionField(name, property, property.annotations.any { it is Redacted })
+        RedactionField(property.name, property, property.annotations.any { it is Redacted })
     }
 }
 
 /**
- * Renders [instance] the same way a data class' generated `toString()` would, except that any
- * primary constructor property annotated with [Redacted] is rendered as `[REDACTED]`.
+ * Renders member properties matching primary constructor parameters in parameter order.
+ * Parameters without a matching property are skipped. For classes without a primary
+ * constructor, all member properties are rendered. Properties annotated with [Redacted]
+ * are rendered as `[REDACTED]`.
  */
 fun redactedToString(instance: Any): String {
     val kClass = instance::class
