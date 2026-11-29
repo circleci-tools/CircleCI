@@ -5,6 +5,7 @@ import com.github.unhappychoice.circleci.v2.request.TriggerPipelineRunRequest
 import com.github.unhappychoice.circleci.v2.request.UpdateScheduleParameters
 import com.github.unhappychoice.circleci.v2.request.UpdateWebhookRequest
 import com.github.unhappychoice.circleci.v2.response.Project
+import com.google.gson.Gson
 import com.google.gson.JsonParseException
 import com.google.gson.JsonParser
 import io.reactivex.rxjava3.core.Observable
@@ -52,6 +53,13 @@ object V2RequestBodiesHttpSpec : Spek({
             client.createProject("org-id", CreateProjectRequest("project")).test()
                 .assertError(JsonParseException::class.java).assertNoValues().assertNotComplete()
         }
+    }
+
+    test("Project serializes with the API response field names") {
+        val gson = Gson()
+        val project = gson.fromJson(projectResponse, Project::class.java)
+
+        assertEquals(JsonParser.parseString(projectResponse), gson.toJsonTree(project))
     }
 
     test("createProjectLegacy returns settings from the project-scoped route") {
