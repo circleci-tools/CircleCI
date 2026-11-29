@@ -1,19 +1,28 @@
 package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v1.request.AddSshKeyRequest
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit.MILLISECONDS
 import java.util.concurrent.TimeUnit.SECONDS
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
 import mockwebserver3.SocketEffect
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.spekframework.spek2.Spek
@@ -74,6 +83,48 @@ object CoroutineExtensionsSpec : Spek({
             runBlocking { client.client().addSshKey("example-org", "example-project", request).await() }
 
             assertEquals("POST", server.takeRequest().method)
+        }
+    }
+
+    test("await queues excess synchronous calls until a worker becomes available") {
+        val capacity = 8
+        val callCount = capacity + 2
+        val responsePermits = Semaphore(0)
+        val workers = ConcurrentHashMap.newKeySet<Thread>()
+        MockWebServer().use { server ->
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    responsePermits.acquire()
+                    return MockResponse(body = """{"id":"user-id","login":"octocat","name":"The Octocat"}""")
+                }
+            }
+            server.start()
+            val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
+            runBlocking {
+                val calls = List(callCount) { index ->
+                    async(start = CoroutineStart.UNDISPATCHED) {
+                        val call = client.getMe().doOnSubscribe { workers.add(Thread.currentThread()) }
+                        if (index % 2 == 0) {
+                            assertEquals("octocat", call.await().login)
+                        } else {
+                            call.ignoreElements().await()
+                        }
+                    }
+                }
+                try {
+                    repeat(capacity) { assertEquals("GET", server.takeRequest(5, SECONDS)?.method) }
+                    assertNull(server.takeRequest(250, MILLISECONDS))
+                    assertEquals(capacity, workers.size)
+
+                    responsePermits.release()
+                    assertEquals("GET", server.takeRequest(5, SECONDS)?.method)
+                    responsePermits.release(callCount - 1)
+                    withTimeout(5_000) { calls.awaitAll() }
+                    assertEquals(capacity, workers.size)
+                } finally {
+                    responsePermits.release(callCount)
+                }
+            }
         }
     }
 
