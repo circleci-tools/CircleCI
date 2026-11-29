@@ -41,6 +41,7 @@ internal fun CircleCIAPIClientV3.waitForRun(
     require(timeout.isPositive() && timeout.isFinite()) { "Timeout must be positive and finite" }
 
     val timeoutNanos = timeout.inWholeNanoseconds
+    val timeoutError = { TimeoutException("Run $id did not end within $timeout") }
     return Single.defer {
         val startedAt = nanoTime()
         val deadlineReached = { nanoTime() - startedAt >= timeoutNanos }
@@ -51,11 +52,15 @@ internal fun CircleCIAPIClientV3.waitForRun(
             .repeatWhen { completed -> completed.delay(pollInterval.inWholeNanoseconds, NANOSECONDS, timerScheduler) }
             .filter { it.data.attributes.phase == "ended" }
             .firstOrError()
+            .map { response ->
+                if (deadlineReached()) throw timeoutError()
+                response
+            }
             .timeout(
                 timeoutNanos,
                 NANOSECONDS,
                 timerScheduler,
-                Single.error<RunResponse> { TimeoutException("Run $id did not end within $timeout") }
+                Single.error<RunResponse>(timeoutError)
                     .subscribeOn(timeoutScheduler)
             )
             .observeOn(notifyScheduler)
