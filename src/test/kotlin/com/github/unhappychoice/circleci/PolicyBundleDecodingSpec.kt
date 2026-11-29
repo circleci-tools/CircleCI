@@ -2,6 +2,7 @@ package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v2.response.Policy
 import com.github.unhappychoice.circleci.v2.response.PolicyBundle
+import com.google.gson.JsonSyntaxException
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import okhttp3.Headers.Companion.headersOf
@@ -18,6 +19,16 @@ object PolicyBundleDecodingSpec : Spek({
     test("decodes the policy bundle recorded in a decision log") {
         assertPolicyBundle("/api/v2/owner/owner-id/context/config/decision/decision-id/policy-bundle") {
             it.getDecisionLogPolicyBundle("owner-id", "config", "decision-id").blockingFirst()
+        }
+    }
+
+    test("rejects duplicate policy names even when the first value is null") {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse(body = """{"require-tests":null,"require-tests":[]}"""))
+            val client = CircleCIAPIClient("token", server.url("/api/").toString()).clientV2()
+
+            client.getPolicyBundle("owner-id", "config").test().assertFailure(JsonSyntaxException::class.java)
         }
     }
 })
