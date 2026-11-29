@@ -31,7 +31,7 @@ object InsightsTestMetricsHttpSpec : Spek({
         )
     }
 
-    test("preserves ranked test metrics and nullable values") {
+    test("preserves ranked test metrics, nullable values, and 64-bit counts") {
         MockWebServer().use { server ->
             server.start()
             server.enqueue(MockResponse(body = """
@@ -66,7 +66,7 @@ object InsightsTestMetricsHttpSpec : Spek({
                     "source": null,
                     "job_name": "test-windows"
                   }],
-                  "most_failed_tests_extra": 0,
+                  "most_failed_tests_extra": 2147483648,
                   "slowest_tests": [{
                     "classname": "ReportTest",
                     "test_name": "generatesReport",
@@ -97,9 +97,14 @@ object InsightsTestMetricsHttpSpec : Spek({
                     "flaky": false,
                     "job_name": "test-windows"
                   }],
-                  "slowest_tests_extra": 0,
+                  "slowest_tests_extra": 2147483649,
                   "total_test_runs": 4,
-                  "test_runs": []
+                  "test_runs": [{
+                    "pipeline_number": 1,
+                    "workflow_id": "e37d2cf0-626c-42d8-82cc-eedf7d3ae1a7",
+                    "success_rate": 0.5,
+                    "test_counts": {"error": 0, "failure": 1, "skipped": 0, "success": 1, "total": 2}
+                  }]
                 }
             """.trimIndent()))
             val response = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
@@ -112,6 +117,9 @@ object InsightsTestMetricsHttpSpec : Spek({
             val failedCopy = failedTests.first().copy(jobName = "copy")
             val slowCopy = slowTests.first().copy(jobName = "copy")
             assertAll(
+                { assertEquals(2_147_483_648L, response.mostFailedTestsExtra) },
+                { assertEquals(2_147_483_649L, response.slowestTestsExtra) },
+                { assertEquals(1L, response.testRuns.single().testCounts.success) },
                 { assertEquals(failedTests.first().copy(jobName = "copy", source = "junit"), failedCopy) },
                 { assertEquals(slowTests.first().copy(jobName = "copy", source = "junit"), slowCopy) },
                 { assertEquals(listOf("CalculatorTest", null, null), failedTests.map { it.className }) },
