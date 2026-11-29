@@ -111,6 +111,52 @@ object RunPollingSpec : Spek({
         assertTrue(client.requestedIds.isEmpty())
     }
 
+    val responseTimeout = 5.seconds
+    mapOf("at" to responseTimeout, "after" to 6.seconds).forEach { (boundary, elapsed) ->
+        test("rejects an ended response $boundary the deadline while the timeout timer is delayed") {
+            val requests = TestScheduler()
+            val timers = TestScheduler()
+            val active = PublishSubject.create<RunResponse>()
+            val client = RunPollingClient(active)
+            var now = 0L
+            val observer = client.waitForRun(
+                "run-id", 2.seconds, responseTimeout, requests, timers,
+                nanoTime = { now }
+            ).test()
+
+            requests.triggerActions()
+            assertTrue(active.hasObservers())
+            now = elapsed.inWholeNanoseconds
+            active.onNext(runResponse("ended"))
+            requests.triggerActions()
+
+            observer.assertFailure(TimeoutException::class.java)
+            assertFalse(active.hasObservers())
+        }
+    }
+
+    test("accepts an ended response just before the deadline") {
+        val requests = TestScheduler()
+        val timers = TestScheduler()
+        val active = PublishSubject.create<RunResponse>()
+        val client = RunPollingClient(active)
+        var now = 0L
+        val observer = client.waitForRun(
+            "run-id", 2.seconds, 5.seconds, requests, timers,
+            nanoTime = { now }
+        ).test()
+
+        requests.triggerActions()
+        assertTrue(active.hasObservers())
+        now = 5.seconds.inWholeNanoseconds - 1
+        val ended = runResponse("ended")
+        active.onNext(ended)
+        now++
+        requests.triggerActions()
+
+        observer.assertResult(ended)
+    }
+
     test("surfaces an HTTP 429 immediately") {
         val scheduler = TestScheduler()
         val error = HttpException(Response.error<RunResponse>(429, "".toResponseBody()))
