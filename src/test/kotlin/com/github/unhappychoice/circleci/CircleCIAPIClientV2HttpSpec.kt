@@ -271,7 +271,7 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         }
     }
 
-    test("decodes deployed component versions using the CircleCI response schema") {
+    test("decodes deployed component versions with job numbers beyond the 32-bit range") {
         val componentId = "b9291e0d-a11e-41fb-8517-c545388b5953"
         val response = """
             {
@@ -283,7 +283,7 @@ object CircleCIAPIClientV2HttpSpec : Spek({
                 "pipeline_id": "cc54a110-d03f-4916-96fc-ff36a1221ed7",
                 "workflow_id": "5034460f-c7c4-4c43-9457-de07e2029e7b",
                 "job_id": "f7e18b53-db27-4706-ad77-b16dc1e6fc53",
-                "job_number": 123,
+                "job_number": 2147483648,
                 "last_deployed_at": "2026-01-13T18:51:40Z"
               }],
               "next_page_token": null
@@ -297,7 +297,7 @@ object CircleCIAPIClientV2HttpSpec : Spek({
             pipelineId = "cc54a110-d03f-4916-96fc-ff36a1221ed7",
             workflowId = "5034460f-c7c4-4c43-9457-de07e2029e7b",
             jobId = "f7e18b53-db27-4706-ad77-b16dc1e6fc53",
-            jobNumber = 123,
+            jobNumber = 2147483648L,
             lastDeployedAt = "2026-01-13T18:51:40Z"
         )
         withResponse(response, "GET", "/deploy/components/$componentId/versions") { client ->
