@@ -37,6 +37,14 @@ dependencies {
 
 ## A first walkthrough
 
+This CircleCI Cloud walkthrough supports **GitHub OAuth** and **Bitbucket Cloud
+(OAuth)** pipelines. Step 4 uses `triggerNewPipeline`, whose [CircleCI API v2
+endpoint](https://circleci.com/docs/api/v2/#operation/triggerPipeline) excludes
+GitHub App and GitLab pipelines.
+
+- **GitHub App:** Follow CircleCI's [guide to triggering a pipeline using the API](https://circleci.com/docs/guides/orchestrate/triggers-overview/#run-a-pipeline-using-the-api).
+- **GitLab:** Follow CircleCI's [trigger setup guide](https://circleci.com/docs/guides/orchestrate/set-up-triggers/) and select the GitLab tab to configure a trigger for repository events.
+
 Set `CIRCLECI_TOKEN` to a CircleCI Cloud personal API token before running
 any of the snippets below.
 
@@ -53,7 +61,12 @@ println("Authenticated as ${me.login}")
 
 ### 2. Look up a project
 
-Project slugs follow `<provider>/<org>/<repo>`, for example `gh/my-org/my-project`.
+In the CircleCI web app, open **Projects**, select the ellipsis menu next to your
+project, and go to **Project Settings → Overview**. Copy the **Project Slug**
+shown there and use it in each of the next three snippets. GitHub OAuth and
+Bitbucket Cloud slugs use a provider, organization name, and repository name
+(for example, `gh/my-org/my-project`). GitHub App and GitLab slugs use
+`circleci/<organization-id>/<project-id>`.
 
 ```kotlin
 val project = api.clientV2().getProjectBySlug("gh/my-org/my-project").blockingFirst()
