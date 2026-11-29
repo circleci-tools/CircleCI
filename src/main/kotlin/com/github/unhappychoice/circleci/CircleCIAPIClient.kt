@@ -16,6 +16,7 @@ import retrofit2.converter.gson.GsonConverterFactory
 import java.io.InputStream
 import java.net.URI
 import java.net.URISyntaxException
+import java.time.Duration
 import java.time.OffsetDateTime
 
 class CircleCIAPIClient private constructor(
@@ -23,28 +24,49 @@ class CircleCIAPIClient private constructor(
   private val baseUrl: String,
   private val asynchronous: Boolean,
   baseTransport: OkHttpClient? = null,
-  private val allowCloudArtifactHosts: Boolean = true
+  private val allowCloudArtifactHosts: Boolean = true,
+  private val artifactDownloadTimeout: Duration = DEFAULT_ARTIFACT_DOWNLOAD_TIMEOUT
 ) {
   constructor(token: String) : this(token, BASE_URL)
+
+  constructor(token: String, artifactDownloadTimeout: Duration) :
+    this(token, BASE_URL, asynchronous = false, artifactDownloadTimeout = artifactDownloadTimeout)
+
+  init {
+    require(artifactDownloadTimeout >= Duration.ofMillis(1)) { "Artifact download timeout must be at least 1 ms" }
+  }
 
   internal constructor(token: String, baseUrl: String) :
     this(token, baseUrl, asynchronous = false)
 
-  internal constructor(token: String, baseUrl: String, transport: OkHttpClient) :
-    this(token, baseUrl, asynchronous = false, baseTransport = transport)
+  internal constructor(
+    token: String,
+    baseUrl: String,
+    transport: OkHttpClient,
+    artifactDownloadTimeout: Duration = DEFAULT_ARTIFACT_DOWNLOAD_TIMEOUT,
+  ) : this(token, baseUrl, asynchronous = false, baseTransport = transport, artifactDownloadTimeout = artifactDownloadTimeout)
 
   companion object {
     private const val BASE_URL = "https://circleci.com/api/"
 
     fun async(token: String): CircleCIAPIClient = async(token, BASE_URL)
 
+    fun async(token: String, artifactDownloadTimeout: Duration): CircleCIAPIClient =
+      CircleCIAPIClient(token, BASE_URL, asynchronous = true, artifactDownloadTimeout = artifactDownloadTimeout)
+
     /** Creates a synchronous client for an HTTPS CircleCI Server origin that also streams artifacts. */
     fun server(token: String, instanceUrl: String): CircleCIServerClient =
       server(token, instanceUrl, asynchronous = false)
 
+    fun server(token: String, instanceUrl: String, artifactDownloadTimeout: Duration): CircleCIServerClient =
+      server(token, instanceUrl, asynchronous = false, artifactDownloadTimeout = artifactDownloadTimeout)
+
     /** Creates an asynchronous client for an HTTPS CircleCI Server origin that also streams artifacts. */
     fun serverAsync(token: String, instanceUrl: String): CircleCIServerClient =
       server(token, instanceUrl, asynchronous = true)
+
+    fun serverAsync(token: String, instanceUrl: String, artifactDownloadTimeout: Duration): CircleCIServerClient =
+      server(token, instanceUrl, asynchronous = true, artifactDownloadTimeout = artifactDownloadTimeout)
 
     internal fun async(token: String, baseUrl: String): CircleCIAPIClient =
       CircleCIAPIClient(token, baseUrl, asynchronous = true)
@@ -53,11 +75,16 @@ class CircleCIAPIClient private constructor(
       token: String,
       instanceUrl: String,
       asynchronous: Boolean,
-      transport: OkHttpClient? = null
+      transport: OkHttpClient? = null,
+      artifactDownloadTimeout: Duration = DEFAULT_ARTIFACT_DOWNLOAD_TIMEOUT,
     ): CircleCIServerClient {
       val baseUrl = serverApiBaseUrl(instanceUrl)
       return CircleCIServerClientImpl(
-        CircleCIAPIClient(token, baseUrl, asynchronous, transport, allowCloudArtifactHosts = false)
+        CircleCIAPIClient(
+          token, baseUrl, asynchronous, transport,
+          allowCloudArtifactHosts = false,
+          artifactDownloadTimeout = artifactDownloadTimeout,
+        )
       )
     }
 
@@ -92,13 +119,14 @@ class CircleCIAPIClient private constructor(
    * If all slots are busy, it receives a [java.util.concurrent.RejectedExecutionException].
    * The stream is valid only during [consume] and is closed before success or failure is
    * delivered on the RxJava I/O scheduler. Disposing a queued download never starts it.
-   * Disposing an active download cancels the call.
+   * Disposing an active download cancels the call. The HTTP call timeout defaults to five
+   * minutes and covers redirects and body reads after a download slot is acquired.
    */
   fun <T : Any> downloadArtifact(artifact: Artifact, consume: (InputStream) -> T): Single<T> =
     Single.defer { artifactDownloader.download(artifact, consume) }
 
   private val artifactDownloader by lazy {
-    ArtifactDownloader(transport, baseUrl.toHttpUrl(), headerToken(), allowCloudArtifactHosts)
+    ArtifactDownloader(transport, baseUrl.toHttpUrl(), headerToken(), allowCloudArtifactHosts, artifactDownloadTimeout)
   }
 
   private val transport by lazy { baseTransport ?: OkHttpClient() }
@@ -197,6 +225,8 @@ class CircleCIAPIClient private constructor(
       .create()
   )
 }
+
+private val DEFAULT_ARTIFACT_DOWNLOAD_TIMEOUT = Duration.ofMinutes(5)
 
 private val pipelineValuesDeserializer = JsonDeserializer<PipelineValues> { json, _, _ ->
   PipelineValues(PipelineParametersDeserializer.decode(json.asJsonObject))
