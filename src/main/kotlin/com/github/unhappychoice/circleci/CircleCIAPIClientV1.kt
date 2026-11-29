@@ -314,7 +314,7 @@ interface CircleCIAPIClientV1 {
     @Path("username") userName: String,
     @Path("project") project: String,
     @Body request: DeleteSshKeyRequest
-  ): Observable<Unit>
+  ): Completable
 
   /**
    * DELETE: /project/:username/:project/envvar/:name
