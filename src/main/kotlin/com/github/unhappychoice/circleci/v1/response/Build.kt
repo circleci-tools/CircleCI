@@ -1,5 +1,7 @@
 package com.github.unhappychoice.circleci.v1.response
 
+import com.github.unhappychoice.circleci.Redacted
+import com.github.unhappychoice.circleci.redactedToString
 import java.util.*
 
 data class Build(
@@ -14,7 +16,7 @@ data class Build(
   val buildUrl: String?,
   val canceled: Boolean?,
   val canceler: User?,
-  val circleYml: Map<String, Any>?,
+  @Redacted val circleYml: Map<String, Any>?,
   val committerEmail: String?,
   val committerDate: String?,
   val committerName: String?,
@@ -45,4 +47,6 @@ data class Build(
   val vcsUrl: String?,
   val why: String?,
   val workflows: Workflow?
-)
+) {
+  override fun toString() = redactedToString(this)
+}
