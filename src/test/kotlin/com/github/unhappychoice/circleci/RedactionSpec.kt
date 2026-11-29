@@ -1,7 +1,10 @@
 package com.github.unhappychoice.circleci
 
+import java.lang.ref.WeakReference
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.spekframework.spek2.Spek
 
@@ -29,19 +32,41 @@ object RedactionSpec : Spek({
     }
 
     test("reuses cached per-class metadata instead of re-deriving it on every call") {
-        val kClass = RedactionSpecModel::class
-        redactionMetadataCache.remove(kClass)
+        val type = RedactionSpecModel::class.java
+        redactionMetadataCache.remove(type)
 
         redactedToString(RedactionSpecModel(name = "example", secret = "dummy-secret", count = 1))
-        val fieldsAfterFirstCall = redactionMetadataCache[kClass]
-        assertTrue(fieldsAfterFirstCall != null)
+        val fieldsAfterFirstCall = redactionMetadataCache.get(type)
 
         redactedToString(RedactionSpecModel(name = "other", secret = "other-secret", count = 2))
-        val fieldsAfterSecondCall = redactionMetadataCache[kClass]
+        assertSame(fieldsAfterFirstCall, redactionMetadataCache.get(type))
+    }
 
-        assertTrue(fieldsAfterFirstCall === fieldsAfterSecondCall)
+    test("allows disposable class loaders to be collected after rendering their instances") {
+        val loaders = List(2) { renderWithDisposableLoader() }
+
+        repeat(50) {
+            if (loaders.all { it.refersTo(null) }) return@test
+            System.gc()
+            Thread.sleep(20)
+        }
+
+        loaders.forEach { assertNull(it.get(), "Redaction metadata retained a disposable class loader") }
     }
 })
+
+private fun renderWithDisposableLoader(): WeakReference<ClassLoader> {
+    val fixture = RedactionSpecModel::class.java
+    val bytes = checkNotNull(fixture.getResourceAsStream("${fixture.simpleName}.class")).use { it.readBytes() }
+    val loader = object : ClassLoader(fixture.classLoader) {
+        fun defineFixture(): Class<*> = defineClass(fixture.name, bytes, 0, bytes.size)
+    }
+    val constructor = loader.defineFixture().declaredConstructors.single()
+    constructor.isAccessible = true
+    val model = constructor.newInstance("example", "dummy-secret", 2)
+    assertEquals("RedactionSpecModel(name=example, secret=[REDACTED], count=2)", redactedToString(model))
+    return WeakReference(loader)
+}
 
 private data class RedactionSpecModel(
     val name: String,
