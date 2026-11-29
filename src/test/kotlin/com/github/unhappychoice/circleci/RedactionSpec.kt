@@ -18,6 +18,12 @@ object RedactionSpec : Spek({
         assertEquals("RedactionSpecModel(name=example, secret=[REDACTED], count=0)", model.toString())
     }
 
+    test("skips initialization-only parameters while rendering constructor properties in order") {
+        val model = InitializationOnlyModel(" raw ", "dummy-secret", 2)
+
+        assertEquals("InitializationOnlyModel(secret=[REDACTED], count=2)", redactedToString(model))
+    }
+
     test("falls back to declared properties when the class has no primary constructor") {
         val model = NoPrimaryConstructorModel("example", "dummy-secret")
 
@@ -49,6 +55,14 @@ private data class RedactionSpecModel(
     val count: Int
 ) {
     override fun toString() = redactedToString(this)
+}
+
+private class InitializationOnlyModel(
+    raw: String,
+    @Redacted val secret: String,
+    val count: Int
+) {
+    val name = raw.trim()
 }
 
 private class NoPrimaryConstructorModel {
