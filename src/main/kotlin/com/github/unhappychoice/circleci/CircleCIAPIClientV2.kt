@@ -742,6 +742,18 @@ interface CircleCIAPIClientV2 {
 }
 
 internal interface CircleCIAPIClientV2Service : CircleCIAPIClientV2 {
+    override fun getJobArtifacts(projectSlug: String, jobNumber: String): Observable<Artifact.ArtifactListResponse> =
+        getJobArtifacts(projectSlug, jobNumber, pageToken = null)
+
+    override fun getTests(projectSlug: String, jobNumber: String): Observable<TestsResponse> =
+        getTests(projectSlug, jobNumber, pageToken = null)
+
+    override fun getProjectCheckoutKeys(projectSlug: String): Observable<CheckoutKeyListResponse> =
+        getProjectCheckoutKeys(projectSlug, digest = null, pageToken = null)
+
+    override fun getProjectCheckoutKeys(projectSlug: String, digest: String?): Observable<CheckoutKeyListResponse> =
+        getProjectCheckoutKeys(projectSlug, digest, pageToken = null)
+
     override fun getOrganizationGroups(orgId: String, pageToken: String?): Observable<GroupListResponse> =
         getOrganizationGroups(orgId, pageToken, limit = null)
 
