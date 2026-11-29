@@ -29,8 +29,9 @@ internal val redactionMetadataCache = ConcurrentHashMap<KClass<*>, List<Redactio
 
 private fun resolveRedactionFields(kClass: KClass<*>): List<RedactionField> {
     val properties = kClass.memberProperties.associateBy { it.name }
-    val orderedProperties = kClass.primaryConstructor?.parameters
-        ?.mapNotNull { properties[it.name] } ?: properties.values
+    val orderedProperties = kClass.primaryConstructor?.let { constructor ->
+        constructor.parameters.mapNotNull { properties[it.name] }
+    } ?: properties.values
 
     return orderedProperties.map { property ->
         property.isAccessible = true
