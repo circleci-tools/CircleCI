@@ -1,6 +1,5 @@
 package com.github.unhappychoice.circleci
 
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.reflect.KClass
 import kotlin.reflect.KProperty1
 import kotlin.reflect.full.memberProperties
@@ -22,10 +21,11 @@ annotation class Redacted
 internal class RedactionField(val name: String, val property: KProperty1<*, *>, val isRedacted: Boolean)
 
 /**
- * Caches the result of [resolveRedactionFields] per [KClass], so the reflective walk over a
- * class' member properties and primary constructor only happens once per class.
+ * Associates metadata with its runtime class, allowing both to be collected together.
  */
-internal val redactionMetadataCache = ConcurrentHashMap<KClass<*>, List<RedactionField>>()
+internal val redactionMetadataCache: ClassValue<List<RedactionField>> = object : ClassValue<List<RedactionField>>() {
+    override fun computeValue(type: Class<*>): List<RedactionField> = resolveRedactionFields(type.kotlin)
+}
 
 private fun resolveRedactionFields(kClass: KClass<*>): List<RedactionField> {
     val properties = kClass.memberProperties.associateBy { it.name }
@@ -44,7 +44,7 @@ private fun resolveRedactionFields(kClass: KClass<*>): List<RedactionField> {
  */
 fun redactedToString(instance: Any): String {
     val kClass = instance::class
-    val fields = redactionMetadataCache.getOrPut(kClass) { resolveRedactionFields(kClass) }
+    val fields = redactionMetadataCache.get(instance.javaClass)
 
     val rendered = fields.joinToString(", ") { field ->
         val value = if (field.isRedacted) "[REDACTED]" else field.property.call(instance)
