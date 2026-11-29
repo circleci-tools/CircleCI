@@ -210,13 +210,31 @@ interface CircleCIAPIClientV2 {
         @Path("job-number") jobNumber: String
     ): Observable<JobDetails>
 
-    fun getJobArtifacts(projectSlug: String, jobNumber: String): Observable<Artifact.ArtifactListResponse>
+    @GET("project/{project-slug}/{job-number}/artifacts")
+    fun getJobArtifacts(
+        @Path("project-slug") projectSlug: String,
+        @Path("job-number") jobNumber: String
+    ): Observable<Artifact.ArtifactListResponse>
 
-    fun getJobArtifacts(projectSlug: String, jobNumber: String, pageToken: String?): Observable<Artifact.ArtifactListResponse>
+    @GET("project/{project-slug}/{job-number}/artifacts")
+    fun getJobArtifacts(
+        @Path("project-slug") projectSlug: String,
+        @Path("job-number") jobNumber: String,
+        @Query("page-token") pageToken: String?
+    ): Observable<Artifact.ArtifactListResponse>
 
-    fun getTests(projectSlug: String, jobNumber: String): Observable<TestsResponse>
+    @GET("project/{project-slug}/{job-number}/tests")
+    fun getTests(
+        @Path("project-slug") projectSlug: String,
+        @Path("job-number") jobNumber: String
+    ): Observable<TestsResponse>
 
-    fun getTests(projectSlug: String, jobNumber: String, pageToken: String?): Observable<TestsResponse>
+    @GET("project/{project-slug}/{job-number}/tests")
+    fun getTests(
+        @Path("project-slug") projectSlug: String,
+        @Path("job-number") jobNumber: String,
+        @Query("page-token") pageToken: String?
+    ): Observable<TestsResponse>
 
     @POST("project/{project-slug}/job/{job-number}/cancel")
     fun cancelJob(
@@ -522,11 +540,21 @@ interface CircleCIAPIClientV2 {
         @Body request: CreateProjectRequest
     ): Observable<Project>
 
-    fun getProjectCheckoutKeys(projectSlug: String): Observable<CheckoutKeyListResponse>
+    @GET("project/{project-slug}/checkout-key")
+    fun getProjectCheckoutKeys(@Path("project-slug") projectSlug: String): Observable<CheckoutKeyListResponse>
 
-    fun getProjectCheckoutKeys(projectSlug: String, digest: String?): Observable<CheckoutKeyListResponse>
+    @GET("project/{project-slug}/checkout-key")
+    fun getProjectCheckoutKeys(
+        @Path("project-slug") projectSlug: String,
+        @Query("digest") digest: String?
+    ): Observable<CheckoutKeyListResponse>
 
-    fun getProjectCheckoutKeys(projectSlug: String, digest: String?, pageToken: String?): Observable<CheckoutKeyListResponse>
+    @GET("project/{project-slug}/checkout-key")
+    fun getProjectCheckoutKeys(
+        @Path("project-slug") projectSlug: String,
+        @Query("digest") digest: String?,
+        @Query("page-token") pageToken: String?
+    ): Observable<CheckoutKeyListResponse>
 
     @POST("project/{project-slug}/checkout-key")
     fun createProjectCheckoutKey(
@@ -717,35 +745,14 @@ internal interface CircleCIAPIClientV2Service : CircleCIAPIClientV2 {
     override fun getJobArtifacts(projectSlug: String, jobNumber: String): Observable<Artifact.ArtifactListResponse> =
         getJobArtifacts(projectSlug, jobNumber, pageToken = null)
 
-    @GET("project/{project-slug}/{job-number}/artifacts")
-    override fun getJobArtifacts(
-        @Path("project-slug") projectSlug: String,
-        @Path("job-number") jobNumber: String,
-        @Query("page-token") pageToken: String?
-    ): Observable<Artifact.ArtifactListResponse>
-
     override fun getTests(projectSlug: String, jobNumber: String): Observable<TestsResponse> =
         getTests(projectSlug, jobNumber, pageToken = null)
-
-    @GET("project/{project-slug}/{job-number}/tests")
-    override fun getTests(
-        @Path("project-slug") projectSlug: String,
-        @Path("job-number") jobNumber: String,
-        @Query("page-token") pageToken: String?
-    ): Observable<TestsResponse>
 
     override fun getProjectCheckoutKeys(projectSlug: String): Observable<CheckoutKeyListResponse> =
         getProjectCheckoutKeys(projectSlug, digest = null, pageToken = null)
 
     override fun getProjectCheckoutKeys(projectSlug: String, digest: String?): Observable<CheckoutKeyListResponse> =
         getProjectCheckoutKeys(projectSlug, digest, pageToken = null)
-
-    @GET("project/{project-slug}/checkout-key")
-    override fun getProjectCheckoutKeys(
-        @Path("project-slug") projectSlug: String,
-        @Query("digest") digest: String?,
-        @Query("page-token") pageToken: String?
-    ): Observable<CheckoutKeyListResponse>
 
     override fun getOrganizationGroups(orgId: String, pageToken: String?): Observable<GroupListResponse> =
         getOrganizationGroups(orgId, pageToken, limit = null)
