@@ -44,6 +44,17 @@ CircleCI Cloud (`https://circleci.com/api/v2/`). The `CircleCIAPIClient.async(to
 on master uses the same URL.
 For example, `getMe()` sends the supplied token to `https://circleci.com/api/v2/me`.
 
+## Configuration
+
+Pass the personal API token to `CircleCIAPIClient(token)` for CircleCI Cloud.
+On master, pass the instance's token and HTTPS origin to `server(token, instanceUrl)`
+for [CircleCI Server](#circleci-server-on-master). Use `async` or `serverAsync`
+on master to make asynchronous HTTP calls.
+
+The examples read `CIRCLECI_TOKEN` and, for Server, `CIRCLECI_SERVER_URL` from
+the application's environment. The library takes these values as arguments,
+so the application can supply them from its own configuration.
+
 ## Asynchronous calls on master
 
 When using a build from the master branch, use the same `token` from the quick start:
@@ -162,9 +173,10 @@ The download starts on subscription and runs the callback on a scheduler shared 
 `downloadArtifact` calls, limited to eight concurrent downloads. Downloads beyond the
 limit queue until a slot becomes available. A download subscribed to directly on a
 download worker runs inline and uses an additional slot. If all eight slots are in
-use, the nested subscription immediately receives a `RejectedExecutionException`.
+use, the nested download fails without waiting for a slot.
 Read or copy the stream within the callback. The client closes the response when
-the callback exits, including on failure.
+the callback exits, including on failure. The RxJava I/O scheduler delivers the
+result or error, including a `RejectedExecutionException` for a rejected nested download.
 Disposing a queued download removes it from the queue without starting it. Disposing an
 active download cancels the HTTP call and interrupts pending network reads.
 
