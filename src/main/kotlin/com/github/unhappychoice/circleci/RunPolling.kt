@@ -69,16 +69,17 @@ internal fun CircleCIAPIClientV3.waitForRun(
 
 private val pollDeadline = ThreadLocal<() -> Boolean>()
 
-// Scope the deadline to getRun construction so forwarding can carry it into the returned Observable.
-private fun CircleCIAPIClientV3.createRunPoll(id: String, deadlineReached: () -> Boolean): Observable<RunResponse> {
-    val previous = pollDeadline.get()
-    pollDeadline.set(deadlineReached)
-    return try {
-        getRun(id)
-    } finally {
-        if (previous == null) pollDeadline.remove() else pollDeadline.set(previous)
+private fun CircleCIAPIClientV3.createRunPoll(id: String, deadlineReached: () -> Boolean): Observable<RunResponse> =
+    Observable.unsafeCreate { observer ->
+        // Lazy decorators may call the synchronous client while subscribing.
+        val previous = pollDeadline.get()
+        pollDeadline.set(deadlineReached)
+        try {
+            Observable.defer { getRun(id) }.subscribe(observer)
+        } finally {
+            if (previous == null) pollDeadline.remove() else pollDeadline.set(previous)
+        }
     }
-}
 
 internal class SynchronousV3Client(private val delegate: CircleCIAPIClientV3) : CircleCIAPIClientV3 by delegate {
     override fun getRun(id: String): Observable<RunResponse> {
