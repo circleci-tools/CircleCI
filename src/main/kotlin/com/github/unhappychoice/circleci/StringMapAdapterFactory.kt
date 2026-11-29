@@ -1,4 +1,4 @@
-package com.github.unhappychoice.circleci.v2.response
+package com.github.unhappychoice.circleci
 
 import com.google.gson.Gson
 import com.google.gson.JsonSyntaxException
@@ -8,55 +8,55 @@ import com.google.gson.reflect.TypeToken
 import com.google.gson.stream.JsonReader
 import com.google.gson.stream.JsonToken
 import com.google.gson.stream.JsonWriter
+import java.lang.reflect.ParameterizedType
 
-internal object PolicyBundleAdapterFactory : TypeAdapterFactory {
+internal object StringMapAdapterFactory : TypeAdapterFactory {
     override fun <T> create(gson: Gson, type: TypeToken<T>): TypeAdapter<T>? {
-        if (type.type != bundleType) return null
+        if (type.rawType != Map::class.java) return null
+        val mapType = type.type as? ParameterizedType ?: return null
+        val (keyType, valueType) = mapType.actualTypeArguments
+        if (keyType != String::class.java) return null
 
         val delegate = gson.getDelegateAdapter(this, type)
         val keys = gson.getAdapter(String::class.java)
-        val policies = gson.getAdapter(policyListType)
+        val values = gson.getAdapter(TypeToken.get(valueType))
         return object : TypeAdapter<T>() {
             override fun read(reader: JsonReader): T {
                 @Suppress("UNCHECKED_CAST")
-                return readBundle(reader, keys, policies) as T
+                return readMap(reader, keys, values) as T
             }
 
             override fun write(writer: JsonWriter, value: T) = delegate.write(writer, value)
         }.nullSafe()
     }
 
-    private val policyListType = object : TypeToken<List<@JvmSuppressWildcards Policy>>() {}
-    private val bundleType = TypeToken.getParameterized(Map::class.java, String::class.java, policyListType.type).type
-
-    private fun readBundle(
+    private fun readMap(
         reader: JsonReader,
         keys: TypeAdapter<String>,
-        policies: TypeAdapter<List<Policy>>
-    ): Map<String, List<Policy>?> {
-        val bundle = linkedMapOf<String, List<Policy>?>()
+        values: TypeAdapter<*>
+    ): Map<String, Any?> {
+        val map = linkedMapOf<String, Any?>()
         if (reader.peek() == JsonToken.BEGIN_ARRAY) {
             reader.beginArray()
             while (reader.hasNext()) {
                 reader.beginArray()
-                val name = keys.read(reader) ?: throw NullPointerException("key == null")
-                putPolicy(bundle, name, policies.read(reader))
+                putEntry(map, keys.read(reader), values.read(reader))
                 reader.endArray()
             }
             reader.endArray()
         } else {
             reader.beginObject()
             while (reader.hasNext()) {
-                val name = reader.nextName()
-                putPolicy(bundle, name, policies.read(reader))
+                putEntry(map, reader.nextName(), values.read(reader))
             }
             reader.endObject()
         }
-        return bundle
+        return map
     }
 
-    private fun putPolicy(bundle: MutableMap<String, List<Policy>?>, name: String, policies: List<Policy>?) {
+    private fun putEntry(map: MutableMap<String, Any?>, key: String?, value: Any?) {
+        if (key == null) throw NullPointerException("key == null")
         // Gson 2.13 treated a previous null value as absent during duplicate detection.
-        if (bundle.put(name, policies) != null) throw JsonSyntaxException("duplicate key: $name")
+        if (map.put(key, value) != null) throw JsonSyntaxException("duplicate key: $key")
     }
 }
