@@ -45,13 +45,15 @@ object V2RequestBodiesHttpSpec : Spek({
     }
 
     test("createProject rejects a legacy settings response") {
-        MockWebServer().use { server ->
-            server.start()
-            server.enqueue(MockResponse(body = legacySettingsResponse))
-            val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
+        assertInvalidProjectResponse(legacySettingsResponse)
+    }
 
-            client.createProject("org-id", CreateProjectRequest("project")).test()
-                .assertError(JsonParseException::class.java).assertNoValues().assertNotComplete()
+    listOf("id", "slug", "vcs_info").forEach { field ->
+        test("createProject rejects project data without $field") {
+            val response = JsonParser.parseString(projectResponse).asJsonObject
+            response.remove(field)
+
+            assertInvalidProjectResponse(response.toString())
         }
     }
 
@@ -108,6 +110,17 @@ private val projectResponse = """
 """.trimIndent()
 
 private const val legacySettingsResponse = """{"advanced":{"autocancel_builds":true}}"""
+
+private fun assertInvalidProjectResponse(body: String) {
+    MockWebServer().use { server ->
+        server.start()
+        server.enqueue(MockResponse(body = body))
+        val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
+
+        client.createProject("org-id", CreateProjectRequest("project")).test()
+            .assertError(JsonParseException::class.java).assertNoValues().assertNotComplete()
+    }
+}
 
 private fun assertRequest(
     method: String,
