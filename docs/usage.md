@@ -48,6 +48,18 @@ the CircleCI API v2 resource of the same name:
 Read the method's Retrofit annotations in the source file for its exact path, query
 parameters, and request/response types.
 
+### V2 pipeline numbers on master
+
+`Pipeline.number` and the number returned by `triggerNewPipeline` are `Long`
+values. `triggerPipelineRun` returns `PipelineRunResult.Created` with a nullable
+`Long` number, or `PipelineRunResult.Skipped` with a message when CircleCI skips
+the run.
+
+When upgrading code that stores these numbers as `Int`, use `Long` (or
+`Long?` for the optional number) to preserve values above `Int.MAX_VALUE`.
+Pass the number to `getPipelineByNumber(projectSlug, pipelineNumber)`. The
+`Int` overload remains available for callers with existing `Int` values.
+
 ### Creating a V2 project
 
 Use `createProject(orgSlugOrId, CreateProjectRequest(name))` or
