@@ -90,6 +90,24 @@ object SameOriginRedirectSpec : Spek({
         }
     }
 
+    test("same-origin 307 and 302 preserve HEAD requests") {
+        withOrigin { origin ->
+            origin.redirect(307, "/temporary")
+            origin.redirect(302, "/final")
+            origin.enqueue(MockResponse())
+            val request = Request.Builder().url(origin.url("/start")).head().build()
+
+            client.newCall(request).execute().use { assertEquals(200, it.code) }
+
+            assertEquals(3, origin.requestCount)
+            listOf("/start", "/temporary", "/final").forEach { target ->
+                val received = origin.takeRequest()
+                assertEquals(target, received.target)
+                assertEquals("HEAD", received.method)
+            }
+        }
+    }
+
     listOf(null, "https://[invalid").forEach { location ->
         test("returns a redirect with ${if (location == null) "no" else "an invalid"} Location") {
             withOrigin { origin ->
