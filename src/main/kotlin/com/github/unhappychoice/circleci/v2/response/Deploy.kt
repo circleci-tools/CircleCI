@@ -30,7 +30,7 @@ data class ComponentVersion(
     @SerializedName("pipeline_id") val pipelineId: String,
     @SerializedName("workflow_id") val workflowId: String,
     @SerializedName("job_id") val jobId: String,
-    @SerializedName("job_number") val jobNumber: Int,
+    @SerializedName("job_number") val jobNumber: Long,
     @SerializedName("last_deployed_at") val lastDeployedAt: String
 ) {
     val version: String get() = name
