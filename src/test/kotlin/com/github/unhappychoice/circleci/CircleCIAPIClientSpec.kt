@@ -1,14 +1,36 @@
 package com.github.unhappychoice.circleci
 
+import java.time.Duration
 import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit.SECONDS
 import org.junit.jupiter.api.Assertions.assertNotSame
 import org.junit.jupiter.api.Assertions.assertSame
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.spekframework.spek2.Spek
 
 @Suppress("DEPRECATION")
 object CircleCIAPIClientSpec : Spek({
+    val serverOrigin = "https://ci.example.com"
+    val timeoutFactories = mapOf<String, (Duration) -> Any>(
+        "Cloud" to { CircleCIAPIClient("token", it) },
+        "Cloud async" to { CircleCIAPIClient.async("token", it) },
+        "Server" to { CircleCIAPIClient.server("token", serverOrigin, it) },
+        "Server async" to { CircleCIAPIClient.serverAsync("token", serverOrigin, it) },
+    )
+
+    timeoutFactories.forEach { (client, create) ->
+        test("$client accepts the minimum artifact download timeout") {
+            create(Duration.ofMillis(1))
+        }
+
+        test("$client rejects artifact download timeouts below one millisecond") {
+            listOf(Duration.ofMillis(-1), Duration.ZERO, Duration.ofNanos(999_999)).forEach { timeout ->
+                assertThrows(IllegalArgumentException::class.java) { create(timeout) }
+            }
+        }
+    }
+
     val accessors = mapOf<String, (CircleCIAPIClient) -> Any>(
         "v1" to CircleCIAPIClient::client,
         "v1.1" to CircleCIAPIClient::client1_1,
