@@ -193,6 +193,23 @@ Downloads require HTTPS. For CircleCI Cloud, the client sends `Circle-Token` to
 It keeps the token on same-origin redirects and drops it when the origin changes.
 This supports storage redirects such as the [S3 redirects described by CircleCI](https://circleci.com/docs/guides/security/security/).
 
+Artifact downloads use direct connections and require public IP addresses on the
+initial request and every redirect. The configured CircleCI Server origin can
+use private addresses. To allow a private artifact store, pass its HTTPS origin
+through `privateArtifactOrigins` when constructing a client:
+
+```kotlin
+val api = CircleCIAPIClient.server(
+    token,
+    instanceUrl,
+    privateArtifactOrigins = setOf("https://artifacts.internal.example:8443"),
+)
+```
+
+The allowlist matches the scheme, hostname, and port of each destination.
+It is also available on the Cloud constructor and the `async` and `serverAsync`
+factories. Token forwarding follows the same rules described above.
+
 ### Coroutines on master
 
 Every client method still returns an RxJava 3 type, but [`await()`](src/main/kotlin/com/github/unhappychoice/circleci/Coroutines.kt)
