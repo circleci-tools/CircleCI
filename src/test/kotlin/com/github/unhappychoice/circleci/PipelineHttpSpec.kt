@@ -66,6 +66,44 @@ object PipelineHttpSpec : Spek({
         }
     }
 
+    test("getMyProjectPipelines follows the page token on the project-scoped route") {
+        MockWebServer().use { server ->
+            server.start()
+            val item = pipelineJson()
+            server.enqueue(MockResponse(body = """{"items":[$item],"next_page_token":"page + token"}"""))
+            server.enqueue(MockResponse(body = """{"items":[],"next_page_token":null}"""))
+            val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
+            val slug = "gh/unhappychoice/circleci"
+            val target = "/api/v2/project/gh%2Funhappychoice%2Fcircleci/pipeline/mine"
+
+            val firstPage = client.getMyProjectPipelines(slug).blockingSingle()
+            val firstRequest = requireNotNull(server.takeRequest(1, SECONDS))
+            assertEquals("GET", firstRequest.method)
+            assertEquals(target, firstRequest.target)
+            assertEquals("pipeline-id", firstPage.items.single().id)
+            assertEquals("page + token", firstPage.nextPageToken)
+
+            val nextPage = client.getMyProjectPipelines(slug, firstPage.nextPageToken).blockingSingle()
+            assertEquals("$target?page-token=page%20%2B%20token", server.takeRequest(1, SECONDS)?.target)
+            assertTrue(nextPage.items.isEmpty())
+            assertNull(nextPage.nextPageToken)
+        }
+    }
+
+    test("getMyProjectPipelines exposes the status and body when access is forbidden") {
+        MockWebServer().use { server ->
+            server.start()
+            val body = """{"message":"Forbidden"}"""
+            server.enqueue(MockResponse(code = 403, body = body))
+            val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
+
+            client.getMyProjectPipelines("gh/unhappychoice/circleci").test()
+                .assertNoValues().assertNotComplete().assertError { error ->
+                    error is HttpException && error.code() == 403 && error.response()?.errorBody()?.string() == body
+                }
+        }
+    }
+
     test("getPipelineById decodes a null revision on a present VCS object") {
         val vcs = getPipelineVcs("null")
 
@@ -184,7 +222,15 @@ private fun pipelineResponse(
 ): MockResponse =
     MockResponse(
         headers = headersOf("Content-Type", "application/json"),
-        body = """
+        body = pipelineJson(revisionJson, additionalFields, number)
+    )
+
+private fun pipelineJson(
+    revisionJson: String = "null",
+    additionalFields: String = "",
+    number: Long = 42
+): String =
+    """
         {
           "id": "pipeline-id",
           "errors": [],
@@ -205,8 +251,7 @@ private fun pipelineResponse(
             "revision": $revisionJson
           }
         }
-        """.trimIndent()
-    )
+    """.trimIndent()
 
 private val warningsField = """
     "warnings": [
