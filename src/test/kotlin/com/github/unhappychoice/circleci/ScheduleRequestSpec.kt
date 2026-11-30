@@ -52,12 +52,18 @@ object ScheduleRequestSpec : Spek({
         assertEquals(UpdateScheduleParameters(name = "Nightly"), defaultConstructor.newInstance(
             "Nightly", null, null, null, null, 0b11110, null
         ))
+        assertEquals(expected.copy(name = null, description = "Nightly build"), defaultConstructor.newInstance(
+            "Ignored", "Nightly build", parameters, timetable, actor, 0b00001, null
+        ))
         assertEquals(UpdateScheduleParameters(), type.getConstructor().newInstance())
 
         assertEquals(clearing, type.getMethod("copy", *parameterTypes).invoke(clearing, *arguments))
         val defaultCopy = type.getMethod("copy\$default", type, *parameterTypes, int, Any::class.java)
         assertEquals(clearing.copy(name = "Weekly"), defaultCopy.invoke(
             null, clearing, "Weekly", null, null, null, null, 0b11110, null
+        ))
+        assertEquals(clearing.copy(description = "Nightly build"), defaultCopy.invoke(
+            null, clearing, "Ignored", "Nightly build", parameters, timetable, actor, 0b00001, null
         ))
     }
 
