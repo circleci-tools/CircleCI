@@ -3,7 +3,7 @@ package com.github.unhappychoice.circleci
 import io.reactivex.rxjava3.core.Completable
 import io.reactivex.rxjava3.core.Observable
 import io.reactivex.rxjava3.schedulers.Schedulers
-import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledThreadPoolExecutor
 import kotlinx.coroutines.rx3.await as awaitCompletion
 import kotlinx.coroutines.rx3.awaitSingle
 
@@ -22,8 +22,8 @@ suspend fun <T : Any> Observable<T>.await(): T = subscribeOn(awaitScheduler).awa
  */
 suspend fun Completable.await() = subscribeOn(awaitScheduler).awaitCompletion()
 
-private val awaitScheduler = Schedulers.from(
-    Executors.newFixedThreadPool(8) { task ->
-        Thread(task, "CircleCI-await").apply { isDaemon = true }
-    },
-)
+internal val awaitExecutor = ScheduledThreadPoolExecutor(8) { task ->
+    Thread(task, "CircleCI-await").apply { isDaemon = true }
+}.apply { removeOnCancelPolicy = true }
+
+private val awaitScheduler = Schedulers.from(awaitExecutor)
