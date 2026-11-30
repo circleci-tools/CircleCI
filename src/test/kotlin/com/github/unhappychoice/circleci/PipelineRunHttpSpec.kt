@@ -20,12 +20,12 @@ object PipelineRunHttpSpec : Spek({
             .assertResult(PipelineRunResult.Skipped(message))
     }
 
-    test("triggerPipelineRun returns the created pipeline ID for HTTP 201") {
+    test("triggerPipelineRun returns the created pipeline ID and 64-bit number for HTTP 201") {
         val id = "5034460f-c7c4-4c43-9457-de07e2029e7b"
         val createdAt = "2019-08-24T14:15:22Z"
-        val body = """{"id":"$id","number":25,"state":"created","created_at":"$createdAt"}"""
+        val body = """{"id":"$id","number":2147483648,"state":"created","created_at":"$createdAt"}"""
         triggerPipelineRun(201, body)
-            .assertResult(PipelineRunResult.Created(id, 25, "created", createdAt))
+            .assertResult(PipelineRunResult.Created(id, 2147483648L, "created", createdAt))
     }
 
     test("triggerPipelineRun accepts a created pipeline with only an ID") {

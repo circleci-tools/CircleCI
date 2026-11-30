@@ -33,9 +33,9 @@ object ArtifactDownloadSpec : Spek({
         artifactServer().use { origin ->
             artifactServer().use { storage ->
                 val bytes = byteArrayOf(0, 1, -1, 10)
-                val url = origin.url("/artifact")
+                val url = origin.url("/reports/artifact")
                 origin.enqueue(MockResponse(body = """{"items":[{"url":"$url","path":"report","node_index":0}]}"""))
-                origin.enqueue(redirect("/next", 307))
+                origin.enqueue(redirect("next", 307))
                 origin.enqueue(redirect(storage.url("/blob?signature=abc").toString()))
                 storage.enqueue(MockResponse.Builder().body(Buffer().write(bytes)).build())
 
@@ -45,9 +45,16 @@ object ArtifactDownloadSpec : Spek({
                 assertEquals(1, origin.requestCount)
                 assertArrayEquals(bytes, download.blockingGet())
 
-                repeat(3) { assertEquals("test-token", origin.takeRequest(5, SECONDS)!!.headers["Circle-Token"]) }
+                assertEquals("test-token", origin.takeRequest(5, SECONDS)!!.headers["Circle-Token"])
+                listOf("/reports/artifact", "/reports/next").forEach { path ->
+                    val received = origin.takeRequest(5, SECONDS)!!
+                    assertEquals(path, received.target)
+                    assertEquals("GET", received.method)
+                    assertEquals("test-token", received.headers["Circle-Token"])
+                }
                 val received = storage.takeRequest(5, SECONDS)!!
                 assertEquals("/blob?signature=abc", received.target)
+                assertEquals("GET", received.method)
                 assertNull(received.headers["Circle-Token"])
                 assertNull(received.headers["Authorization"])
             }
@@ -267,6 +274,19 @@ object ArtifactDownloadSpec : Spek({
                 it is ProtocolException && it.message == "Too many artifact redirects"
             }
             assertEquals(42, origin.requestCount)
+        }
+    }
+
+    test("reports an invalid location after following twenty redirects") {
+        artifactServer().use { origin ->
+            repeat(20) { origin.enqueue(redirect("/artifact")) }
+            origin.enqueue(redirect("https://[invalid]/"))
+
+            artifactClient(origin).downloadArtifact(artifactAt(origin)) { it.read() }
+                .test().awaitDone(5, SECONDS).assertNoValues().assertError {
+                    it is ProtocolException && it.message == "Invalid artifact redirect URL"
+                }
+            assertEquals(21, origin.requestCount)
         }
     }
 
