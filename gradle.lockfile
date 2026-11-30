@@ -13,7 +13,6 @@ com.squareup.okio:okio:3.18.1=compileClasspath,runtimeClasspath,testCompileClass
 com.squareup.retrofit2:adapter-rxjava3:3.0.0=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
 com.squareup.retrofit2:converter-gson:3.0.0=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
 com.squareup.retrofit2:retrofit:3.0.0=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
-com.winterbe:expekt:0.5.0=testCompileClasspath,testRuntimeClasspath
 commons-codec:commons-codec:1.23.0=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
 io.github.classgraph:classgraph:4.8.37=testRuntimeClasspath
 io.reactivex.rxjava3:rxjava:3.1.12=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
