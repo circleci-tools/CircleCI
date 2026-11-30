@@ -125,7 +125,9 @@ object CircleCIAPIClientV3HttpSpec : Spek({
             server.enqueue(runPage("null", "{}", diagnosticErrorsJson))
             val response = server.client().listProjectRuns(projectId).blockingSingle()
 
-            assertEquals(diagnosticErrors, response.data.single().attributes.errors)
+            val attributes = response.data.first().attributes
+            assertEquals(2147483648L, attributes.number)
+            assertEquals(diagnosticErrors, attributes.errors)
         }
     }
 
@@ -139,7 +141,7 @@ object CircleCIAPIClientV3HttpSpec : Spek({
                 val expected = emptyList<RunError>().takeIf { errors == "[]" }
 
                 assertEquals(expected, client.getRun(runId).blockingSingle().data.attributes.errors)
-                assertEquals(expected, client.listProjectRuns(projectId).blockingSingle().data.single().attributes.errors)
+                assertEquals(expected, client.listProjectRuns(projectId).blockingSingle().data.first().attributes.errors)
             }
         }
     }
@@ -191,10 +193,11 @@ object CircleCIAPIClientV3HttpSpec : Spek({
             server.enqueue(MockResponse(body = """{"data":[],"page":{"next":null,"prev":"back"}}"""))
             val client = server.client()
             val first = client.listProjectRuns(projectId).blockingSingle()
-            val summary = first.data.single()
-            assertEquals(runId, summary.id)
+            assertEquals(listOf(runId, previousRunId), first.data.map { it.id })
+            assertEquals(listOf(2147483648L, 7L), first.data.map { it.attributes.number })
+            val summary = first.data.first()
             assertEquals(
-                RunListResponse.Attributes("queued", null, "2026-11-18T00:00:00Z", 7),
+                RunListResponse.Attributes("queued", null, "2026-11-18T00:00:00Z", 2147483648L),
                 summary.attributes
             )
             assertEquals(projectId, summary.references.project.id)
@@ -222,8 +225,8 @@ object CircleCIAPIClientV3HttpSpec : Spek({
             val response = server.client().listMyRuns().blockingSingle()
 
             assertRequest(server.takeRequest(5, SECONDS)!!, "GET", "/api/v3/runs?filter%5Buser_id%5D=me")
-            assertNull(response.data.single().branch)
-            assertNull(response.data.single().revision)
+            assertNull(response.data.first().branch)
+            assertNull(response.data.first().revision)
             assertNull(response.page.next)
         }
     }
@@ -235,6 +238,9 @@ object CircleCIAPIClientV3HttpSpec : Spek({
             server.enqueue(MockResponse(body = """{"data":[],"page":{}}"""))
             val client = server.client()
             val first = client.listMyRuns(pageSize = 5).blockingSingle()
+            assertEquals(listOf(runId, previousRunId), first.data.map { it.id })
+            assertEquals(listOf(2147483648L, 7L), first.data.map { it.attributes.number })
+            assertEquals("next+/=", first.page.next)
             val path = "/api/v3/runs?filter%5Buser_id%5D=me&page%5Blimit%5D=5"
             assertRequest(server.takeRequest(5, SECONDS)!!, "GET", path)
 
@@ -266,6 +272,7 @@ object CircleCIAPIClientV3HttpSpec : Spek({
 private const val pipelineId = "11111111-1111-4111-8111-111111111111"
 private const val projectId = "22222222-2222-4222-8222-222222222222"
 private const val runId = "33333333-3333-4333-8333-333333333333"
+private const val previousRunId = "55555555-5555-4555-8555-555555555555"
 
 private val diagnosticErrorsJson = """
     [
@@ -297,13 +304,17 @@ private fun runPage(vcs: String, page: String, errors: String? = null) = MockRes
     {
       "data": [{
         "id": "$runId",
-        "attributes": {"phase":"queued","current_outcome":null,"created_at":"2026-11-18T00:00:00Z","number":7${errorsField(errors)}},
+        "attributes": {"phase":"queued","current_outcome":null,"created_at":"2026-11-18T00:00:00Z","number":2147483648${errorsField(errors)}},
         "references": {
           "event":{"attributes":{"vcs":$vcs}},
           "project":{"id":"$projectId"},
           "pipeline":{"id":"$pipelineId","attributes":{}},
           "trigger":{"id":"44444444-4444-4444-8444-444444444444","attributes":{"event_source":{}}}
         }
+      }, {
+        "id": "$previousRunId",
+        "attributes": {"phase":"ended","current_outcome":"succeeded","created_at":"2026-11-17T00:00:00Z","number":7},
+        "references": {"event":{"attributes":{"vcs":null}},"project":{"id":"$projectId"}}
       }],
       "page": $page
     }
