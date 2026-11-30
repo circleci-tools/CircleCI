@@ -49,4 +49,6 @@ private fun assertLegacyMethods(
     assertEquals(original, type.getConstructor(*parameterTypes).newInstance(*arguments))
     assertEquals(withErrors, copy.invoke(withErrors, *arguments))
     assertEquals(updated, copyWithDefaults.invoke(null, withErrors, *copyArguments, mask, null))
+    val allDefaultsMask = (1 shl parameterTypes.size) - 1
+    assertEquals(withErrors, copyWithDefaults.invoke(null, withErrors, *copyArguments, allDefaultsMask, null))
 }
