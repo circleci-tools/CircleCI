@@ -9,12 +9,13 @@ import java.net.ProtocolException
 internal fun Interceptor.Chain.followRedirects(
   limitMessage: String,
   redirectRequest: (Request, Response) -> Request = { request, _ -> request },
+  exchange: (Request) -> Response = ::proceed,
   followUp: (Request, Response, HttpUrl?) -> Request?,
 ): Response {
   var request = request()
   var redirects = 0
   while (true) {
-    val response = proceed(request)
+    val response = exchange(request)
     if (!response.isRedirect) return response
     val next = try {
       val previous = redirectRequest(request, response)
