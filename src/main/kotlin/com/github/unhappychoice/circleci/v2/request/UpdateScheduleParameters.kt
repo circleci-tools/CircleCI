@@ -24,6 +24,27 @@ data class UpdateScheduleParameters(
     @SerializedName("attribution-actor") val attributionActor: ScheduleAttributionActor? = null,
     @Transient val clearDescription: Boolean = false
 ) {
+    @Deprecated("Retained for JVM binary compatibility", level = DeprecationLevel.HIDDEN)
+    constructor(
+        name: String? = null,
+        description: String? = null,
+        parameters: Map<String, Any>? = null,
+        timetable: UpdateScheduleTimetable? = null,
+        attributionActor: ScheduleAttributionActor? = null
+    ) : this(name, description, parameters, timetable, attributionActor, clearDescription = false)
+
+    @Deprecated("Retained for JVM binary compatibility", level = DeprecationLevel.HIDDEN)
+    fun copy(
+        name: String? = this.name,
+        description: String? = this.description,
+        parameters: Map<String, Any>? = this.parameters,
+        timetable: UpdateScheduleTimetable? = this.timetable,
+        attributionActor: ScheduleAttributionActor? = this.attributionActor
+    ): UpdateScheduleParameters = copy(
+        name, description, parameters, timetable, attributionActor,
+        clearDescription = this.clearDescription
+    )
+
     override fun toString() = redactedToString(this)
 }
 

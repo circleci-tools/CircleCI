@@ -32,6 +32,35 @@ object ScheduleRequestSpec : Spek({
     }.build()
     val client = CircleCIAPIClient("test-token", "https://circleci.com/api/", httpClient).clientV2()
 
+    test("retains the original schedule update JVM constructors and copy methods") {
+        val type = UpdateScheduleParameters::class.java
+        val parameterTypes = arrayOf(
+            String::class.java, String::class.java, Map::class.java,
+            UpdateScheduleTimetable::class.java, ScheduleAttributionActor::class.java
+        )
+        val int = Int::class.javaPrimitiveType
+        val marker = Class.forName("kotlin.jvm.internal.DefaultConstructorMarker")
+        val timetable = UpdateScheduleTimetable(hoursOfDay = listOf(8))
+        val parameters = mapOf("deploy" to true)
+        val actor = ScheduleAttributionActor.SYSTEM
+        val arguments = arrayOf("Nightly", null, parameters, timetable, actor)
+        val expected = UpdateScheduleParameters("Nightly", null, parameters, timetable, actor)
+        val clearing = expected.copy(clearDescription = true)
+
+        assertEquals(expected, type.getConstructor(*parameterTypes).newInstance(*arguments))
+        val defaultConstructor = type.getConstructor(*parameterTypes, int, marker)
+        assertEquals(UpdateScheduleParameters(name = "Nightly"), defaultConstructor.newInstance(
+            "Nightly", null, null, null, null, 0b11110, null
+        ))
+        assertEquals(UpdateScheduleParameters(), type.getConstructor().newInstance())
+
+        assertEquals(clearing, type.getMethod("copy", *parameterTypes).invoke(clearing, *arguments))
+        val defaultCopy = type.getMethod("copy\$default", type, *parameterTypes, int, Any::class.java)
+        assertEquals(clearing.copy(name = "Weekly"), defaultCopy.invoke(
+            null, clearing, "Weekly", null, null, null, null, 0b11110, null
+        ))
+    }
+
     test("Gson reads schedule update fields and ignores the local clear flag") {
         val json = """{"description":"Nightly build","timetable":{"hours-of-day":[8]},"clearDescription":true}"""
         val expected = UpdateScheduleParameters(
