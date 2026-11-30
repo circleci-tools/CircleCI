@@ -29,14 +29,55 @@ import java.net.Proxy
 import java.net.Socket
 import java.net.SocketAddress
 import java.net.UnknownHostException
+import java.time.Duration
 import java.util.concurrent.atomic.AtomicInteger
 import javax.net.SocketFactory
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit.MILLISECONDS
 import java.util.concurrent.TimeUnit.SECONDS
 import java.util.concurrent.atomic.AtomicBoolean
+import javax.net.ssl.SSLHandshakeException
 
 object ArtifactDownloadSpec : Spek({
+    test("public clients permit the configured private HTTPS origin and still block other ports") {
+        artifactServer().use { allowed ->
+            artifactServer().use { blocked ->
+                val origins = setOf(allowed.url("/").toString().removeSuffix("/"))
+                val instanceUrl = "https://ci.example"
+                val clients = listOf<CircleCIServerClient>(
+                    CircleCIServerClientImpl(CircleCIAPIClient("test-token", origins)),
+                    CircleCIServerClientImpl(CircleCIAPIClient.async("test-token", origins)),
+                    CircleCIAPIClient.server("test-token", instanceUrl, origins),
+                    CircleCIAPIClient.serverAsync("test-token", instanceUrl, origins),
+                )
+                clients.forEach { client ->
+                    client.downloadArtifact(artifactAt(blocked)) { it.read() }.test().awaitDone(5, SECONDS)
+                        .assertNoValues().assertError(UnknownHostException::class.java)
+                    // Reaching TLS with the untrusted mock certificate proves the destination passed the IP check.
+                    client.downloadArtifact(artifactAt(allowed)) { it.read() }.test().awaitDone(5, SECONDS)
+                        .assertNoValues().assertError(SSLHandshakeException::class.java)
+                }
+            }
+        }
+    }
+
+    test("public clients reject malformed private HTTPS origins") {
+        val timeout = Duration.ofSeconds(1)
+        val instanceUrl = "https://ci.example"
+        listOf("https://bad host", "http://storage.example", "https://storage.example/path").forEach { origin ->
+            val origins = setOf(origin)
+            listOf(
+                { CircleCIAPIClient("test-token", origins, timeout) },
+                { CircleCIAPIClient.async("test-token", origins, timeout) },
+                { CircleCIAPIClient.server("test-token", instanceUrl, origins, timeout) },
+                { CircleCIAPIClient.serverAsync("test-token", instanceUrl, origins, timeout) },
+            ).forEach { createClient ->
+                val error = assertThrows(IllegalArgumentException::class.java) { createClient() }
+                assertEquals("Private artifact destination must be an HTTPS origin", error.message)
+            }
+        }
+    }
+
     test("streams a listed binary artifact through relative and cross-origin redirects") {
         artifactServer().use { origin ->
             artifactServer().use { storage ->
