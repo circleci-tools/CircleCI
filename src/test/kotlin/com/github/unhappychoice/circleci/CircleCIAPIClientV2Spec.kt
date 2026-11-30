@@ -705,7 +705,7 @@ object CircleCIAPIClientV2Spec : Spek({
 
             test("#createProject() should return response") {
                 val request = CreateProjectRequest("vcs")
-                val subscriber = client.createProject("provider", "org", "project", request).test()
+                val subscriber = client.createProject("provider/org", request).test()
                 expect(subscriber.isFinished()).to.be.`true`
 
                 val project = subscriber.values().first()

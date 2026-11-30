@@ -532,13 +532,32 @@ interface CircleCIAPIClientV2 {
         @Body request: CreateProjectRequest
     ): Observable<Project>
 
-    @POST("project/{provider}/{organization}/{project}")
+    fun createProject(orgSlugOrId: String, request: CreateProjectRequest): Observable<Project> =
+        createProjectInOrg(orgSlugOrId, request)
+
+    /**
+     * Creates a project in the organization identified by [provider] and [organization].
+     * The organization endpoint takes the project name from [request].
+     */
+    @Deprecated(
+        "Use createProject with an organization slug or ID, or createProjectLegacy for the old endpoint.",
+        ReplaceWith("createProject(provider + \"/\" + organization, request)")
+    )
     fun createProject(
+        provider: String,
+        organization: String,
+        project: String,
+        request: CreateProjectRequest
+    ): Observable<Project> = createProject("$provider/$organization", request)
+
+    /** Creates a project through the deprecated project-scoped endpoint and returns its default settings. */
+    @POST("project/{provider}/{organization}/{project}")
+    fun createProjectLegacy(
         @Path("provider") provider: String,
         @Path("organization") organization: String,
         @Path("project") project: String,
         @Body request: CreateProjectRequest
-    ): Observable<Project>
+    ): Observable<ProjectSettings>
 
     @GET("project/{project-slug}/checkout-key")
     fun getProjectCheckoutKeys(@Path("project-slug") projectSlug: String): Observable<CheckoutKeyListResponse>
