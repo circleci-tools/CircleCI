@@ -24,11 +24,11 @@ internal fun checkPublicArtifactLiteral(host: String) {
 
 private fun parseArtifactIpv4(host: String): InetAddress {
   val parts = host.split('.')
-  val octets = parts.mapNotNull { part -> part.toIntOrNull()?.takeIf { it in 0..255 && it.toString() == part } }
+  val octets = parts.mapNotNull { part -> part.toUByteOrNull()?.takeIf { it.toString() == part } }
   if (parts.size != 4 || octets.size != 4) {
     throw UnknownHostException("Invalid artifact IP address: $host")
   }
-  return InetAddress.getByAddress(octets.map(Int::toByte).toByteArray())
+  return InetAddress.getByAddress(octets.map(UByte::toByte).toByteArray())
 }
 
 private fun checkPublicArtifactAddresses(host: String, addresses: List<InetAddress>) {
@@ -39,10 +39,11 @@ private fun checkPublicArtifactAddresses(host: String, addresses: List<InetAddre
 
 private fun InetAddress.isPublicArtifactAddress(): Boolean {
   val bytes = address.map { it.toInt() and 0xff }
-  return when (bytes.size) {
-    4 -> isPublicIpv4(bytes[0], bytes[1], bytes[2])
-    16 -> isPublicIpv6(bytes[0], bytes[1], bytes[2], bytes[3])
-    else -> false
+  // InetAddress exposes four bytes for IPv4 and sixteen for IPv6.
+  return if (bytes.size == 4) {
+    isPublicIpv4(bytes[0], bytes[1], bytes[2])
+  } else {
+    isPublicIpv6(bytes[0], bytes[1], bytes[2], bytes[3])
   }
 }
 

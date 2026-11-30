@@ -36,7 +36,7 @@ object PublicArtifactDnsSpec : Spek({
     }
 
     test("rejects malformed numeric IPv4 literals before address resolution") {
-        listOf("127.1", "127.0.0.01", "127.0.0.256", "127..0.1", "127.0.0.1.0").forEach { host ->
+        listOf("127.1", "127.0.0.01", "127.0.0.256", "127.0.0.2147483648", "127..0.1", "127.0.0.1.0").forEach { host ->
             val error = assertThrows(UnknownHostException::class.java) { checkPublicArtifactLiteral(host) }
             assertEquals("Invalid artifact IP address: $host", error.message)
         }
