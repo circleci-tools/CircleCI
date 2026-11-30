@@ -1,29 +1,20 @@
 package com.github.unhappychoice.circleci
 
+import okhttp3.HttpUrl
 import okhttp3.Interceptor
 import okhttp3.Request
 import okhttp3.Response
-import java.net.ProtocolException
 
 internal object SameOriginRedirectInterceptor : Interceptor {
-  override fun intercept(chain: Interceptor.Chain): Response {
-    var response = chain.proceed(chain.request())
-    repeat(20) {
-      val next = followUp(response) ?: return response
-      response.close()
-      response = chain.proceed(next)
-    }
-    if (followUp(response) == null) return response
-    response.close()
-    throw ProtocolException("Too many redirects")
-  }
+  override fun intercept(chain: Interceptor.Chain): Response = chain.followRedirects(
+    "Too many redirects",
+    redirectRequest = { _, response -> response.request },
+    followUp = ::followUp,
+  )
 
-  private fun followUp(response: Response): Request? {
-    val request = response.request
+  private fun followUp(request: Request, response: Response, target: HttpUrl?): Request? {
     val url = request.url
-    if (!response.isRedirect) return null
-    val location = response.header("Location") ?: return null
-    val target = url.resolve(location) ?: return null
+    if (target == null) return null
     if (!url.isHttps || !target.isHttps || target.host != url.host || target.port != url.port) return null
 
     val builder = request.newBuilder().url(target)

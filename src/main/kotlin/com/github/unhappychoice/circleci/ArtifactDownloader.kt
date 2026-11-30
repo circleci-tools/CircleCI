@@ -107,25 +107,21 @@ private class ArtifactRedirectInterceptor(
   private val privateArtifactOrigins: List<HttpUrl>,
   private val publicDns: Dns,
 ) : Interceptor {
-  override fun intercept(chain: Interceptor.Chain): Response {
-    var request = chain.request()
-    var redirects = 0
-    while (true) {
-      val route = if (privateArtifactOrigins.any(request.url::hasSameOrigin)) chain else {
+  override fun intercept(chain: Interceptor.Chain): Response = chain.followRedirects(
+    "Too many artifact redirects",
+    exchange = { request ->
+      if (privateArtifactOrigins.any(request.url::hasSameOrigin)) {
+        chain.proceed(request)
+      } else {
         checkPublicArtifactLiteral(request.url.host)
-        chain.withDns(publicDns)
+        chain.withDns(publicDns).proceed(request)
       }
-      val response = route.proceed(request)
-      if (!response.isRedirect) return response
-      response.use {
-        val target = response.header("Location")?.let(request.url::resolve)
-        if (target == null || !target.isArtifactUrl()) throw ProtocolException("Invalid artifact redirect URL")
-        if (redirects++ == 20) throw ProtocolException("Too many artifact redirects")
-        request = request.newBuilder().url(target).apply {
-          if (!request.url.hasSameOrigin(target)) removeHeader(TOKEN_HEADER)
-        }.build()
-      }
-    }
+    },
+  ) { request, _, target ->
+    if (target == null || !target.isArtifactUrl()) throw ProtocolException("Invalid artifact redirect URL")
+    request.newBuilder().url(target).apply {
+      if (!request.url.hasSameOrigin(target)) removeHeader(TOKEN_HEADER)
+    }.build()
   }
 }
 

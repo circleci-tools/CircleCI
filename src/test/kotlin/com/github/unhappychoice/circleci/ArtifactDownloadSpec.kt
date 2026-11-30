@@ -40,9 +40,11 @@ import javax.net.ssl.SSLHandshakeException
 
 object ArtifactDownloadSpec : Spek({
     test("public clients permit the configured private HTTPS origin and still block other ports") {
-        artifactServer().use { allowed ->
-            artifactServer().use { blocked ->
-                val origins = setOf(allowed.url("/").toString().removeSuffix("/"))
+        artifactServer(InetAddress.getByName("127.0.0.1")).use { allowed ->
+            artifactServer(InetAddress.getByName("127.0.0.1")).use { blocked ->
+                val allowedUrl = allowed.url("/artifact").newBuilder().host("127.0.0.1").build()
+                val blockedUrl = allowedUrl.newBuilder().port(blocked.port).build()
+                val origins = setOf(allowedUrl.newBuilder().encodedPath("/").build().toString())
                 val instanceUrl = "https://ci.example"
                 val clients = listOf<CircleCIServerClient>(
                     CircleCIServerClientImpl(CircleCIAPIClient("test-token", origins)),
@@ -51,10 +53,10 @@ object ArtifactDownloadSpec : Spek({
                     CircleCIAPIClient.serverAsync("test-token", instanceUrl, origins),
                 )
                 clients.forEach { client ->
-                    client.downloadArtifact(artifactAt(blocked)) { it.read() }.test().awaitDone(5, SECONDS)
+                    client.downloadArtifact(Artifact(blockedUrl.toString(), "report", 0)) { it.read() }.test().awaitDone(5, SECONDS)
                         .assertNoValues().assertError(UnknownHostException::class.java)
                     // Reaching TLS with the untrusted mock certificate proves the destination passed the IP check.
-                    client.downloadArtifact(artifactAt(allowed)) { it.read() }.test().awaitDone(5, SECONDS)
+                    client.downloadArtifact(Artifact(allowedUrl.toString(), "report", 0)) { it.read() }.test().awaitDone(5, SECONDS)
                         .assertNoValues().assertError(SSLHandshakeException::class.java)
                 }
             }
@@ -82,9 +84,9 @@ object ArtifactDownloadSpec : Spek({
         artifactServer().use { origin ->
             artifactServer().use { storage ->
                 val bytes = byteArrayOf(0, 1, -1, 10)
-                val url = origin.url("/artifact")
+                val url = origin.url("/reports/artifact")
                 origin.enqueue(MockResponse(body = """{"items":[{"url":"$url","path":"report","node_index":0}]}"""))
-                origin.enqueue(redirect("/next", 307))
+                origin.enqueue(redirect("next", 307))
                 origin.enqueue(redirect(storage.url("/blob?signature=abc").toString()))
                 storage.enqueue(MockResponse.Builder().body(Buffer().write(bytes)).build())
 
@@ -94,9 +96,16 @@ object ArtifactDownloadSpec : Spek({
                 assertEquals(1, origin.requestCount)
                 assertArrayEquals(bytes, download.blockingGet())
 
-                repeat(3) { assertEquals("test-token", origin.takeRequest(5, SECONDS)!!.headers["Circle-Token"]) }
+                assertEquals("test-token", origin.takeRequest(5, SECONDS)!!.headers["Circle-Token"])
+                listOf("/reports/artifact", "/reports/next").forEach { path ->
+                    val received = origin.takeRequest(5, SECONDS)!!
+                    assertEquals(path, received.target)
+                    assertEquals("GET", received.method)
+                    assertEquals("test-token", received.headers["Circle-Token"])
+                }
                 val received = storage.takeRequest(5, SECONDS)!!
                 assertEquals("/blob?signature=abc", received.target)
+                assertEquals("GET", received.method)
                 assertNull(received.headers["Circle-Token"])
                 assertNull(received.headers["Authorization"])
             }
@@ -370,6 +379,19 @@ object ArtifactDownloadSpec : Spek({
         }
     }
 
+    test("reports an invalid location after following twenty redirects") {
+        artifactServer().use { origin ->
+            repeat(20) { origin.enqueue(redirect("/artifact")) }
+            origin.enqueue(redirect("https://[invalid]/"))
+
+            artifactClient(origin).downloadArtifact(artifactAt(origin)) { it.read() }
+                .test().awaitDone(5, SECONDS).assertNoValues().assertError {
+                    it is ProtocolException && it.message == "Invalid artifact redirect URL"
+                }
+            assertEquals(21, origin.requestCount)
+        }
+    }
+
     test("authenticates only documented CircleCI HTTPS origins") {
         val apiUrl = "https://circleci.com/api/".toHttpUrl()
         listOf("https://circleci.com/a", "https://dl.circleci.com/a",
@@ -392,9 +414,9 @@ private val artifactCertificate = HeldCertificate.Builder()
 private val artifactServerTls = HandshakeCertificates.Builder().heldCertificate(artifactCertificate).build()
 private val artifactClientTls = HandshakeCertificates.Builder().addTrustedCertificate(artifactCertificate.certificate).build()
 
-private fun artifactServer() = MockWebServer().apply {
+private fun artifactServer(address: InetAddress = InetAddress.getLoopbackAddress()) = MockWebServer().apply {
     useHttps(artifactServerTls.sslSocketFactory())
-    start()
+    start(address, 0)
 }
 
 private fun artifactClient(
