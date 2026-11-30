@@ -109,11 +109,12 @@ object SameOriginRedirectSpec : Spek({
     }
 
     listOf(null, "https://[invalid").forEach { location ->
-        test("returns a redirect with ${if (location == null) "no" else "an invalid"} Location") {
+        test("returns a redirect with ${if (location == null) "no" else "an invalid"} Location after 20 redirects") {
             withOrigin { origin ->
+                repeat(20) { origin.redirect() }
                 origin.redirect(location = location)
                 client.get(origin).execute().use { assertEquals(302, it.code) }
-                assertEquals(1, origin.requestCount)
+                assertEquals(21, origin.requestCount)
             }
         }
     }
