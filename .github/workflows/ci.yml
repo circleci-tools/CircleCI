@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [master]
+    tags: ['[0-9]+.[0-9]+.[0-9]+', '[0-9]+.[0-9]+.[0-9]+-*']
   pull_request:
     branches: [master]
 
@@ -47,7 +48,15 @@ jobs:
           grep -F 'Verification of Gradle distribution failed!' "$test_dir/wrapper.log"
 
       - name: Build and test
+        if: github.ref_type != 'tag'
         run: ./gradlew build
+
+      - name: Verify JitPack publication
+        if: github.ref_type == 'tag'
+        env:
+          JITPACK: 'true'
+          VERSION: ${{ github.ref_name }}
+        run: ./gradlew -Dmaven.repo.local="$RUNNER_TEMP/jitpack-maven" build publishToMavenLocal
 
       - name: Generate coverage report
         run: ./gradlew jacocoTestReport

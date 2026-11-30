@@ -21,6 +21,9 @@ import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
 import mockwebserver3.SocketEffect
+import okhttp3.Call
+import okhttp3.EventListener
+import okhttp3.OkHttpClient
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
@@ -86,7 +89,7 @@ object CoroutineExtensionsSpec : Spek({
         }
     }
 
-    test("await queues excess synchronous calls until a worker becomes available") {
+    test("await removes cancelled subscriptions while all workers are busy and runs queued live calls") {
         val capacity = 8
         val callCount = capacity + 2
         val responsePermits = Semaphore(0)
@@ -115,6 +118,21 @@ object CoroutineExtensionsSpec : Spek({
                     repeat(capacity) { assertEquals("GET", server.takeRequest(5, SECONDS)?.method) }
                     assertNull(server.takeRequest(250, MILLISECONDS))
                     assertEquals(capacity, workers.size)
+
+                    val queue = awaitExecutor.queue
+                    val liveQueuedCount = callCount - capacity
+                    assertEquals(liveQueuedCount, queue.size)
+                    repeat(3) {
+                        val observable = launch(start = CoroutineStart.UNDISPATCHED) { client.getMe().await() }
+                        val completable = launch(start = CoroutineStart.UNDISPATCHED) {
+                            client.getMe().ignoreElements().await()
+                        }
+                        assertEquals(liveQueuedCount + 2, queue.size)
+                        observable.cancelAndJoin()
+                        assertEquals(liveQueuedCount + 1, queue.size)
+                        completable.cancelAndJoin()
+                        assertEquals(liveQueuedCount, queue.size)
+                    }
 
                     responsePermits.release()
                     assertEquals("GET", server.takeRequest(5, SECONDS)?.method)
@@ -149,8 +167,14 @@ private fun assertPendingRequestCanBeCancelled(
     MockWebServer().use { server ->
         server.start()
         server.enqueue(MockResponse.Builder().onResponseStart(SocketEffect.Stall).build())
-        val client = CircleCIAPIClient("test-token", server.url("/api/").toString())
         val disposed = CompletableDeferred<Unit>()
+        val cancelled = CompletableDeferred<Unit>()
+        val transport = OkHttpClient.Builder().eventListener(object : EventListener() {
+            override fun canceled(call: Call) {
+                cancelled.complete(Unit)
+            }
+        }).build()
+        val client = CircleCIAPIClient("test-token", server.url("/api/").toString(), transport)
 
         Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { dispatcher ->
             runBlocking {
@@ -160,6 +184,7 @@ private fun assertPendingRequestCanBeCancelled(
                     withContext(dispatcher) { assertTrue(request.isActive) }
                     request.cancelAndJoin()
                     disposed.await()
+                    cancelled.await()
                 }
             }
         }
