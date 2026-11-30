@@ -13,6 +13,7 @@ import okhttp3.Response
 import java.io.IOException
 import java.io.InputStream
 import java.net.ProtocolException
+import java.time.Duration
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.Semaphore
@@ -21,7 +22,8 @@ internal class ArtifactDownloader(
   transport: OkHttpClient,
   private val apiUrl: HttpUrl,
   private val token: String,
-  private val allowCloudArtifactHosts: Boolean
+  private val allowCloudArtifactHosts: Boolean,
+  timeout: Duration,
 ) {
   fun <T : Any> download(artifact: Artifact, consume: (InputStream) -> T): Single<T> = Single.defer {
     val onDownloadWorker = Thread.currentThread() is ArtifactDownloadThread
@@ -57,6 +59,7 @@ internal class ArtifactDownloader(
   }
 
   private val client = transport.newBuilder()
+    .callTimeout(timeout)
     .followRedirects(false)
     .addInterceptor(ArtifactRedirectInterceptor)
     .build()
