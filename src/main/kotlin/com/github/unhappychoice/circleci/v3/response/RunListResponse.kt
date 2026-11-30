@@ -14,7 +14,19 @@ data class RunListResponse(val data: List<RunSummary>, val page: Page) {
         @SerializedName("created_at") val createdAt: String,
         val number: Long,
         val errors: List<RunError>? = null
-    )
+    ) {
+        @Deprecated("Retained for JVM binary compatibility", level = DeprecationLevel.HIDDEN)
+        constructor(phase: String, currentOutcome: String?, createdAt: String, number: Long) :
+            this(phase, currentOutcome, createdAt, number, errors = null)
+
+        @Deprecated("Retained for JVM binary compatibility", level = DeprecationLevel.HIDDEN)
+        fun copy(
+            phase: String = this.phase,
+            currentOutcome: String? = this.currentOutcome,
+            createdAt: String = this.createdAt,
+            number: Long = this.number
+        ): Attributes = copy(phase, currentOutcome, createdAt, number, errors = this.errors)
+    }
 
     data class References(val event: Event, val project: Project)
 
