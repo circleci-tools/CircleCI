@@ -48,6 +48,18 @@ the CircleCI API v2 resource of the same name:
 Read the method's Retrofit annotations in the source file for its exact path, query
 parameters, and request/response types.
 
+### Creating a V2 project
+
+Use `createProject(orgSlugOrId, CreateProjectRequest(name))` or
+`createProjectInOrg(orgSlugOrId, CreateProjectRequest(name))` to create a project
+and receive a `Project`. Pass an organization UUID or a slug such as `gh/my-org`.
+The deprecated four-argument `createProject` overload now also uses the organization
+endpoint, which takes the project name from the request body.
+
+To keep using the project-scoped endpoint, switch to
+`createProjectLegacy(provider, organization, project, request)`. It returns
+`ProjectSettings` with the default advanced settings.
+
 ### Verifying webhook signatures
 
 [`isValidSignature`](../src/main/kotlin/com/github/unhappychoice/circleci/WebhookSignatureVerifier.kt)
