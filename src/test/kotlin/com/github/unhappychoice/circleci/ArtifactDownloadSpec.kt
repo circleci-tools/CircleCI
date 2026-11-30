@@ -22,7 +22,15 @@ import org.junit.jupiter.api.Assertions.*
 import org.spekframework.spek2.Spek
 import java.io.IOException
 import java.io.InputStream
+import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.ProtocolException
+import java.net.Proxy
+import java.net.Socket
+import java.net.SocketAddress
+import java.net.UnknownHostException
+import java.util.concurrent.atomic.AtomicInteger
+import javax.net.SocketFactory
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit.MILLISECONDS
 import java.util.concurrent.TimeUnit.SECONDS
@@ -39,7 +47,7 @@ object ArtifactDownloadSpec : Spek({
                 origin.enqueue(redirect(storage.url("/blob?signature=abc").toString()))
                 storage.enqueue(MockResponse.Builder().body(Buffer().write(bytes)).build())
 
-                val api = artifactClient(origin)
+                val api = artifactClient(origin, storage = storage)
                 val artifact = api.clientV2().getJobArtifacts("gh/org/repo", "123").blockingSingle().items.single()
                 val download = api.downloadArtifact(artifact) { it.readBytes() }
                 assertEquals(1, origin.requestCount)
@@ -60,12 +68,80 @@ object ArtifactDownloadSpec : Spek({
                 storage.enqueue(redirect(origin.url("/artifact").toString()))
                 origin.enqueue(MockResponse(body = "data"))
 
-                assertEquals("data", artifactClient(origin).downloadArtifact(artifactAt(storage)) {
+                assertEquals("data", artifactClient(origin, storage = storage).downloadArtifact(artifactAt(storage)) {
                     it.reader().readText()
                 }.blockingGet())
 
                 assertNull(storage.takeRequest(5, SECONDS)!!.headers["Circle-Token"])
                 assertNull(origin.takeRequest(5, SECONDS)!!.headers["Circle-Token"])
+            }
+        }
+    }
+
+    test("rejects unapproved initial destinations and redirects before connecting") {
+        artifactServer().use { origin ->
+            artifactServer().use { target ->
+                val connects = AtomicInteger()
+                val transport = artifactTransport().eventListener(object : EventListener() {
+                    override fun connectStart(call: Call, inetSocketAddress: InetSocketAddress, proxy: Proxy) {
+                        connects.incrementAndGet()
+                    }
+                }).dns { hostname ->
+                    if (hostname == "private-storage.example") {
+                        listOf(InetAddress.getByName("8.8.8.8"), InetAddress.getByName("10.1.2.3"))
+                    } else {
+                        listOf(InetAddress.getLoopbackAddress())
+                    }
+                }.build()
+                val cloud = CircleCIAPIClient("test-token", "https://circleci.com/api/", transport)
+                val server = CircleCIAPIClient.server("test-token", origin.url("/").toString(), false, transport)
+                val destinations = listOf(
+                    artifactAt(target),
+                    Artifact(target.url("/artifact").newBuilder().host("127.0.0.1").build().toString(), "report", 0),
+                    Artifact("https://[::ffff:127.0.0.1]/artifact", "report", 0),
+                    Artifact("https://private-storage.example/artifact", "report", 0),
+                )
+
+                destinations.forEach { artifact ->
+                    cloud.downloadArtifact(artifact) { it.read() }.test().awaitDone(5, SECONDS)
+                        .assertNoValues().assertError(UnknownHostException::class.java)
+                }
+                assertEquals(0, connects.get())
+
+                destinations.forEach { artifact ->
+                    origin.enqueue(redirect(artifact.url))
+                    server.downloadArtifact(artifactAt(origin)) { it.read() }.test().awaitDone(5, SECONDS)
+                        .assertNoValues().assertError(UnknownHostException::class.java)
+                }
+                assertEquals(1, connects.get())
+                assertEquals(destinations.size, origin.requestCount)
+                assertEquals(0, target.requestCount)
+            }
+        }
+    }
+
+    test("follows a public HTTPS storage redirect using the validated DNS answer") {
+        artifactServer().use { origin ->
+            artifactServer().use { storage ->
+                val lookups = AtomicInteger()
+                val publicAddress = InetAddress.getByName("8.8.8.8")
+                val transport = artifactTransport().dns {
+                    if (it == "public-storage.example") {
+                        assertEquals(1, lookups.incrementAndGet())
+                        listOf(publicAddress)
+                    } else {
+                        listOf(InetAddress.getLoopbackAddress())
+                    }
+                }.socketFactory(storageSocketFactory(publicAddress, storage.port)).build()
+                val url = storage.url("/blob").newBuilder().host("public-storage.example").build()
+                origin.enqueue(redirect(url.toString()))
+                storage.enqueue(MockResponse(body = "blob"))
+                val api = CircleCIAPIClient.server("test-token", origin.url("/").toString(), false, transport)
+
+                assertEquals("blob", api.downloadArtifact(artifactAt(origin)) { it.reader().readText() }.blockingGet())
+                assertEquals("test-token", origin.takeRequest(5, SECONDS)!!.headers["Circle-Token"])
+                assertNull(storage.takeRequest(5, SECONDS)!!.headers["Circle-Token"])
+                assertEquals(1, lookups.get())
             }
         }
     }
@@ -268,7 +344,10 @@ object ArtifactDownloadSpec : Spek({
     }
 })
 
-private val artifactCertificate = HeldCertificate.Builder().addSubjectAlternativeName("localhost").build()
+private val artifactCertificate = HeldCertificate.Builder()
+    .addSubjectAlternativeName("localhost")
+    .addSubjectAlternativeName("public-storage.example")
+    .build()
 private val artifactServerTls = HandshakeCertificates.Builder().heldCertificate(artifactCertificate).build()
 private val artifactClientTls = HandshakeCertificates.Builder().addTrustedCertificate(artifactCertificate.certificate).build()
 
@@ -277,12 +356,39 @@ private fun artifactServer() = MockWebServer().apply {
     start()
 }
 
-private fun artifactClient(origin: MockWebServer, dispatcher: Dispatcher = Dispatcher()): CircleCIAPIClient {
-    val transport = OkHttpClient.Builder()
-        .dispatcher(dispatcher)
-        .sslSocketFactory(artifactClientTls.sslSocketFactory(), artifactClientTls.trustManager)
-        .build()
-    return CircleCIAPIClient("test-token", origin.url("/api/").toString(), transport)
+private fun artifactClient(
+    origin: MockWebServer,
+    dispatcher: Dispatcher = Dispatcher(),
+    storage: MockWebServer? = null,
+): CircleCIAPIClient {
+    val transport = artifactTransport().dispatcher(dispatcher).build()
+    val allowedOrigins = listOfNotNull(origin, storage).map { it.url("/").toString() }.toSet()
+    return CircleCIAPIClient("test-token", origin.url("/api/").toString(), transport,
+        privateArtifactOrigins = allowedOrigins)
+}
+
+private fun artifactTransport() = OkHttpClient.Builder()
+    .sslSocketFactory(artifactClientTls.sslSocketFactory(), artifactClientTls.trustManager)
+
+private fun storageSocketFactory(publicAddress: InetAddress, port: Int) = object : SocketFactory() {
+    override fun createSocket(): Socket = object : Socket() {
+        override fun connect(endpoint: SocketAddress, timeout: Int) {
+            val target = if (endpoint == InetSocketAddress(publicAddress, port)) {
+                InetSocketAddress(InetAddress.getLoopbackAddress(), port)
+            } else {
+                assertTrue((endpoint as InetSocketAddress).address.isLoopbackAddress)
+                endpoint
+            }
+            super.connect(target, timeout)
+        }
+    }
+
+    override fun createSocket(host: String, port: Int): Socket = error("Expected an unconnected socket")
+    override fun createSocket(host: InetAddress, port: Int): Socket = error("Expected an unconnected socket")
+    override fun createSocket(host: String, port: Int, localHost: InetAddress, localPort: Int): Socket =
+        error("Expected an unconnected socket")
+    override fun createSocket(host: InetAddress, port: Int, localHost: InetAddress, localPort: Int): Socket =
+        error("Expected an unconnected socket")
 }
 
 private fun artifactAt(server: MockWebServer) = Artifact(server.url("/artifact").toString(), "report", 0)
