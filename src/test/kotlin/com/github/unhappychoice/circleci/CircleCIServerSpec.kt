@@ -123,7 +123,8 @@ object CircleCIServerSpec : Spek({
                     target.start()
                     origin.enqueue(redirect(target.url("/blob").toString()))
                     target.enqueue(MockResponse(body = "blob"))
-                    val client = CircleCIAPIClient.server(token, origin.url("/").toString(), asynchronous, transport)
+                    val client = CircleCIAPIClient.server(token, origin.url("/").toString(), asynchronous, transport,
+                        privateArtifactOrigins = setOf(target.url("/").toString()))
                     val artifact = Artifact(origin.url("/artifact").toString(), "report", 0)
 
                     val body = client.downloadArtifact(artifact) { it.reader().readText() }.blockingGet()
