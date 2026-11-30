@@ -77,6 +77,19 @@ object CredentialRedactionSpec : Spek({
         assertTrue(pipeline.toString().contains("id=pipeline-id"))
     }
 
+    test("redacts decoded legacy build configuration and preserves the property value") {
+        val sentinel = "dummy-build-config-token"
+        val configuration = "token: $sentinel"
+        val build = v1Gson.fromJson(
+            """{"circle_yml":{"string":"$configuration"},"build_num":42}""",
+            Build::class.java
+        )
+
+        assertEquals(configuration, build.circleYml?.get("string"))
+        assertRedacted(build, "circleYml", sentinel)
+        assertTrue(build.toString().contains("buildNum=42"))
+    }
+
     test("redacts a signed output URL from the build action and containing build") {
         val signature = "dummy-output-signature"
         val url = "https://example.test/output?AWSAccessKeyId=dummy-key&Expires=2000000000&Signature=$signature"
