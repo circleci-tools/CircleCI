@@ -93,6 +93,13 @@ object V2RequestBodiesHttpSpec : Spek({
         }
     }
 
+    test("updateSchedule sends the supplied description when clearing is also requested") {
+        val params = UpdateScheduleParameters(description = "Nightly build", clearDescription = true)
+        assertRequest("PATCH", "/api/v2/schedule/schedule-id", """{"description":"Nightly build"}""") {
+            it.updateSchedule("schedule-id", params)
+        }
+    }
+
     test("updateSchedule clears the description alongside a partial timetable update") {
         val params = UpdateScheduleParameters(
             timetable = UpdateScheduleTimetable(hoursOfDay = listOf(8)),

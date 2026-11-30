@@ -5,6 +5,7 @@ import com.github.unhappychoice.circleci.v2.request.CreateScheduleTimetable
 import com.github.unhappychoice.circleci.v2.request.ScheduleAttributionActor
 import com.github.unhappychoice.circleci.v2.request.UpdateScheduleParameters
 import com.github.unhappychoice.circleci.v2.request.UpdateScheduleTimetable
+import com.google.gson.Gson
 import com.google.gson.JsonParser
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -30,6 +31,16 @@ object ScheduleRequestSpec : Spek({
             .build()
     }.build()
     val client = CircleCIAPIClient("test-token", "https://circleci.com/api/", httpClient).clientV2()
+
+    test("Gson reads schedule update fields and ignores the local clear flag") {
+        val json = """{"description":"Nightly build","timetable":{"hours-of-day":[8]},"clearDescription":true}"""
+        val expected = UpdateScheduleParameters(
+            description = "Nightly build",
+            timetable = UpdateScheduleTimetable(hoursOfDay = listOf(8))
+        )
+
+        assertEquals(expected, Gson().fromJson(json, UpdateScheduleParameters::class.java))
+    }
 
     test("updateSchedule preserves numeric parameters returned by getScheduleById") {
         val schedule = client.getScheduleById("schedule-id").blockingFirst()
