@@ -180,6 +180,14 @@ result or error, including a `RejectedExecutionException` for a rejected nested 
 Disposing a queued download removes it from the queue without starting it. Disposing an
 active download cancels the HTTP call and interrupts pending network reads.
 
+Each artifact HTTP call has a five-minute timeout that starts when the download
+gets a slot and covers redirects and response body reads. If the timeout expires,
+the client cancels the call and pending reads fail with an I/O error. For large
+artifacts, pass a longer `java.time.Duration` when creating the client. For example,
+use `CircleCIAPIClient(token, Duration.ofMinutes(20))` for Cloud or
+`CircleCIAPIClient.server(token, instanceUrl, Duration.ofMinutes(20))` for Server.
+The `async` and `serverAsync` factories accept the same timeout option.
+
 Downloads require HTTPS. For CircleCI Cloud, the client sends `Circle-Token` to
 `circleci.com`, `dl.circleci.com`, and subdomains of `circle-artifacts.com` on port 443.
 It keeps the token on same-origin redirects and drops it when the origin changes.

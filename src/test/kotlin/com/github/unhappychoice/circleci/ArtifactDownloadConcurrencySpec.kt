@@ -17,7 +17,9 @@ import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.spekframework.spek2.Spek
 import java.io.IOException
+import java.io.InterruptedIOException
 import java.io.OutputStream
+import java.time.Duration
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit.MILLISECONDS
@@ -123,6 +125,10 @@ object ArtifactDownloadConcurrencySpec : Spek({
         }
     }
 
+    test("cancels a steadily streaming body at the call timeout and starts a queued download") {
+        assertQueuedDownloadStartsAfterTimeout()
+    }
+
     test("never sends a request for a download disposed while queued, and disposing an active download still cancels its network read") {
         artifactServer().use { origin ->
             val heldTargets = (0 until ARTIFACT_DOWNLOAD_LIMIT).map { "/held-$it" }
@@ -175,6 +181,52 @@ object ArtifactDownloadConcurrencySpec : Spek({
     }
 })
 
+private fun assertQueuedDownloadStartsAfterTimeout() {
+    artifactServer().use { origin ->
+        val resume = CountDownLatch(1)
+        val slowBodyStarted = CountDownLatch(1)
+        origin.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.target) {
+                "/held" -> MockResponse.Builder().body(pausedBody(resume)).build()
+                "/slow" -> MockResponse.Builder().body("x".repeat(8192 * 100))
+                    .throttleBody(8192, 100, MILLISECONDS).build()
+                else -> MockResponse(body = "next")
+            }
+        }
+        val api = artifactClient(origin)
+        val held = List(ARTIFACT_DOWNLOAD_LIMIT - 1) {
+            api.downloadArtifact(artifactAt(origin, "/held")) { it.readBytes() }.test()
+        }
+        try {
+            repeat(held.size) { assertEquals("/held", origin.takeRequest(5, SECONDS)?.target) }
+            val slow = artifactClient(origin, Duration.ofSeconds(3))
+                .downloadArtifact(artifactAt(origin, "/slow")) {
+                    assertEquals('x'.code, it.read())
+                    slowBodyStarted.countDown()
+                    it.copyTo(OutputStream.nullOutputStream())
+                }.test()
+            try {
+                assertEquals("/slow", origin.takeRequest(5, SECONDS)?.target)
+                assertTrue(slowBodyStarted.await(5, SECONDS))
+                val queued = api.downloadArtifact(artifactAt(origin, "/queued")) { it.reader().readText() }.test()
+                try {
+                    assertNull(origin.takeRequest(200, MILLISECONDS))
+                    slow.awaitDone(5, SECONDS).assertError(InterruptedIOException::class.java)
+                    assertEquals("/queued", origin.takeRequest(5, SECONDS)?.target)
+                    queued.awaitDone(5, SECONDS).assertResult("next")
+                } finally {
+                    queued.dispose()
+                }
+            } finally {
+                slow.dispose()
+            }
+        } finally {
+            resume.countDown()
+            held.forEach { it.awaitDone(5, SECONDS).dispose() }
+        }
+    }
+}
+
 private fun assertDownloadCompletesWhileCallbacksAreBlocked(status: Int) {
     artifactServer().use { origin ->
         repeat(ARTIFACT_DOWNLOAD_LIMIT) { origin.enqueue(MockResponse(code = status, body = "held")) }
@@ -221,11 +273,13 @@ private fun artifactServer() = MockWebServer().apply {
     start()
 }
 
-private fun artifactClient(origin: MockWebServer): CircleCIAPIClient {
+private fun artifactClient(origin: MockWebServer, timeout: Duration? = null): CircleCIAPIClient {
     val transport = OkHttpClient.Builder()
         .sslSocketFactory(concurrencyClientTls.sslSocketFactory(), concurrencyClientTls.trustManager)
         .build()
-    return CircleCIAPIClient("test-token", origin.url("/api/").toString(), transport)
+    val baseUrl = origin.url("/api/").toString()
+    return if (timeout == null) CircleCIAPIClient("test-token", baseUrl, transport)
+    else CircleCIAPIClient("test-token", baseUrl, transport, timeout)
 }
 
 private fun artifactAt(server: MockWebServer, path: String) = Artifact(server.url(path).toString(), "report", 0)
