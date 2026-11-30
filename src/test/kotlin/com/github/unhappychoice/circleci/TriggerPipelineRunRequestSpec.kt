@@ -3,12 +3,12 @@ package com.github.unhappychoice.circleci
 import com.github.unhappychoice.circleci.v2.request.TriggerPipelineRunRequest
 import com.google.gson.Gson
 import com.google.gson.JsonParser
-import com.winterbe.expekt.expect
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.spekframework.spek2.Spek
 import retrofit2.Retrofit
@@ -38,7 +38,7 @@ object TriggerPipelineRunRequestSpec : Spek({
         )
         val gson = Gson()
         cases.forEach { (request, expected) ->
-            expect(gson.toJsonTree(request)).to.equal(JsonParser.parseString(expected))
+            assertEquals(JsonParser.parseString(expected), gson.toJsonTree(request))
         }
     }
 
@@ -86,7 +86,7 @@ object TriggerPipelineRunRequestSpec : Spek({
                 }
                 """.trimIndent()
             )
-            expect(JsonParser.parseString(body.readUtf8())).to.equal(expected)
+            assertEquals(expected, JsonParser.parseString(body.readUtf8()))
         }
     }
 })
