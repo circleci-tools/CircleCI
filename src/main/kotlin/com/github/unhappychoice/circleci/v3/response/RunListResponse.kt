@@ -12,7 +12,7 @@ data class RunListResponse(val data: List<RunSummary>, val page: Page) {
         val phase: String,
         @SerializedName("current_outcome") val currentOutcome: String?,
         @SerializedName("created_at") val createdAt: String,
-        val number: Int
+        val number: Long
     )
 
     data class References(val event: Event, val project: Project)
