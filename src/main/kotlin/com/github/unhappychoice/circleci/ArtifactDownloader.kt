@@ -4,6 +4,7 @@ import com.github.unhappychoice.circleci.v2.response.Artifact
 import io.reactivex.rxjava3.core.Single
 import io.reactivex.rxjava3.exceptions.Exceptions
 import io.reactivex.rxjava3.schedulers.Schedulers
+import okhttp3.Dns
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
@@ -13,6 +14,7 @@ import okhttp3.Response
 import java.io.IOException
 import java.io.InputStream
 import java.net.ProtocolException
+import java.net.Proxy
 import java.time.Duration
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledThreadPoolExecutor
@@ -24,6 +26,7 @@ internal class ArtifactDownloader(
   private val token: String,
   private val allowCloudArtifactHosts: Boolean,
   timeout: Duration,
+  privateArtifactOrigins: List<HttpUrl>,
 ) {
   fun <T : Any> download(artifact: Artifact, consume: (InputStream) -> T): Single<T> = Single.defer {
     val onDownloadWorker = Thread.currentThread() is ArtifactDownloadThread
@@ -61,7 +64,8 @@ internal class ArtifactDownloader(
   private val client = transport.newBuilder()
     .callTimeout(timeout)
     .followRedirects(false)
-    .addInterceptor(ArtifactRedirectInterceptor)
+    .proxy(Proxy.NO_PROXY)
+    .addInterceptor(ArtifactRedirectInterceptor(privateArtifactOrigins, PublicArtifactDns(transport.dns)))
     .build()
 }
 
@@ -99,22 +103,25 @@ internal fun canAuthenticateArtifact(url: HttpUrl, apiUrl: HttpUrl, allowCloudAr
 
 private const val TOKEN_HEADER = "Circle-Token"
 
-private object ArtifactRedirectInterceptor : Interceptor {
-  override fun intercept(chain: Interceptor.Chain): Response {
-    var request = chain.request()
-    var redirects = 0
-    while (true) {
-      val response = chain.proceed(request)
-      if (!response.isRedirect) return response
-      response.use {
-        val target = response.header("Location")?.let(request.url::resolve)
-        if (target == null || !target.isArtifactUrl()) throw ProtocolException("Invalid artifact redirect URL")
-        if (redirects++ == 20) throw ProtocolException("Too many artifact redirects")
-        request = request.newBuilder().url(target).apply {
-          if (!request.url.hasSameOrigin(target)) removeHeader(TOKEN_HEADER)
-        }.build()
+private class ArtifactRedirectInterceptor(
+  private val privateArtifactOrigins: List<HttpUrl>,
+  private val publicDns: Dns,
+) : Interceptor {
+  override fun intercept(chain: Interceptor.Chain): Response = chain.followRedirects(
+    "Too many artifact redirects",
+    exchange = { request ->
+      if (privateArtifactOrigins.any(request.url::hasSameOrigin)) {
+        chain.proceed(request)
+      } else {
+        checkPublicArtifactLiteral(request.url.host)
+        chain.withDns(publicDns).proceed(request)
       }
-    }
+    },
+  ) { request, _, target ->
+    if (target == null || !target.isArtifactUrl()) throw ProtocolException("Invalid artifact redirect URL")
+    request.newBuilder().url(target).apply {
+      if (!request.url.hasSameOrigin(target)) removeHeader(TOKEN_HEADER)
+    }.build()
   }
 }
 
