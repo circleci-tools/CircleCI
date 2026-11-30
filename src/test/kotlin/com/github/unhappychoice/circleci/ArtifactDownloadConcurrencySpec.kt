@@ -294,8 +294,9 @@ private fun artifactClient(origin: MockWebServer, timeout: Duration? = null): Ci
         .sslSocketFactory(concurrencyClientTls.sslSocketFactory(), concurrencyClientTls.trustManager)
         .build()
     val baseUrl = origin.url("/api/").toString()
-    return if (timeout == null) CircleCIAPIClient("test-token", baseUrl, transport)
-    else CircleCIAPIClient("test-token", baseUrl, transport, timeout)
+    val origins = setOf(origin.url("/").toString())
+    return if (timeout == null) CircleCIAPIClient("test-token", baseUrl, transport, privateArtifactOrigins = origins)
+    else CircleCIAPIClient("test-token", baseUrl, transport, timeout, privateArtifactOrigins = origins)
 }
 
 private fun artifactAt(server: MockWebServer, path: String) = Artifact(server.url(path).toString(), "report", 0)

@@ -2,10 +2,12 @@ package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v1.request.*
 import com.github.unhappychoice.circleci.v1.response.*
-import com.winterbe.expekt.expect
 import io.reactivex.rxjava3.observers.TestObserver
 import io.reactivex.rxjava3.plugins.RxJavaPlugins
 import io.reactivex.rxjava3.schedulers.TestScheduler
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.spekframework.spek2.Spek
 
 object CircleCIAPIClientV1Spec: Spek({
@@ -27,7 +29,7 @@ object CircleCIAPIClientV1Spec: Spek({
 
     test("#getMe() should return response") {
       val subscriber = client.getMe().test()
-      expect(subscriber.isFinished()).to.be.`true`
+      assertTrue(subscriber.isFinished())
 
       val user = subscriber.values().first()
       expectNotNull(user)
@@ -35,10 +37,10 @@ object CircleCIAPIClientV1Spec: Spek({
 
     test("#getProjects() should return response") {
       val subscriber = client.getProjects().test()
-      expect(subscriber.isFinished()).to.be.`true`
+      assertTrue(subscriber.isFinished())
 
       val projects = subscriber.values().first()
-      expect(projects).not.to.be.empty
+      assertTrue(projects.isNotEmpty())
 
       val project = projects.first()
       expectNotNull(project)
@@ -46,10 +48,10 @@ object CircleCIAPIClientV1Spec: Spek({
 
     test("#getProjectBuilds() should return response") {
       val subscriber = client.getProjectBuilds(userName, project).test()
-      expect(subscriber.isFinished()).to.be.`true`
+      assertTrue(subscriber.isFinished())
 
       val builds = subscriber.values().first()
-      expect(builds).not.to.be.empty
+      assertTrue(builds.isNotEmpty())
 
       val build = builds.first()
       expectNotNull(build)
@@ -57,10 +59,10 @@ object CircleCIAPIClientV1Spec: Spek({
 
     test("#getBranchBuilds() should return response") {
       val subscriber = client.getBranchBuilds(userName, project, branch).test()
-      expect(subscriber.isFinished()).to.be.`true`
+      assertTrue(subscriber.isFinished())
 
       val builds = subscriber.values().first()
-      expect(builds).not.to.be.empty
+      assertTrue(builds.isNotEmpty())
 
       val build = builds.first()
       expectNotNull(build)
@@ -68,10 +70,10 @@ object CircleCIAPIClientV1Spec: Spek({
 
     test("#getRecentBuilds() should return response") {
       val subscriber = client.getRecentBuilds().test()
-      expect(subscriber.isFinished()).to.be.`true`
+      assertTrue(subscriber.isFinished())
 
       val builds = subscriber.values().first()
-      expect(builds).not.to.be.empty
+      assertTrue(builds.isNotEmpty())
 
       val build = builds.first()
       expectNotNull(build)
@@ -79,7 +81,7 @@ object CircleCIAPIClientV1Spec: Spek({
 
     test("#getBuild() should return response") {
       val subscriber = client.getBuild(userName, project, buildNum).test()
-      expect(subscriber.isFinished()).to.be.`true`
+      assertTrue(subscriber.isFinished())
 
       val build = subscriber.values().first()
       expectNotNull(build)
@@ -96,7 +98,7 @@ object CircleCIAPIClientV1Spec: Spek({
 
     test("#retryBuild() should return response") {
       val subscriber = client.retryBuild(userName, project, buildNum).test()
-      expect(subscriber.isFinished()).to.be.`true`
+      assertTrue(subscriber.isFinished())
 
       val build = subscriber.values().first()
       expectNotNull(build)
@@ -104,7 +106,7 @@ object CircleCIAPIClientV1Spec: Spek({
 
     test("#cancelBuild() should return response") {
       val subscriber = client.cancelBuild(userName, project, buildNum).test()
-      expect(subscriber.isFinished()).to.be.`true`
+      assertTrue(subscriber.isFinished())
 
       val build = subscriber.values().first()
       expectNotNull(build)
@@ -112,7 +114,7 @@ object CircleCIAPIClientV1Spec: Spek({
 
     test("#addSSHUser() should return response") {
       val subscriber = client.addSSHUser(userName, project, buildNum).test()
-      expect(subscriber.isFinished()).to.be.`true`
+      assertTrue(subscriber.isFinished())
 
       val build = subscriber.values().first()
       expectNotNull(build)
@@ -121,7 +123,7 @@ object CircleCIAPIClientV1Spec: Spek({
     test("#triggerNewBuild() should return response") {
       val request = TriggerNewBuildRequest()
       val subscriber = client.triggerNewBuild(userName, project, request).test()
-      expect(subscriber.isFinished()).to.be.`true`
+      assertTrue(subscriber.isFinished())
 
       val build = subscriber.values().first()
       expectNotNull(build)
@@ -130,7 +132,7 @@ object CircleCIAPIClientV1Spec: Spek({
     test("#triggerNewBuildWithBranch() should return response") {
       val request = TriggerNewBuildWithBranchRequest()
       val subscriber = client.triggerNewBuildWithBranch(userName, project, branch, request).test()
-      expect(subscriber.isFinished()).to.be.`true`
+      assertTrue(subscriber.isFinished())
 
       val build = subscriber.values().first()
       expectNotNull(build)
@@ -147,17 +149,17 @@ object CircleCIAPIClientV1Spec: Spek({
 
     test("#getCheckoutKeys() should return response") {
       val subscriber = client.getCheckoutKeys(userName, project).test()
-      expect(subscriber.isFinished()).to.be.`true`
+      assertTrue(subscriber.isFinished())
 
       val checkoutKeys = subscriber.values().first()
-      expect(checkoutKeys).not.to.be.empty
+      assertTrue(checkoutKeys.isNotEmpty())
       expectNotNull(checkoutKeys.first())
     }
 
     test("#createCheckoutKey() should return response") {
       val request = CreateCheckoutKeyRequest("deploy-key", true)
       val subscriber = client.createCheckoutKey(userName, project, request).test()
-      expect(subscriber.isFinished()).to.be.`true`
+      assertTrue(subscriber.isFinished())
 
       val checkoutKey = subscriber.values().first()
       expectNotNull(checkoutKey)
@@ -165,7 +167,7 @@ object CircleCIAPIClientV1Spec: Spek({
 
     test("#getCheckoutKey() should return response") {
       val subscriber = client.getCheckoutKey(userName, project, "fingerprint").test()
-      expect(subscriber.isFinished()).to.be.`true`
+      assertTrue(subscriber.isFinished())
 
       val checkoutKey = subscriber.values().first()
       expectNotNull(checkoutKey)
@@ -178,35 +180,35 @@ object CircleCIAPIClientV1Spec: Spek({
     test("#addUserSshKey() should return response") {
       val request = AddSshKeyRequest("hostname", "private_key")
       val subscriber = client.addUserSshKey(request).test()
-      expect(subscriber.isFinished()).to.be.`true`
+      assertTrue(subscriber.isFinished())
     }
 
     test("#addHerokuKey() should return response") {
       val subscriber = client.addHerokuKey("apikey").test()
-      expect(subscriber.isFinished()).to.be.`true`
+      assertTrue(subscriber.isFinished())
     }
 
     test("#getTestMetadata() should return response") {
       val subscriber = client.getTestMetadata(userName, project, buildNum).test()
-      expect(subscriber.isFinished()).to.be.`true`
+      assertTrue(subscriber.isFinished())
 
       val response = subscriber.values().first()
-      expect(response.tests).not.to.be.empty
+      assertTrue(response.tests.isNotEmpty())
       expectNotNull(response.tests.first())
     }
 
     test("#getEnvironmentVariables() should return response") {
       val subscriber = client.getEnvironmentVariables(userName, project).test()
-      expect(subscriber.isFinished()).to.be.`true`
+      assertTrue(subscriber.isFinished())
 
       val envVars = subscriber.values().first()
-      expect(envVars).not.to.be.empty
+      assertTrue(envVars.isNotEmpty())
       expectNotNull(envVars.first())
     }
 
     test("#getEnvironmentVariable() should return response") {
       val subscriber = client.getEnvironmentVariable(userName, project, "MY_VAR").test()
-      expect(subscriber.isFinished()).to.be.`true`
+      assertTrue(subscriber.isFinished())
 
       val envVar = subscriber.values().first()
       expectNotNull(envVar)
@@ -214,17 +216,17 @@ object CircleCIAPIClientV1Spec: Spek({
 
     test("#getLatestArtifacts() should return response") {
       val subscriber = client.getLatestArtifacts(userName, project).test()
-      expect(subscriber.isFinished()).to.be.`true`
+      assertTrue(subscriber.isFinished())
 
       val artifacts = subscriber.values().first()
-      expect(artifacts).not.to.be.empty
+      assertTrue(artifacts.isNotEmpty())
       expectNotNull(artifacts.first())
     }
 
     test("#triggerPipeline() should return response") {
       val request = TriggerPipelineRequest(branch = "main")
       val subscriber = client.triggerPipeline(userName, project, request).test()
-      expect(subscriber.isFinished()).to.be.`true`
+      assertTrue(subscriber.isFinished())
 
       val response = subscriber.values().first()
       expectNotNull(response)
@@ -233,7 +235,7 @@ object CircleCIAPIClientV1Spec: Spek({
     test("#addEnvironmentVariable() should return response") {
       val request = AddEnvironmentVariableRequest("MY_VAR", "my_value")
       val subscriber = client.addEnvironmentVariable(userName, project, request).test()
-      expect(subscriber.isFinished()).to.be.`true`
+      assertTrue(subscriber.isFinished())
 
       val envVar = subscriber.values().first()
       expectNotNull(envVar)
@@ -259,7 +261,7 @@ object CircleCIAPIClientV1Spec: Spek({
 
     test("#getMe() should return response") {
       val subscriber = client1_1.getMe().test()
-      expect(subscriber.isFinished()).to.be.`true`
+      assertTrue(subscriber.isFinished())
 
       val user = subscriber.values().first()
       expectNotNull(user)
@@ -267,10 +269,10 @@ object CircleCIAPIClientV1Spec: Spek({
 
     test("#getProjects() should return response") {
       val subscriber = client1_1.getProjects().test()
-      expect(subscriber.isFinished()).to.be.`true`
+      assertTrue(subscriber.isFinished())
 
       val projects = subscriber.values().first()
-      expect(projects).not.to.be.empty
+      assertTrue(projects.isNotEmpty())
 
       val project = projects.first()
       expectNotNull(project)
@@ -278,10 +280,10 @@ object CircleCIAPIClientV1Spec: Spek({
 
     test("#getProjectBuilds() should return response") {
       val subscriber = client1_1.getProjectBuilds(vcsType, userName, project).test()
-      expect(subscriber.isFinished()).to.be.`true`
+      assertTrue(subscriber.isFinished())
 
       val builds = subscriber.values().first()
-      expect(builds).not.to.be.empty
+      assertTrue(builds.isNotEmpty())
 
       val build = builds.first()
       expectNotNull(build)
@@ -289,10 +291,10 @@ object CircleCIAPIClientV1Spec: Spek({
 
     test("#getBranchBuilds() should return response") {
       val subscriber = client1_1.getBranchBuilds(vcsType, userName, project, branch).test()
-      expect(subscriber.isFinished()).to.be.`true`
+      assertTrue(subscriber.isFinished())
 
       val builds = subscriber.values().first()
-      expect(builds).not.to.be.empty
+      assertTrue(builds.isNotEmpty())
 
       val build = builds.first()
       expectNotNull(build)
@@ -300,10 +302,10 @@ object CircleCIAPIClientV1Spec: Spek({
 
     test("#getRecentBuilds() should return response") {
       val subscriber = client1_1.getRecentBuilds().test()
-      expect(subscriber.isFinished()).to.be.`true`
+      assertTrue(subscriber.isFinished())
 
       val builds = subscriber.values().first()
-      expect(builds).not.to.be.empty
+      assertTrue(builds.isNotEmpty())
 
       val build = builds.first()
       expectNotNull(build)
@@ -311,7 +313,7 @@ object CircleCIAPIClientV1Spec: Spek({
 
     test("#getBuild() should return response") {
       val subscriber = client1_1.getBuild(vcsType, userName, project, buildNum).test()
-      expect(subscriber.isFinished()).to.be.`true`
+      assertTrue(subscriber.isFinished())
 
       val build = subscriber.values().first()
       expectNotNull(build)
@@ -328,7 +330,7 @@ object CircleCIAPIClientV1Spec: Spek({
 
     test("#retryBuild() should return response") {
       val subscriber = client1_1.retryBuild(vcsType, userName, project, buildNum).test()
-      expect(subscriber.isFinished()).to.be.`true`
+      assertTrue(subscriber.isFinished())
 
       val build = subscriber.values().first()
       expectNotNull(build)
@@ -336,7 +338,7 @@ object CircleCIAPIClientV1Spec: Spek({
 
     test("#cancelBuild() should return response") {
       val subscriber = client1_1.cancelBuild(vcsType, userName, project, buildNum).test()
-      expect(subscriber.isFinished()).to.be.`true`
+      assertTrue(subscriber.isFinished())
 
       val build = subscriber.values().first()
       expectNotNull(build)
@@ -344,7 +346,7 @@ object CircleCIAPIClientV1Spec: Spek({
 
     test("#addSSHUser() should return response") {
       val subscriber = client1_1.addSSHUser(vcsType, userName, project, buildNum).test()
-      expect(subscriber.isFinished()).to.be.`true`
+      assertTrue(subscriber.isFinished())
 
       val build = subscriber.values().first()
       expectNotNull(build)
@@ -353,7 +355,7 @@ object CircleCIAPIClientV1Spec: Spek({
     test("#triggerNewBuild() should return response") {
       val request = TriggerNewBuildRequest()
       val subscriber = client1_1.triggerNewBuild(vcsType, userName, project, request).test()
-      expect(subscriber.isFinished()).to.be.`true`
+      assertTrue(subscriber.isFinished())
 
       val build = subscriber.values().first()
       expectNotNull(build)
@@ -362,7 +364,7 @@ object CircleCIAPIClientV1Spec: Spek({
     test("#triggerNewBuildWithBranch() should return response") {
       val request = TriggerNewBuildWithBranchRequest()
       val subscriber = client1_1.triggerNewBuildWithBranch(vcsType, userName, project, branch, request).test()
-      expect(subscriber.isFinished()).to.be.`true`
+      assertTrue(subscriber.isFinished())
 
       val build = subscriber.values().first()
       expectNotNull(build)
@@ -375,17 +377,17 @@ object CircleCIAPIClientV1Spec: Spek({
     test("#addUserSshKey() should return response") {
       val request = AddSshKeyRequest("hostname", "private_key")
       val subscriber = client1_1.addUserSshKey(request).test()
-      expect(subscriber.isFinished()).to.be.`true`
+      assertTrue(subscriber.isFinished())
     }
 
     test("#addHerokuKey() should return response") {
       val subscriber = client1_1.addHerokuKey("apikey").test()
-      expect(subscriber.isFinished()).to.be.`true`
+      assertTrue(subscriber.isFinished())
     }
 
     test("#followProject() should return response") {
       val subscriber = client1_1.followProject(vcsType, userName, project).test()
-      expect(subscriber.isFinished()).to.be.`true`
+      assertTrue(subscriber.isFinished())
     }
 
     test("#addSshKey() should complete") {
@@ -395,17 +397,17 @@ object CircleCIAPIClientV1Spec: Spek({
 
     test("#getCheckoutKeys() should return response") {
       val subscriber = client1_1.getCheckoutKeys(vcsType, userName, project).test()
-      expect(subscriber.isFinished()).to.be.`true`
+      assertTrue(subscriber.isFinished())
 
       val checkoutKeys = subscriber.values().first()
-      expect(checkoutKeys).not.to.be.empty
+      assertTrue(checkoutKeys.isNotEmpty())
       expectNotNull(checkoutKeys.first())
     }
 
     test("#createCheckoutKey() should return response") {
       val request = CreateCheckoutKeyRequest("deploy-key", true)
       val subscriber = client1_1.createCheckoutKey(vcsType, userName, project, request).test()
-      expect(subscriber.isFinished()).to.be.`true`
+      assertTrue(subscriber.isFinished())
 
       val checkoutKey = subscriber.values().first()
       expectNotNull(checkoutKey)
@@ -413,7 +415,7 @@ object CircleCIAPIClientV1Spec: Spek({
 
     test("#getCheckoutKey() should return response") {
       val subscriber = client1_1.getCheckoutKey(vcsType, userName, project, "fingerprint").test()
-      expect(subscriber.isFinished()).to.be.`true`
+      assertTrue(subscriber.isFinished())
 
       val checkoutKey = subscriber.values().first()
       expectNotNull(checkoutKey)
@@ -425,25 +427,25 @@ object CircleCIAPIClientV1Spec: Spek({
 
     test("#getTestMetadata() should return response") {
       val subscriber = client1_1.getTestMetadata(vcsType, userName, project, buildNum).test()
-      expect(subscriber.isFinished()).to.be.`true`
+      assertTrue(subscriber.isFinished())
 
       val response = subscriber.values().first()
-      expect(response.tests).not.to.be.empty
+      assertTrue(response.tests.isNotEmpty())
       expectNotNull(response.tests.first())
     }
 
     test("#getEnvironmentVariables() should return response") {
       val subscriber = client1_1.getEnvironmentVariables(vcsType, userName, project).test()
-      expect(subscriber.isFinished()).to.be.`true`
+      assertTrue(subscriber.isFinished())
 
       val envVars = subscriber.values().first()
-      expect(envVars).not.to.be.empty
+      assertTrue(envVars.isNotEmpty())
       expectNotNull(envVars.first())
     }
 
     test("#getEnvironmentVariable() should return response") {
       val subscriber = client1_1.getEnvironmentVariable(vcsType, userName, project, "MY_VAR").test()
-      expect(subscriber.isFinished()).to.be.`true`
+      assertTrue(subscriber.isFinished())
 
       val envVar = subscriber.values().first()
       expectNotNull(envVar)
@@ -451,17 +453,17 @@ object CircleCIAPIClientV1Spec: Spek({
 
     test("#getLatestArtifacts() should return response") {
       val subscriber = client1_1.getLatestArtifacts(vcsType, userName, project).test()
-      expect(subscriber.isFinished()).to.be.`true`
+      assertTrue(subscriber.isFinished())
 
       val artifacts = subscriber.values().first()
-      expect(artifacts).not.to.be.empty
+      assertTrue(artifacts.isNotEmpty())
       expectNotNull(artifacts.first())
     }
 
     test("#triggerPipeline() should return response") {
       val request = TriggerPipelineRequest(branch = "main")
       val subscriber = client1_1.triggerPipeline(vcsType, userName, project, request).test()
-      expect(subscriber.isFinished()).to.be.`true`
+      assertTrue(subscriber.isFinished())
 
       val response = subscriber.values().first()
       expectNotNull(response)
@@ -470,7 +472,7 @@ object CircleCIAPIClientV1Spec: Spek({
     test("#addEnvironmentVariable() should return response") {
       val request = AddEnvironmentVariableRequest("MY_VAR", "my_value")
       val subscriber = client1_1.addEnvironmentVariable(vcsType, userName, project, request).test()
-      expect(subscriber.isFinished()).to.be.`true`
+      assertTrue(subscriber.isFinished())
 
       val envVar = subscriber.values().first()
       expectNotNull(envVar)
@@ -494,131 +496,131 @@ private fun <T : Any> TestObserver<T>.isFinished(): Boolean {
 }
 
 private fun expectNotNull(user: User) {
-  expect(user.avatarUrl).not.to.be.`null`
-  expect(user.login).not.to.be.`null`
-  expect(user.name).not.to.be.`null`
-  expect(user.projects).not.to.be.`null`
-  expect(user.selectedEmail).not.to.be.`null`
-  expect(user.pusherId).not.to.be.`null`
+  assertNotNull(user.avatarUrl)
+  assertNotNull(user.login)
+  assertNotNull(user.name)
+  assertNotNull(user.projects)
+  assertNotNull(user.selectedEmail)
+  assertNotNull(user.pusherId)
 }
 
 private fun expectNotNull(project: Project) {
-  expect(project.branches!!).not.to.be.`null`
-  expect(project.parallel).not.to.be.`null`
-  expect(project.reponame).not.to.be.`null`
-  expect(project.username).not.to.be.`null`
-  expect(project.vcsUrl).not.to.be.`null`
+  assertNotNull(project.branches)
+  assertNotNull(project.parallel)
+  assertNotNull(project.reponame)
+  assertNotNull(project.username)
+  assertNotNull(project.vcsUrl)
 }
 
 private fun expectNotNull(build: Build) {
-  expect(build.authorEmail).not.to.be.`null`
-  expect(build.authorDate).not.to.be.`null`
-  expect(build.authorName).not.to.be.`null`
-  expect(build.body).not.to.be.`null`
-  expect(build.branch).not.to.be.`null`
-  expect(build.buildNum).not.to.be.`null`
-  expect(build.buildTimeMillis).not.to.be.`null`
-  expect(build.buildUrl).not.to.be.`null`
-  expect(build.canceled).not.to.be.`null`
-  expect(build.canceler).to.be.`null`
-  expect(build.committerEmail).not.to.be.`null`
-  expect(build.committerDate).not.to.be.`null`
-  expect(build.committerName).not.to.be.`null`
-  expect(build.compare).to.be.`null`
-  expect(build.dontBuild).to.be.`null`
-  expect(build.failed).to.be.`null`
-  expect(build.infrastructureFail).not.to.be.`null`
-  expect(build.isFirstGreenBuild).not.to.be.`null`
-  expect(build.jobName).to.be.`null`
-  expect(build.lifecycle).not.to.be.`null`
-  expect(build.outcome).not.to.be.`null`
-  expect(build.queuedAt).not.to.be.`null`
-  expect(build.retryOf).to.be.`null`
-  expect(build.reponame).not.to.be.`null`
-  expect(build.startTime).not.to.be.`null`
-  expect(build.status).not.to.be.`null`
-  expect(build.stopTime).not.to.be.`null`
-  expect(build.subject).not.to.be.`null`
-  expect(build.timedout).not.to.be.`null`
-  expect(build.usageQueuedAt).not.to.be.`null`
-  expect(build.username).not.to.be.`null`
-  expect(build.vcsRevision).not.to.be.`null`
-  expect(build.vcsTag).to.be.`null`
-  expect(build.vcsUrl).not.to.be.`null`
-  expect(build.why).not.to.be.`null`
+  assertNotNull(build.authorEmail)
+  assertNotNull(build.authorDate)
+  assertNotNull(build.authorName)
+  assertNotNull(build.body)
+  assertNotNull(build.branch)
+  assertNotNull(build.buildNum)
+  assertNotNull(build.buildTimeMillis)
+  assertNotNull(build.buildUrl)
+  assertNotNull(build.canceled)
+  assertNull(build.canceler)
+  assertNotNull(build.committerEmail)
+  assertNotNull(build.committerDate)
+  assertNotNull(build.committerName)
+  assertNull(build.compare)
+  assertNull(build.dontBuild)
+  assertNull(build.failed)
+  assertNotNull(build.infrastructureFail)
+  assertNotNull(build.isFirstGreenBuild)
+  assertNull(build.jobName)
+  assertNotNull(build.lifecycle)
+  assertNotNull(build.outcome)
+  assertNotNull(build.queuedAt)
+  assertNull(build.retryOf)
+  assertNotNull(build.reponame)
+  assertNotNull(build.startTime)
+  assertNotNull(build.status)
+  assertNotNull(build.stopTime)
+  assertNotNull(build.subject)
+  assertNotNull(build.timedout)
+  assertNotNull(build.usageQueuedAt)
+  assertNotNull(build.username)
+  assertNotNull(build.vcsRevision)
+  assertNull(build.vcsTag)
+  assertNotNull(build.vcsUrl)
+  assertNotNull(build.why)
 }
 
 private fun expectNotNull(step: BuildStep) {
-  expect(step.name).not.to.be.`null`
-  expect(step.actions).not.to.be.`null`
+  assertNotNull(step.name)
+  assertNotNull(step.actions)
 }
 
 private fun expectNotNull(action: BuildAction) {
-  expect(action.bashCommand).to.be.`null`
-  expect(action.canceled).to.be.`null`
-  expect(action.endTime).not.to.be.`null`
-  expect(action.exitCode).to.be.`null`
-  expect(action.failed).to.be.`null`
-  expect(action.hasOutput).not.to.be.`null`
-  expect(action.infrastructureFail).to.be.`null`
-  expect(action.index).not.to.be.`null`
-  expect(action.name).not.to.be.`null`
-  expect(action.outputUrl).not.to.be.`null`
-  expect(action.parallel).not.to.be.`null`
-  expect(action.runTimeMillis).not.to.be.`null`
-  expect(action.startTime).not.to.be.`null`
-  expect(action.status).not.to.be.`null`
-  expect(action.step).not.to.be.`null`
-  expect(action.timedout).to.be.`null`
-  expect(action.truncated).not.to.be.`null`
-  expect(action.type).not.to.be.`null`
+  assertNull(action.bashCommand)
+  assertNull(action.canceled)
+  assertNotNull(action.endTime)
+  assertNull(action.exitCode)
+  assertNull(action.failed)
+  assertNotNull(action.hasOutput)
+  assertNull(action.infrastructureFail)
+  assertNotNull(action.index)
+  assertNotNull(action.name)
+  assertNotNull(action.outputUrl)
+  assertNotNull(action.parallel)
+  assertNotNull(action.runTimeMillis)
+  assertNotNull(action.startTime)
+  assertNotNull(action.status)
+  assertNotNull(action.step)
+  assertNull(action.timedout)
+  assertNotNull(action.truncated)
+  assertNotNull(action.type)
 }
 
 private fun expectNotNull(commit: Commit) {
-  expect(commit.authorDate).not.to.be.`null`
-  expect(commit.authorEmail).not.to.be.`null`
-  expect(commit.authorLogin).not.to.be.`null`
-  expect(commit.authorName).not.to.be.`null`
-  expect(commit.body).not.to.be.`null`
-  expect(commit.branch).not.to.be.`null`
-  expect(commit.commit).not.to.be.`null`
-  expect(commit.commitUrl).not.to.be.`null`
-  expect(commit.committerDate).not.to.be.`null`
-  expect(commit.committerEmail).not.to.be.`null`
-  expect(commit.committerLogin).not.to.be.`null`
-  expect(commit.committerName).not.to.be.`null`
-  expect(commit.subject).not.to.be.`null`
+  assertNotNull(commit.authorDate)
+  assertNotNull(commit.authorEmail)
+  assertNotNull(commit.authorLogin)
+  assertNotNull(commit.authorName)
+  assertNotNull(commit.body)
+  assertNotNull(commit.branch)
+  assertNotNull(commit.commit)
+  assertNotNull(commit.commitUrl)
+  assertNotNull(commit.committerDate)
+  assertNotNull(commit.committerEmail)
+  assertNotNull(commit.committerLogin)
+  assertNotNull(commit.committerName)
+  assertNotNull(commit.subject)
 }
 
 private fun expectNotNull(artifact: Artifact) {
-  expect(artifact.nodeIndex).not.to.be.`null`
-  expect(artifact.path).not.to.be.`null`
-  expect(artifact.prettyPath).not.to.be.`null`
-  expect(artifact.url).not.to.be.`null`
+  assertNotNull(artifact.nodeIndex)
+  assertNotNull(artifact.path)
+  assertNotNull(artifact.prettyPath)
+  assertNotNull(artifact.url)
 }
 
 private fun expectNotNull(checkoutKey: CheckoutKey) {
-  expect(checkoutKey.type).not.to.be.`null`
-  expect(checkoutKey.preferred).not.to.be.`null`
-  expect(checkoutKey.created_at).not.to.be.`null`
-  expect(checkoutKey.fingerprint).not.to.be.`null`
-  expect(checkoutKey.public_key).not.to.be.`null`
+  assertNotNull(checkoutKey.type)
+  assertNotNull(checkoutKey.preferred)
+  assertNotNull(checkoutKey.created_at)
+  assertNotNull(checkoutKey.fingerprint)
+  assertNotNull(checkoutKey.public_key)
 }
 
 private fun expectNotNull(testMetadata: TestMetadata) {
-  expect(testMetadata.file).not.to.be.`null`
-  expect(testMetadata.source).not.to.be.`null`
-  expect(testMetadata.result).not.to.be.`null`
-  expect(testMetadata.name).not.to.be.`null`
-  expect(testMetadata.classname).not.to.be.`null`
+  assertNotNull(testMetadata.file)
+  assertNotNull(testMetadata.source)
+  assertNotNull(testMetadata.result)
+  assertNotNull(testMetadata.name)
+  assertNotNull(testMetadata.classname)
 }
 
 private fun expectNotNull(envVar: EnvironmentVariable) {
-  expect(envVar.name).not.to.be.`null`
-  expect(envVar.value).not.to.be.`null`
+  assertNotNull(envVar.name)
+  assertNotNull(envVar.value)
 }
 
 private fun expectNotNull(response: TriggerPipelineResponse) {
-  expect(response.status).not.to.be.`null`
-  expect(response.body).not.to.be.`null`
+  assertNotNull(response.status)
+  assertNotNull(response.body)
 }
