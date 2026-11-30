@@ -24,7 +24,7 @@ fun CircleCIAPIClientV3.waitForRun(id: String, pollInterval: Duration, timeout: 
     waitForRun(
         id, pollInterval, timeout,
         Schedulers.io(),
-        Schedulers.single(), timeoutScheduler = Schedulers.io(), notifyScheduler = Schedulers.io(),
+        runTimerScheduler, timeoutScheduler = Schedulers.io(), notifyScheduler = Schedulers.io(),
         nanoTime = System::nanoTime
     )
 
@@ -95,6 +95,13 @@ internal class SynchronousV3Client(private val delegate: CircleCIAPIClientV3) : 
 }
 
 internal const val SYNCHRONOUS_POLL_LIMIT = 8
+
+private val runTimerScheduler by lazy {
+    val executor = ScheduledThreadPoolExecutor(1) { task ->
+        Thread(task, "CircleCI-run-timer").apply { isDaemon = true }
+    }.apply { removeOnCancelPolicy = true }
+    Schedulers.from(executor)
+}
 
 private val synchronousPollScheduler by lazy {
     val executor = ScheduledThreadPoolExecutor(SYNCHRONOUS_POLL_LIMIT) { task ->
