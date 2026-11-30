@@ -491,7 +491,11 @@ class MockCircleCIAPIClientV2 : CircleCIAPIClientV2 by unsupportedEndpoints() {
 
     override fun createProjectInOrg(orgSlugOrId: String, request: CreateProjectRequest): Observable<Project> = Observable.just(createMockProject())
 
-    override fun createProject(provider: String, organization: String, project: String, request: CreateProjectRequest): Observable<Project> = Observable.just(createMockProject())
+    override fun createProject(orgSlugOrId: String, request: CreateProjectRequest): Observable<Project> =
+        createProjectInOrg(orgSlugOrId, request)
+
+    override fun createProjectLegacy(provider: String, organization: String, project: String, request: CreateProjectRequest): Observable<ProjectSettings> =
+        getProjectSettings(provider, organization, project)
 
     override fun getProjectCheckoutKeys(projectSlug: String): Observable<CheckoutKeyListResponse> = Observable.just(
         CheckoutKeyListResponse(

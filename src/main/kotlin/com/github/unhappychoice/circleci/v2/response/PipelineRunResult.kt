@@ -12,7 +12,7 @@ import java.lang.reflect.Type
 sealed class PipelineRunResult {
     data class Created(
         val id: String,
-        val number: Int? = null,
+        val number: Long? = null,
         val state: String? = null,
         val createdAt: String? = null
     ) : PipelineRunResult()
@@ -35,7 +35,7 @@ internal class PipelineRunResultDeserializer : JsonDeserializer<PipelineRunResul
     private class PipelineRunBody {
         var id: String? = null
         var message: String? = null
-        var number: Int? = null
+        var number: Long? = null
         var state: String? = null
         @SerializedName("created_at") var createdAt: String? = null
     }
