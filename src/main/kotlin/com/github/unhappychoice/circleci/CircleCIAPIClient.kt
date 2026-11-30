@@ -25,16 +25,26 @@ class CircleCIAPIClient private constructor(
   private val asynchronous: Boolean,
   baseTransport: OkHttpClient? = null,
   private val allowCloudArtifactHosts: Boolean = true,
-  private val artifactDownloadTimeout: Duration = DEFAULT_ARTIFACT_DOWNLOAD_TIMEOUT
+  private val artifactDownloadTimeout: Duration = DEFAULT_ARTIFACT_DOWNLOAD_TIMEOUT,
+  privateArtifactOrigins: Set<String> = emptySet(),
 ) {
   constructor(token: String) : this(token, BASE_URL)
 
   constructor(token: String, artifactDownloadTimeout: Duration) :
     this(token, BASE_URL, asynchronous = false, artifactDownloadTimeout = artifactDownloadTimeout)
 
+  constructor(
+    token: String,
+    privateArtifactOrigins: Set<String>,
+    artifactDownloadTimeout: Duration = DEFAULT_ARTIFACT_DOWNLOAD_TIMEOUT,
+  ) : this(token, BASE_URL, false, artifactDownloadTimeout = artifactDownloadTimeout,
+    privateArtifactOrigins = privateArtifactOrigins)
+
   init {
     require(artifactDownloadTimeout >= Duration.ofMillis(1)) { "Artifact download timeout must be at least 1 ms" }
   }
+
+  private val allowedArtifactOrigins = privateArtifactOrigins.map { httpsOrigin(it, "Private artifact destination").toHttpUrl() }
 
   internal constructor(token: String, baseUrl: String) :
     this(token, baseUrl, asynchronous = false)
@@ -44,7 +54,9 @@ class CircleCIAPIClient private constructor(
     baseUrl: String,
     transport: OkHttpClient,
     artifactDownloadTimeout: Duration = DEFAULT_ARTIFACT_DOWNLOAD_TIMEOUT,
-  ) : this(token, baseUrl, asynchronous = false, baseTransport = transport, artifactDownloadTimeout = artifactDownloadTimeout)
+    privateArtifactOrigins: Set<String> = emptySet(),
+  ) : this(token, baseUrl, false, transport, artifactDownloadTimeout = artifactDownloadTimeout,
+    privateArtifactOrigins = privateArtifactOrigins)
 
   companion object {
     private const val BASE_URL = "https://circleci.com/api/"
@@ -68,6 +80,32 @@ class CircleCIAPIClient private constructor(
     fun serverAsync(token: String, instanceUrl: String, artifactDownloadTimeout: Duration): CircleCIServerClient =
       server(token, instanceUrl, asynchronous = true, artifactDownloadTimeout = artifactDownloadTimeout)
 
+    fun async(
+      token: String,
+      privateArtifactOrigins: Set<String>,
+      artifactDownloadTimeout: Duration = DEFAULT_ARTIFACT_DOWNLOAD_TIMEOUT,
+    ): CircleCIAPIClient =
+      CircleCIAPIClient(token, BASE_URL, true, artifactDownloadTimeout = artifactDownloadTimeout,
+        privateArtifactOrigins = privateArtifactOrigins)
+
+    fun server(
+      token: String,
+      instanceUrl: String,
+      privateArtifactOrigins: Set<String>,
+      artifactDownloadTimeout: Duration = DEFAULT_ARTIFACT_DOWNLOAD_TIMEOUT,
+    ): CircleCIServerClient =
+      server(token, instanceUrl, asynchronous = false, artifactDownloadTimeout = artifactDownloadTimeout,
+        privateArtifactOrigins = privateArtifactOrigins)
+
+    fun serverAsync(
+      token: String,
+      instanceUrl: String,
+      privateArtifactOrigins: Set<String>,
+      artifactDownloadTimeout: Duration = DEFAULT_ARTIFACT_DOWNLOAD_TIMEOUT,
+    ): CircleCIServerClient =
+      server(token, instanceUrl, asynchronous = true, artifactDownloadTimeout = artifactDownloadTimeout,
+        privateArtifactOrigins = privateArtifactOrigins)
+
     internal fun async(token: String, baseUrl: String): CircleCIAPIClient =
       CircleCIAPIClient(token, baseUrl, asynchronous = true)
 
@@ -77,29 +115,31 @@ class CircleCIAPIClient private constructor(
       asynchronous: Boolean,
       transport: OkHttpClient? = null,
       artifactDownloadTimeout: Duration = DEFAULT_ARTIFACT_DOWNLOAD_TIMEOUT,
+      privateArtifactOrigins: Set<String> = emptySet(),
     ): CircleCIServerClient {
-      val baseUrl = serverApiBaseUrl(instanceUrl)
+      val baseUrl = httpsOrigin(instanceUrl, "CircleCI Server URL") + "api/"
       return CircleCIServerClientImpl(
         CircleCIAPIClient(
           token, baseUrl, asynchronous, transport,
           allowCloudArtifactHosts = false,
           artifactDownloadTimeout = artifactDownloadTimeout,
+          privateArtifactOrigins = privateArtifactOrigins,
         )
       )
     }
 
-    private fun serverApiBaseUrl(instanceUrl: String): String {
+    private fun httpsOrigin(url: String, label: String): String {
       val uri = try {
-        URI(instanceUrl)
+        URI(url)
       } catch (_: URISyntaxException) {
-        throw IllegalArgumentException("CircleCI Server URL must be an HTTPS origin")
+        throw IllegalArgumentException("$label must be an HTTPS origin")
       }
       require(uri.scheme.equals("https", ignoreCase = true) && uri.host != null &&
         (uri.port == -1 || uri.port in 1..65535) && uri.rawUserInfo == null &&
         uri.rawQuery == null && uri.rawFragment == null && uri.rawPath in listOf("", "/")) {
-        "CircleCI Server URL must be an HTTPS origin"
+        "$label must be an HTTPS origin"
       }
-      return "https://${uri.rawAuthority}/api/"
+      return "https://${uri.rawAuthority}/"
     }
   }
 
@@ -126,7 +166,9 @@ class CircleCIAPIClient private constructor(
     Single.defer { artifactDownloader.download(artifact, consume) }
 
   private val artifactDownloader by lazy {
-    ArtifactDownloader(transport, baseUrl.toHttpUrl(), headerToken(), allowCloudArtifactHosts, artifactDownloadTimeout)
+    val apiUrl = baseUrl.toHttpUrl()
+    val permittedOrigins = if (allowCloudArtifactHosts) allowedArtifactOrigins else allowedArtifactOrigins + apiUrl
+    ArtifactDownloader(transport, apiUrl, headerToken(), allowCloudArtifactHosts, artifactDownloadTimeout, permittedOrigins)
   }
 
   private val transport by lazy { baseTransport ?: OkHttpClient() }
