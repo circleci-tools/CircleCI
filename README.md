@@ -246,6 +246,15 @@ the error handler. Update explicit return types and custom client overrides to
 `Completable` from `Observable<SSHKey>` for `addSshKey` and `Observable<Unit>`
 for `deleteSshKey`.
 
+### Legacy Heroku key creation
+
+The V1 and V1.1 `addHerokuKey` methods return an RxJava 3 `Completable`.
+Update explicit return types and custom client overrides from `Observable<Unit>`
+to `Completable`. Move success handling from the item callback to the completion
+callback, use `blockingAwait()` for blocking callers, or use `await()` in
+coroutines. Empty HTTP 200 and 204 responses complete successfully, and HTTP
+errors still reach the error handler.
+
 ### V2 context environment variables
 
 `addEnvironmentVariableToContext` returns `Observable<EnvironmentVariable>`.
