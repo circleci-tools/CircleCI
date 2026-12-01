@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.spekframework.spek2.Spek
 
+@Suppress("DEPRECATION")
 object CircleCIAPIClientV1Spec: Spek({
   lateinit var client: CircleCIAPIClientV1
   lateinit var client1_1: CircleCIAPIClientV1_1

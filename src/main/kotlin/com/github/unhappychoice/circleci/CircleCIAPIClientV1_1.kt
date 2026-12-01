@@ -105,6 +105,11 @@ interface CircleCIAPIClientV1_1 {
      *
      * Retries the build, returns a summary of the new build.
      */
+    @Deprecated(
+      "CircleCI returns HTTP 410 Gone for this endpoint starting February 1, 2027. " +
+        "On Cloud, use POST /api/v3/workflows/{workflow-id}/rerun. " +
+        "On Server, use CircleCIAPIClient.server(...).rerunWorkflow with the workflow ID."
+    )
     @POST("project/{vcs-type}/{username}/{project}/{build_num}/retry")
     fun retryBuild(
         @Path("vcs-type") vcsType: String,
@@ -144,6 +149,11 @@ interface CircleCIAPIClientV1_1 {
      *
      * Triggers a new build, returns a summary of the build. Optional build parameters can be set using an experimental API.
      */
+    @Deprecated(
+      "CircleCI returns HTTP 410 Gone for this endpoint starting February 1, 2027. " +
+        "On Cloud, use clientV3().triggerRun. " +
+        "On Server, use CircleCIAPIClient.server(...).triggerPipelineRun."
+    )
     @POST("project/{vcs-type}/{username}/{project}")
     fun triggerNewBuild(
         @Path("vcs-type") vcsType: String,
@@ -157,6 +167,11 @@ interface CircleCIAPIClientV1_1 {
      *
      * Triggers a new build, returns a summary of the build. Optional build parameters can be set using an experimental API.
      */
+    @Deprecated(
+      "CircleCI returns HTTP 410 Gone for this endpoint starting February 1, 2027. " +
+        "On Cloud, use clientV3().triggerRun. " +
+        "On Server, use CircleCIAPIClient.server(...).triggerPipelineRun."
+    )
     @POST("project/{vcs-type}/{username}/{project}/tree/{branch}")
     fun triggerNewBuildWithBranch(
         @Path("vcs-type") vcsType: String,
@@ -316,6 +331,11 @@ interface CircleCIAPIClientV1_1 {
      *
      * Triggers a pipeline of the specified project, by branch, revision, or tag.
      */
+    @Deprecated(
+      "CircleCI returns HTTP 410 Gone for this endpoint starting February 1, 2027. " +
+        "On Cloud, use clientV3().triggerRun. " +
+        "On Server, use CircleCIAPIClient.server(...).triggerPipelineRun."
+    )
     @POST("project/{vcs-type}/{username}/{project}/build")
     fun triggerPipeline(
         @Path("vcs-type") vcsType: String,

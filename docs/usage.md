@@ -120,8 +120,38 @@ for workflow jobs and artifact downloads.
 and [`CircleCIAPIClientV1_1`](../src/main/kotlin/com/github/unhappychoice/circleci/CircleCIAPIClientV1_1.kt)
 cover legacy builds (trigger, retry, cancel, list by project or branch), artifacts, SSH
 and Heroku keys, checkout keys, environment variables, test metadata, and legacy
-pipeline triggering. Use `clientV2()` for new code; see the README's "Legacy SSH key
-creation" section for one documented migration.
+pipeline triggering. See the README's "Legacy SSH key creation" section for that migration.
+
+### Trigger and rerun endpoint sunset
+
+Starting **February 1, 2027**, the nine legacy POST routes below return **HTTP 410 Gone**
+on CircleCI Cloud and CircleCI Server. Use API v3 on Cloud or API v2 on Server.
+API v2 is also available on Cloud. See the [CircleCI migration guide](https://circleci.com/docs/guides/toolkit/api-v1-migration-guide/)
+for request bodies and migration steps.
+
+Each path in the table uses the project prefix for its API version.
+
+- V1: `/api/v1/project/{username}/{project}`
+- V1.1: `/api/v1.1/project/{vcs-type}/{username}/{project}`
+
+| API | POST path after project prefix | Legacy Kotlin method | Replacement |
+| --- | --- | --- | --- |
+| V1 and V1.1 | `/` | `triggerNewBuild` | Trigger a pipeline run |
+| V1 and V1.1 | `/tree/{branch}` | `triggerNewBuildWithBranch` | Trigger a pipeline run |
+| V1.1 | `/build` | `triggerPipeline` | Trigger a pipeline run |
+| V1 and V1.1 | `/{build-num}/retry` | `retryBuild` | Rerun a workflow |
+| V1 and V1.1 | `/{build-num}/ssh` | Direct HTTP call | Rerun a workflow with SSH |
+
+- **Trigger a pipeline run.** On Cloud, use `clientV3().triggerRun(...)`
+  (`POST /api/v3/runs`). On Server, use `server(...).triggerPipelineRun(...)`
+  (`POST /api/v2/project/{provider}/{organization}/{project}/pipeline/run`).
+  Supply the pipeline definition ID and put the branch or tag in the request body.
+- **Rerun a workflow.** On Cloud, call `POST /api/v3/workflows/{workflow-id}/rerun`
+  directly or use API v2. On Server, use `server(...).rerunWorkflow(...)`
+  (`POST /api/v2/workflow/{workflow-id}/rerun`). Supply the workflow ID.
+- **Rerun a workflow with SSH.** Use the same workflow rerun route with a `jobs`
+  array containing the job IDs. For API v3, set `is_ssh_enabled` to `true`.
+  For API v2, set `enable_ssh` to `true`.
 
 ## Downloading artifacts
 

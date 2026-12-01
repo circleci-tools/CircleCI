@@ -6,6 +6,7 @@ import com.google.gson.reflect.TypeToken
 import io.reactivex.rxjava3.core.Completable
 import io.reactivex.rxjava3.core.Observable
 
+@Suppress("OVERRIDE_DEPRECATION")
 class MockCircleCIAPIClientV1_1: CircleCIAPIClientV1_1 {
     override fun getMe(): Observable<User> {
         return legacyFixtureResponse("json/me.json", User::class.java)
