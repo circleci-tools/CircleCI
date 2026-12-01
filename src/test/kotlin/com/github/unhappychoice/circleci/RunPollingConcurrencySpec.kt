@@ -2,6 +2,7 @@ package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v3.response.RunResponse
 import io.reactivex.rxjava3.core.Observable
+import io.reactivex.rxjava3.core.Scheduler
 import io.reactivex.rxjava3.schedulers.Schedulers
 import io.reactivex.rxjava3.schedulers.TestScheduler
 import mockwebserver3.Dispatcher
@@ -76,9 +77,7 @@ object RunPollingConcurrencySpec : Spek({
             val client = CircleCIAPIClient("test-token", baseUrl).clientV3()
             val asynchronous = CircleCIAPIClient.async("test-token", baseUrl).clientV3()
             val delegate = CircleCIAPIClient("test-token", baseUrl).clientV3()
-            val decorated = object : CircleCIAPIClientV3 by delegate {
-                override fun getRun(id: String): Observable<RunResponse> = Observable.defer { delegate.getRun(id) }
-            }
+            val decorated = switchSubscriptionThread(delegate, Schedulers.io())
             val clients = listOf(client, decorated)
             val held = (0 until SYNCHRONOUS_POLL_LIMIT).map {
                 clients[it % clients.size].waitForRun("held-$it", 1.minutes, 1.minutes).test()
@@ -88,19 +87,24 @@ object RunPollingConcurrencySpec : Spek({
                 assertEquals(heldTargets.toSet(), targets)
 
                 val requests = Schedulers.trampoline()
+                val subscriptions = Schedulers.single()
+                val queuedClient = switchSubscriptionThread(delegate, subscriptions)
+                val queued = CountDownLatch(1)
                 val timers = TestScheduler()
                 val now = AtomicLong()
-                val expired = decorated.waitForRun(
+                val expired = queuedClient.waitForRun(
                     "expired", 1.minutes, 1.seconds, requests, timers, nanoTime = now::get
                 ).test()
-                val disposed = decorated.waitForRun("disposed", 1.minutes, 1.minutes, requests, timers).test()
-                val active = decorated.waitForRun("active", 1.minutes, 1.minutes, requests, timers).test()
+                val disposed = queuedClient.waitForRun("disposed", 1.minutes, 1.minutes, requests, timers).test()
+                val active = queuedClient.waitForRun("active", 1.minutes, 1.minutes, requests, timers).test()
                 try {
+                    subscriptions.scheduleDirect { queued.countDown() }
+                    assertTrue(queued.await(5, SECONDS))
                     disposed.dispose()
                     now.set(1.seconds.inWholeNanoseconds)
                     assertNull(server.takeRequest(200, MILLISECONDS))
 
-                    decorated.getRun("standalone").test().assertComplete().assertNoErrors().assertValueCount(1)
+                    client.getRun("standalone").test().assertComplete().assertNoErrors().assertValueCount(1)
                     assertEquals("/api/v3/runs/standalone", server.takeRequest(5, SECONDS)?.target)
 
                     asynchronous.waitForRun("async", 1.minutes, 5.seconds).test()
@@ -257,6 +261,12 @@ object RunPollingConcurrencySpec : Spek({
         }
     }
 })
+
+private fun switchSubscriptionThread(delegate: CircleCIAPIClientV3, scheduler: Scheduler): CircleCIAPIClientV3 =
+    object : CircleCIAPIClientV3 by delegate {
+        override fun getRun(id: String): Observable<RunResponse> =
+            Observable.defer { delegate.getRun(id) }.subscribeOn(scheduler)
+    }
 
 private fun queuedRun() = MockResponse(body = """{"data":{"id":"run-id","attributes":{"phase":"queued"}}}""")
 
