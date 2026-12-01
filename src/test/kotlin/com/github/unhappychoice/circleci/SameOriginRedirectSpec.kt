@@ -43,6 +43,26 @@ object SameOriginRedirectSpec : Spek({
     fun OkHttpClient.get(origin: MockWebServer) =
         newCall(Request.Builder().url(origin.url("/start")).build())
 
+    listOf("Accept-Encoding" to "gzip", "Range" to "bytes=0-3").forEach { (name, value) ->
+        test("same-origin redirect preserves an explicit $name header") {
+            withOrigin { origin ->
+                origin.redirect()
+                origin.enqueue(MockResponse())
+                val request = Request.Builder().url(origin.url("/start")).header(name, value).build()
+
+                client.newCall(request).execute().use { assertEquals(200, it.code) }
+
+                assertEquals(2, origin.requestCount)
+                listOf("/start", "/next").forEach { target ->
+                    val received = origin.takeRequest()
+                    assertEquals(target, received.target)
+                    assertEquals(value, received.headers[name])
+                    assertEquals(value.takeIf { name == "Accept-Encoding" }, received.headers["Accept-Encoding"])
+                }
+            }
+        }
+    }
+
     listOf(302, 307, 308).forEach { code ->
         test("same-origin $code handles POST method and body") {
             withOrigin { origin ->

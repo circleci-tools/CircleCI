@@ -11,7 +11,7 @@ internal object SameOriginRedirectInterceptor : Interceptor {
     redirectRequest = { request, response ->
       val sent = response.request
       // OkHttp only decompresses gzip transparently when it adds Accept-Encoding itself.
-      if (request.header("Accept-Encoding") == null && sent.header("Accept-Encoding") == "gzip") {
+      if (request.header("Accept-Encoding") == null) {
         sent.newBuilder().removeHeader("Accept-Encoding").build()
       } else {
         sent
