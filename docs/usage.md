@@ -123,6 +123,17 @@ and Heroku keys, checkout keys, environment variables, test metadata, and legacy
 pipeline triggering. Use `clientV2()` for new code; see the README's "Legacy SSH key
 creation" section for one documented migration.
 
+### Legacy project listings
+
+Both v1 and v1.1 `getProjects()` deserialize the project listing into the shared
+`Project` model. CircleCI Cloud can omit `branches` during the November 17 and
+December 1, 2026 UTC brownouts and removes it on December 7, 2026. Gson reads an
+omitted field as `null`, so treat it as unavailable branch data.
+
+For organization project listings, migrate to API v3
+(`GET /api/v3/projects?filter[org_id]=<org-id>`).
+See [CircleCI's migration guidance](https://circleci.com/changelog/deprecation-of-branches-data-in-the-v1-and-v1-1-project-and-settings-apis/).
+
 ## Downloading artifacts
 
 [`CircleCIAPIClient.downloadArtifact`](../src/main/kotlin/com/github/unhappychoice/circleci/ArtifactDownloader.kt)
