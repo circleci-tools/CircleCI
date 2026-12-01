@@ -185,9 +185,8 @@ object CircleCIAPIClientV1Spec: Spek({
       assertTrue(subscriber.isFinished())
     }
 
-    test("#addHerokuKey() should return response") {
-      val subscriber = client.addHerokuKey("apikey").test()
-      assertTrue(subscriber.isFinished())
+    test("#addHerokuKey() should complete") {
+      client.addHerokuKey("apikey").test().assertResult()
     }
 
     test("#getTestMetadata() should return response") {
@@ -384,9 +383,8 @@ object CircleCIAPIClientV1Spec: Spek({
       assertTrue(subscriber.isFinished())
     }
 
-    test("#addHerokuKey() should return response") {
-      val subscriber = client1_1.addHerokuKey("apikey").test()
-      assertTrue(subscriber.isFinished())
+    test("#addHerokuKey() should complete") {
+      client1_1.addHerokuKey("apikey").test().assertResult()
     }
 
     test("#followProject() should return response") {

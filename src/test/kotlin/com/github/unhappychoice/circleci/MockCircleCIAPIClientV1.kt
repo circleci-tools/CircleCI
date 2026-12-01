@@ -91,9 +91,7 @@ class MockCircleCIAPIClientV1: CircleCIAPIClientV1 {
     return Observable.just(Unit)
   }
 
-  override fun addHerokuKey(apikey: String): Observable<Unit> {
-    return Observable.just(Unit)
-  }
+  override fun addHerokuKey(apikey: String): Completable = Completable.complete()
 
   override fun getTestMetadata(userName: String, project: String, buildNumber: Int): Observable<TestMetadataResponse> {
     return Observable.just(TestMetadataResponse(

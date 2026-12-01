@@ -257,7 +257,7 @@ interface CircleCIAPIClientV1_1 {
      */
     @FormUrlEncoded
     @POST("user/heroku-key")
-    fun addHerokuKey(@Field("apikey") apikey: String): Observable<Unit>
+    fun addHerokuKey(@Field("apikey") apikey: String): Completable
 
     /**
      * GET: /project/:vcs-type/:username/:project/:build_num/tests
