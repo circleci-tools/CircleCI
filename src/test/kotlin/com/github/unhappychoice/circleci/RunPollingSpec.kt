@@ -81,16 +81,21 @@ object RunPollingSpec : Spek({
         assertEquals(2, client.requestedIds.size)
     }
 
-    test("disposing while waiting for the next poll prevents another request") {
+    test("disposing prevents the next poll while upstream cancellation is queued") {
         val scheduler = TestScheduler()
+        val cancellation = TestScheduler()
         val client = RunPollingClient(Observable.just(runResponse("queued")))
-        val result = client.waitForRun("run-id", 2.seconds, 10.seconds, scheduler, scheduler).test()
+        val result = client.waitForRun(
+            "run-id", 2.seconds, 10.seconds, scheduler, scheduler,
+            timeoutScheduler = cancellation
+        ).test()
 
         scheduler.triggerActions()
         result.dispose()
-        scheduler.advanceTimeBy(20, SECONDS)
+        scheduler.advanceTimeBy(2, SECONDS)
         result.assertEmpty()
         assertEquals(listOf("run-id"), client.requestedIds)
+        cancellation.triggerActions()
     }
 
     test("an expired queued poll does not start while the timeout timer is delayed") {
