@@ -3,6 +3,8 @@ package com.github.unhappychoice.circleci
 import com.github.unhappychoice.circleci.v2.response.TestMetricsResponse.FailedTest
 import com.github.unhappychoice.circleci.v2.response.TestMetricsResponse.SlowTest
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.spekframework.spek2.Spek
 
 object InsightsTestMetricsCompatibilitySpec : Spek({
@@ -57,5 +59,56 @@ object InsightsTestMetricsCompatibilitySpec : Spek({
         val result = copy.invoke(null, original, null, null, null, null, null, 0b11111, null)
 
         assertEquals(original, result)
+    }
+
+    val rankedTest = SlowTest("generatesReport", "ReportTest", "ReportTest.kt", 2.5f, "test", 1L, 3L, true, "junit")
+
+    test("preserves slow test destructuring order and string representation") {
+        val (name, className, file, duration, job, failed, total, flaky, source) = rankedTest
+
+        assertEquals("generatesReport", name)
+        assertEquals("ReportTest", className)
+        assertEquals("ReportTest.kt", file)
+        assertEquals(2.5f, duration)
+        assertEquals("test", job)
+        assertEquals(1L, failed)
+        assertEquals(3L, total)
+        assertEquals(true, flaky)
+        assertEquals("junit", source)
+        assertEquals(
+            "SlowTest(testName=generatesReport, className=ReportTest, file=ReportTest.kt, p95Duration=2.5, " +
+                "jobName=test, failedRuns=1, totalRuns=3, flaky=true, source=junit)",
+            rankedTest.toString()
+        )
+    }
+
+    test("preserves slow test equality and hash codes") {
+        val copy = rankedTest.copy()
+        assertEquals(rankedTest, rankedTest)
+        assertEquals(rankedTest, copy)
+        assertEquals(rankedTest.hashCode(), copy.hashCode())
+        assertNotEquals(rankedTest, "generatesReport")
+        listOf(
+            rankedTest.copy(testName = "exportsReport"),
+            rankedTest.copy(className = null),
+            rankedTest.copy(file = null),
+            rankedTest.copy(p95Duration = null),
+            rankedTest.copy(jobName = null),
+            rankedTest.copy(failedRuns = 2L),
+            rankedTest.copy(totalRuns = 4L),
+            rankedTest.copy(flaky = false),
+            rankedTest.copy(source = null)
+        ).forEach { assertNotEquals(rankedTest, it) }
+    }
+
+    test("preserves nullable durations when constructing and copying slow tests") {
+        val withoutDuration = SlowTest("generatesReport", null, null, p95Duration = null)
+        val copy = withoutDuration.copy(p95Duration = null, source = null)
+
+        assertNull(copy.p95Duration)
+        assertNull(copy.p95DurationDouble)
+        assertEquals(withoutDuration, copy)
+        assertEquals(withoutDuration.hashCode(), copy.hashCode())
+        assertEquals(2.5, copy.copy(p95Duration = 2.5f).p95DurationDouble)
     }
 })
