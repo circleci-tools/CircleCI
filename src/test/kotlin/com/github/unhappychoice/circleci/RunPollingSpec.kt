@@ -223,4 +223,4 @@ private class RunPollingClient(vararg responses: Observable<RunResponse>) : Circ
 }
 
 private fun runResponse(phase: String, outcome: String? = null) =
-    RunResponse(RunResponse.Data("run-id", RunResponse.Attributes(phase, outcome)))
+    RunResponse(RunResponse.Data("run-id", RunResponse.Attributes(phase, outcome, "2026-11-30T00:00:00Z", 1L)))

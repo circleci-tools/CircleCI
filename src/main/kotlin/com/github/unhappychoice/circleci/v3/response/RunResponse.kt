@@ -7,6 +7,8 @@ data class RunResponse(val data: Data) {
 
     data class Attributes(
         val phase: String,
-        @SerializedName("current_outcome") val currentOutcome: String?
+        @SerializedName("current_outcome") val currentOutcome: String?,
+        @SerializedName("created_at") val createdAt: String,
+        val number: Long
     )
 }

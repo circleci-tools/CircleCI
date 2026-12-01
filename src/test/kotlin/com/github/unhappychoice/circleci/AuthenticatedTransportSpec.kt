@@ -28,7 +28,7 @@ object AuthenticatedTransportSpec : Spek({
             origin.useHttps(serverTls.sslSocketFactory())
             origin.start()
             origin.enqueue(MockResponse(body = """{"login":"test-user"}"""))
-            origin.enqueue(MockResponse(body = """{"data":{"id":"run-id","attributes":{"phase":"queued"}}}"""))
+            origin.enqueue(MockResponse(body = """{"data":{"id":"run-id","attributes":{"phase":"queued","created_at":"2026-11-30T00:00:00Z","number":1}}}"""))
             val client = CircleCIAPIClient("test-token", origin.url("/api/").toString(), OkHttpClient().withTestTls())
 
             assertEquals("test-user", client.clientV2().getMe().blockingSingle().login)
