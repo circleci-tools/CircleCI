@@ -34,6 +34,22 @@ object InsightsTestMetricsCompatibilitySpec : Spek({
         assertEquals(original, result)
     }
 
+    test("retains the extended slow test JVM constructor, float accessors, and default copy") {
+        val type = SlowTest::class.java
+        val float = Float::class.javaObjectType
+        val boolean = Boolean::class.javaPrimitiveType!!
+        val parameters = arrayOf(string, string, string, float, string, long, long, boolean, string)
+        val constructor = type.getConstructor(*parameters, int, defaultConstructorMarker)
+        val original = constructor.newInstance("generatesReport", null, null, 2.5f, null, 0L, 0L, false, null, 0b111110000, null)
+        val copy = type.getMethod("copy\$default", type, *parameters, int, Any::class.java)
+        val result = copy.invoke(null, original, null, null, null, null, null, 0L, 0L, false, null, 0b111111111, null)
+
+        assertEquals(Float::class.javaObjectType, type.getMethod("getP95Duration").returnType)
+        assertEquals(2.5f, type.getMethod("getP95Duration").invoke(original))
+        assertEquals(2.5f, type.getMethod("component4").invoke(original))
+        assertEquals(original, result)
+    }
+
     test("preserves slow test metrics through the legacy JVM copy with default arguments") {
         val original = SlowTest("generatesReport", "ReportTest", "ReportTest.kt", 2.5f, "test", 1L, 3L, true, "junit")
         val type = SlowTest::class.java
