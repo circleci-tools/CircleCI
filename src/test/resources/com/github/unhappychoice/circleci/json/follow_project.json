@@ -1,0 +1,10 @@
+{
+  "followed": true,
+  "first_build": {
+    "build_num": 1,
+    "why": "first-build",
+    "usage_queued_at": "2016-09-07T13:48:10.825Z",
+    "status": "not_running",
+    "outcome": null
+  }
+}
