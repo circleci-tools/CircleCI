@@ -8,7 +8,9 @@
 
 This is [CircleCI](https://circleci.com) API Client for Kotlin.
 
-The master branch uses RxJava 3 (`io.reactivex.rxjava3.core.Observable` for calls that return a value).
+The master branch uses RxJava 3 types from `io.reactivex.rxjava3.core`. Most calls
+that return a value use `Observable`, while `downloadArtifact` and `waitForRun`
+return `Single`. Calls that only signal completion return `Completable`.
 Version `2.1.2`, used below, returns RxJava 2 observables. When upgrading to a version
 that uses RxJava 3, update your imports and reactive integrations to RxJava 3.
 
