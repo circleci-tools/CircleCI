@@ -5,7 +5,7 @@ import com.github.unhappychoice.circleci.redactedToString
 import java.util.*
 
 data class BuildAction(
-  val bashCommand: String?,
+  @Redacted val bashCommand: String?,
   val canceled: Boolean?,
   val endTime: Date?,
   val exitCode: Int?,
