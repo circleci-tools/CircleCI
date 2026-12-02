@@ -123,6 +123,22 @@ and Heroku keys, checkout keys, environment variables, test metadata, and legacy
 pipeline triggering. Use `clientV2()` for new code; see the README's "Legacy SSH key
 creation" section for one documented migration.
 
+### Follow a project with V1.1
+
+`followProject` returns `Observable<FollowProjectResponse>`. Read `followed` for the follow
+status and `firstBuild?.buildNum` for the first build number, if available.
+
+```kotlin
+val result = client.followProject("github", "my-org", "my-project").blockingSingle()
+println(result.followed)
+result.firstBuild?.buildNum?.let { println(it) }
+```
+
+Here, `client` is a `CircleCIAPIClientV1_1`. Update explicit `Observable<Unit>`
+return types and custom client overrides to `Observable<FollowProjectResponse>`.
+If an existing caller still expects `Observable<Unit>`, use `.map { Unit }`
+at the call site.
+
 ## Downloading artifacts
 
 [`CircleCIAPIClient.downloadArtifact`](../src/main/kotlin/com/github/unhappychoice/circleci/ArtifactDownloader.kt)
