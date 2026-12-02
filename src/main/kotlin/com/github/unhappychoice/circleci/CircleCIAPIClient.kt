@@ -1,8 +1,8 @@
 package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v2.response.Artifact
-import com.github.unhappychoice.circleci.v2.response.PipelineParametersDeserializer
 import com.github.unhappychoice.circleci.v2.response.PipelineValues
+import com.github.unhappychoice.circleci.v2.response.PipelineValuesAdapter
 import com.google.gson.FieldNamingPolicy
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonDeserializer
@@ -172,7 +172,7 @@ class CircleCIAPIClient private constructor(
   }
 
   private val transport by lazy { baseTransport ?: OkHttpClient() }
-  private val callAdapterFactory = if (asynchronous) RxJava3CallAdapterFactory.create()
+  private val callAdapterFactory = if (asynchronous) AsyncRxJavaCallAdapterFactory()
     else RxJava3CallAdapterFactory.createSynchronous()
 
   private val serviceV1 by lazy {
@@ -258,7 +258,7 @@ class CircleCIAPIClient private constructor(
   private fun converterV2() = GsonConverterFactory.create(
     GsonBuilder()
       .setDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSSSS'Z'")
-      .registerTypeAdapter(PipelineValues::class.java, pipelineValuesDeserializer)
+      .registerTypeAdapter(PipelineValues::class.java, PipelineValuesAdapter().nullSafe())
       .registerTypeAdapterFactory(StringMapAdapterFactory)
       .registerTypeAdapter(
         OffsetDateTime::class.java,
@@ -269,7 +269,3 @@ class CircleCIAPIClient private constructor(
 }
 
 private val DEFAULT_ARTIFACT_DOWNLOAD_TIMEOUT = Duration.ofMinutes(5)
-
-private val pipelineValuesDeserializer = JsonDeserializer<PipelineValues> { json, _, _ ->
-  PipelineValues(PipelineParametersDeserializer.decode(json.asJsonObject))
-}
