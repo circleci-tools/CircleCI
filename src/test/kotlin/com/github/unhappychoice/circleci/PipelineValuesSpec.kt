@@ -1,5 +1,7 @@
 package com.github.unhappychoice.circleci
 
+import com.github.unhappychoice.circleci.v2.response.PipelineValues
+import com.github.unhappychoice.circleci.v2.response.PipelineValuesAdapter
 import com.google.gson.JsonSyntaxException
 import com.sun.net.httpserver.HttpServer
 import mockwebserver3.MockResponse
@@ -80,6 +82,31 @@ object PipelineValuesSpec : Spek({
             val values = client.getPipelineValuesById("pipeline-id").blockingFirst().values
             assertEquals("9223372036854775808", assertInstanceOf(Number::class.java, values["marker"]).toString())
         }
+    }
+
+    test("getPipelineValuesById rejects single-quoted keys") {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse(body = """{'replicas':2}"""))
+            val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
+
+            client.getPipelineValuesById("pipeline-id").test().assertFailure(JsonSyntaxException::class.java)
+        }
+    }
+
+    test("getPipelineValuesById rejects an array in place of an object") {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse(body = """[["replicas",2]]"""))
+            val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
+
+            client.getPipelineValuesById("pipeline-id").test().assertFailure(JsonSyntaxException::class.java)
+        }
+    }
+
+    test("serializes pipeline values under the values field") {
+        val json = PipelineValuesAdapter().toJson(PipelineValues(mapOf("replicas" to 2)))
+        assertEquals("""{"values":{"replicas":2}}""", json)
     }
 
     test("getPipelineValuesById reports malformed JSON as a decoding error") {

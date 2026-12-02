@@ -79,6 +79,16 @@ object PolicyDecisionHttpSpec : Spek({
         }
     }
 
+    test("rejects a number in place of decision log metadata") {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse(body = """{"metadata":42}"""))
+            val client = CircleCIAPIClient("token", server.url("/api/").toString()).clientV2()
+
+            client.getDecisionLog("owner-id", "config", "decision-id").test().assertFailure(JsonSyntaxException::class.java)
+        }
+    }
+
     test("replaces null decision log metadata values without losing numeric precision") {
         MockWebServer().use { server ->
             server.start()
