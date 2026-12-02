@@ -1,6 +1,7 @@
 package com.github.unhappychoice.circleci.v2.response
 
 import com.google.gson.annotations.SerializedName
+import java.util.Objects
 
 data class DurationMetrics(
     val min: Long?,
@@ -152,6 +153,8 @@ data class TestMetricsResponse(
         val flaky: Boolean = false,
         val source: String? = null
     ) {
+        val p95DurationDouble: Double? get() = p95Duration
+
         // Retain the original JVM constructor and copy overloads, including default arguments.
         constructor(
             testName: String,
@@ -172,18 +175,31 @@ data class TestMetricsResponse(
         ): FailedTest = FailedTest(testName, className, file, failedRuns, totalRuns, jobName, p95Duration, flaky, source)
     }
 
-    data class SlowTest(
+    class SlowTest private constructor(
         @SerializedName("test_name") val testName: String,
         @SerializedName("classname") val className: String?,
         val file: String?,
-        @SerializedName("p95_duration") val p95Duration: Float?,
-        @SerializedName("job_name") val jobName: String? = null,
-        @SerializedName("failed_runs") val failedRuns: Long = 0,
-        @SerializedName("total_runs") val totalRuns: Long = 0,
-        val flaky: Boolean = false,
-        val source: String? = null
+        @SerializedName("p95_duration") val p95DurationDouble: Double?,
+        @SerializedName("job_name") val jobName: String?,
+        @SerializedName("failed_runs") val failedRuns: Long,
+        @SerializedName("total_runs") val totalRuns: Long,
+        val flaky: Boolean,
+        val source: String?
     ) {
-        // Retain the original JVM constructor and copy overloads, including default arguments.
+        val p95Duration: Float? get() = p95DurationDouble?.toFloat()
+
+        constructor(
+            testName: String,
+            className: String?,
+            file: String?,
+            p95Duration: Float?,
+            jobName: String? = null,
+            failedRuns: Long = 0,
+            totalRuns: Long = 0,
+            flaky: Boolean = false,
+            source: String? = null
+        ) : this(testName, className, file, p95Duration?.toDouble(), jobName, failedRuns, totalRuns, flaky, source)
+
         constructor(
             testName: String,
             className: String?,
@@ -197,8 +213,62 @@ data class TestMetricsResponse(
             className: String? = this.className,
             file: String? = this.file,
             p95Duration: Float? = this.p95Duration,
+            jobName: String? = this.jobName,
+            failedRuns: Long = this.failedRuns,
+            totalRuns: Long = this.totalRuns,
+            flaky: Boolean = this.flaky,
+            source: String? = this.source
+        ): SlowTest {
+            // A copy that carries forward the Float view also keeps the original precision.
+            val duration = if (Objects.equals(p95Duration, this.p95Duration)) p95DurationDouble else p95Duration?.toDouble()
+            return SlowTest(testName, className, file, duration, jobName, failedRuns, totalRuns, flaky, source)
+        }
+
+        fun copy(
+            testName: String = this.testName,
+            className: String? = this.className,
+            file: String? = this.file,
+            p95Duration: Float? = this.p95Duration,
             jobName: String? = this.jobName
-        ): SlowTest = SlowTest(testName, className, file, p95Duration, jobName, failedRuns, totalRuns, flaky, source)
+        ): SlowTest = copy(testName, className, file, p95Duration, jobName, failedRuns, totalRuns, flaky, source)
+
+        operator fun component1(): String = testName
+        operator fun component2(): String? = className
+        operator fun component3(): String? = file
+        operator fun component4(): Float? = p95Duration
+        operator fun component5(): String? = jobName
+        operator fun component6(): Long = failedRuns
+        operator fun component7(): Long = totalRuns
+        operator fun component8(): Boolean = flaky
+        operator fun component9(): String? = source
+
+        override fun equals(other: Any?): Boolean =
+            this === other || other is SlowTest &&
+                testName == other.testName &&
+                className == other.className &&
+                file == other.file &&
+                Objects.equals(p95Duration, other.p95Duration) &&
+                jobName == other.jobName &&
+                failedRuns == other.failedRuns &&
+                totalRuns == other.totalRuns &&
+                flaky == other.flaky &&
+                source == other.source
+
+        override fun hashCode(): Int {
+            var result = testName.hashCode()
+            result = 31 * result + className.hashCode()
+            result = 31 * result + file.hashCode()
+            result = 31 * result + p95Duration.hashCode()
+            result = 31 * result + jobName.hashCode()
+            result = 31 * result + failedRuns.hashCode()
+            result = 31 * result + totalRuns.hashCode()
+            result = 31 * result + flaky.hashCode()
+            return 31 * result + source.hashCode()
+        }
+
+        override fun toString(): String =
+            "SlowTest(testName=$testName, className=$className, file=$file, p95Duration=$p95Duration, " +
+                "jobName=$jobName, failedRuns=$failedRuns, totalRuns=$totalRuns, flaky=$flaky, source=$source)"
     }
 
     data class TestRun(
