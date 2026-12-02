@@ -59,7 +59,7 @@ object RunPollingConcurrencySpec : Spek({
         }
     }
 
-    test("direct and decorated synchronous polls share eight slots with RxJava plugins locked") {
+    test("direct, scheduler-switching, and ID-copying synchronous polls share eight slots") {
         withLockedRxJavaPlugins {
             val releaseFirst = CountDownLatch(1)
             val releaseOthers = CountDownLatch(1)
@@ -91,15 +91,19 @@ object RunPollingConcurrencySpec : Spek({
                     val requests = Schedulers.trampoline()
                     val subscriptions = Schedulers.single()
                     val queuedClient = switchSubscriptionThread(delegate, subscriptions)
+                    val copyingClient = object : CircleCIAPIClientV3 by delegate {
+                        override fun getRun(id: String): Observable<RunResponse> =
+                            Observable.defer { delegate.getRun(String(id.toCharArray())) }
+                    }
                     val queued = CountDownLatch(1)
                     val timers = TestScheduler()
                     val now = AtomicLong()
-                    val expired = queuedClient.waitForRun(
+                    val expired = copyingClient.waitForRun(
                         "expired", 1.minutes, 1.seconds, requests, timers, nanoTime = now::get
                     ).test()
                     val disposed = queuedClient.waitForRun("disposed", 1.minutes, 1.minutes, requests, timers).test()
                     val activeId = "active"
-                    val active = queuedClient.waitForRun(activeId, 1.minutes, 1.minutes, requests, timers).test()
+                    val active = copyingClient.waitForRun(activeId, 1.minutes, 1.minutes, requests, timers).test()
                     try {
                         subscriptions.scheduleDirect { queued.countDown() }
                         assertTrue(queued.await(5, SECONDS))
