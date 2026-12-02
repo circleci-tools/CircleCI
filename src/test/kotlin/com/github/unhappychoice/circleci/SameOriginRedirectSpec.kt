@@ -110,6 +110,52 @@ object SameOriginRedirectSpec : Spek({
         }
     }
 
+    test("same-origin 302 preserves a PROPFIND body") {
+        withOrigin { origin ->
+            origin.redirect()
+            origin.enqueue(MockResponse())
+            val request = Request.Builder().url(origin.url("/start"))
+                .method("PROPFIND", payload.toRequestBody(json)).build()
+
+            client.newCall(request).execute().use { assertEquals(200, it.code) }
+
+            assertEquals(2, origin.requestCount)
+            origin.takeRequest()
+            val redirected = origin.takeRequest()
+            assertEquals("/next", redirected.target)
+            assertEquals("PROPFIND", redirected.method)
+            assertEquals(payload, redirected.body?.utf8())
+        }
+    }
+
+    test("does not follow a same-origin redirect from an HTTP origin") {
+        MockWebServer().use { origin ->
+            origin.start()
+            origin.redirect()
+            origin.enqueue(MockResponse())
+            val unauthenticated = OkHttpClient.Builder()
+                .followRedirects(false)
+                .addInterceptor(SameOriginRedirectInterceptor)
+                .build()
+
+            unauthenticated.get(origin).execute().use { assertEquals(302, it.code) }
+
+            assertEquals(1, origin.requestCount)
+        }
+    }
+
+    test("does not follow an HTTPS redirect when only the hostname changes") {
+        withOrigin { origin ->
+            val target = origin.url("/next").newBuilder().host("127.0.0.1").build()
+            origin.redirect(location = target.toString())
+            origin.enqueue(MockResponse())
+
+            client.get(origin).execute().use { assertEquals(302, it.code) }
+
+            assertEquals(1, origin.requestCount)
+        }
+    }
+
     test("same-origin 307 and 302 preserve HEAD requests") {
         withOrigin { origin ->
             origin.redirect(307, "/temporary")
