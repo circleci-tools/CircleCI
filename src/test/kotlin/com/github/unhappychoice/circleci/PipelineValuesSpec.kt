@@ -1,10 +1,16 @@
 package com.github.unhappychoice.circleci
 
+import com.github.unhappychoice.circleci.v2.response.PipelineValues
+import com.github.unhappychoice.circleci.v2.response.PipelineValuesAdapter
+import com.google.gson.JsonSyntaxException
 import com.sun.net.httpserver.HttpServer
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.spekframework.spek2.Spek
+import retrofit2.HttpException
 import java.net.InetSocketAddress
 
 object PipelineValuesSpec : Spek({
@@ -54,6 +60,79 @@ object PipelineValuesSpec : Spek({
             assertEquals(false, pipelineValues.toString().contains("dummy-secret"))
         } finally {
             server.stop(0)
+        }
+    }
+
+    test("getPipelineValuesById rejects duplicate keys with a previous non-null value") {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse(body = """{"replicas":2,"replicas":3}"""))
+            val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
+
+            client.getPipelineValuesById("pipeline-id").test().assertFailure(JsonSyntaxException::class.java)
+        }
+    }
+
+    test("getPipelineValuesById replaces null values without losing numeric precision") {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse(body = """{"marker":null,"marker":9223372036854775808}"""))
+            val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
+
+            val values = client.getPipelineValuesById("pipeline-id").blockingFirst().values
+            assertEquals("9223372036854775808", assertInstanceOf(Number::class.java, values["marker"]).toString())
+        }
+    }
+
+    test("getPipelineValuesById rejects single-quoted keys") {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse(body = """{'replicas':2}"""))
+            val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
+
+            client.getPipelineValuesById("pipeline-id").test().assertFailure(JsonSyntaxException::class.java)
+        }
+    }
+
+    test("getPipelineValuesById rejects an array in place of an object") {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse(body = """[["replicas",2]]"""))
+            val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
+
+            client.getPipelineValuesById("pipeline-id").test().assertFailure(JsonSyntaxException::class.java)
+        }
+    }
+
+    test("serializes pipeline values under the values field") {
+        val json = PipelineValuesAdapter().toJson(PipelineValues(mapOf("replicas" to 2)))
+        assertEquals("""{"values":{"replicas":2}}""", json)
+    }
+
+    test("getPipelineValuesById reports malformed JSON as a decoding error") {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse(body = """{"replicas":"""))
+            val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
+
+            client.getPipelineValuesById("pipeline-id").test()
+                .assertFailure(JsonSyntaxException::class.java)
+        }
+    }
+
+    test("getPipelineValuesById exposes the HTTP status and body for a missing pipeline") {
+        MockWebServer().use { server ->
+            server.start()
+            val body = """{"message":"Pipeline not found"}"""
+            server.enqueue(MockResponse(code = 404, body = body))
+            val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
+
+            client.getPipelineValuesById("pipeline-id").test()
+                .assertNoValues()
+                .assertNotComplete()
+                .assertError { error ->
+                    error is HttpException && error.code() == 404 && error.response()?.errorBody()?.string() == body
+                }
         }
     }
 })
