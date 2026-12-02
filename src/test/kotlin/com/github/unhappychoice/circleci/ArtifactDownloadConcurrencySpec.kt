@@ -125,6 +125,17 @@ object ArtifactDownloadConcurrencySpec : Spek({
         }
     }
 
+    test("downloads an artifact with a timeout that truncates to the maximum supported milliseconds") {
+        artifactServer().use { origin ->
+            val timeout = Duration.ofMillis(Int.MAX_VALUE.toLong()).plusNanos(999_999)
+            origin.enqueue(MockResponse(body = "artifact data"))
+
+            artifactClient(origin, timeout).downloadArtifact(artifactAt(origin, "/artifact")) {
+                it.readBytes().decodeToString()
+            }.test().awaitDone(5, SECONDS).assertResult("artifact data")
+        }
+    }
+
     test("cancels a steadily streaming body at the call timeout and starts a queued download") {
         assertQueuedDownloadStartsAfterTimeout()
     }

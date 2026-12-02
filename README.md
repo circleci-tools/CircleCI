@@ -234,8 +234,28 @@ suspend fun printLogin(token: String) {
 }
 ```
 
-`waitForRun` already returns a `Single`, so `kotlinx-coroutines-rx3`'s own `Single<T>.await()`
-extension covers it directly; no extra wrapper is needed for that one case.
+`waitForRun` returns a `Single`. To await it, add `kotlinx-coroutines-rx3` to your
+application's Gradle dependencies alongside a CircleCI build from master.
+Resolve CircleCI from JitPack and the coroutine dependency from Maven Central.
+
+```groovy
+dependencies {
+    implementation 'com.github.circleci-tools:circleci:master-SNAPSHOT'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-rx3:1.11.0'
+}
+```
+
+```kotlin
+import com.github.unhappychoice.circleci.CircleCIAPIClientV3
+import com.github.unhappychoice.circleci.v3.response.RunResponse
+import com.github.unhappychoice.circleci.waitForRun
+import kotlinx.coroutines.rx3.await
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+
+suspend fun awaitRun(client: CircleCIAPIClientV3, runId: String): RunResponse =
+    client.waitForRun(runId, pollInterval = 5.seconds, timeout = 20.minutes).await()
+```
 
 ### Legacy SSH key creation and deletion
 
