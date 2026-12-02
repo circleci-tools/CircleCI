@@ -23,6 +23,40 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 object RunPollingConcurrencySpec : Spek({
+    test("concurrent waits repeat and time out while the application single scheduler is blocked") {
+        val taskStarted = CountDownLatch(1)
+        val releaseTask = CountDownLatch(1)
+        val task = Schedulers.single().scheduleDirect {
+            taskStarted.countDown()
+            releaseTask.await()
+        }
+        try {
+            assertTrue(taskStarted.await(5, SECONDS))
+            MockWebServer().use { server ->
+                val ids = listOf("first", "second")
+                val repeatedPolls = ids.associate { "/api/v3/runs/$it" to CountDownLatch(2) }
+                server.dispatcher = object : Dispatcher() {
+                    override fun dispatch(request: RecordedRequest): MockResponse {
+                        repeatedPolls.getValue(request.target).countDown()
+                        return queuedRun()
+                    }
+                }
+                server.start()
+                val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV3()
+                val waits = ids.map { client.waitForRun(it, 20.milliseconds, 2.seconds).test() }
+                try {
+                    repeatedPolls.values.forEach { assertTrue(it.await(5, SECONDS)) }
+                    waits.forEach { it.awaitDone(5, SECONDS).assertFailure(TimeoutException::class.java) }
+                } finally {
+                    waits.forEach { it.dispose() }
+                }
+            }
+        } finally {
+            releaseTask.countDown()
+            task.dispose()
+        }
+    }
+
     test("direct and decorated synchronous polls share eight slots and skip expired and disposed waits") {
         val releaseFirst = CountDownLatch(1)
         val releaseOthers = CountDownLatch(1)
