@@ -91,14 +91,14 @@ interface CircleCIAPIClientV1_1 {
     /**
      * POST: /project/:vcs-type/:username/:project/follow
      *
-     * Follow a new Project on CircleCI.
+     * Follow a new project on CircleCI and return the follow status and any first build.
      */
     @POST("project/{vcs-type}/{username}/{project}/follow")
     fun followProject(
         @Path("vcs-type") vcsType: String,
         @Path("username") userName: String,
         @Path("project") project: String
-    ): Observable<Unit>
+    ): Observable<FollowProjectResponse>
 
     /**
      * POST: /project/:vcs-type/:username/:project/:build_num/retry

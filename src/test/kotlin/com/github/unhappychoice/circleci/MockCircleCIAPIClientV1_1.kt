@@ -37,8 +37,8 @@ class MockCircleCIAPIClientV1_1: CircleCIAPIClientV1_1 {
         return legacyFixtureResponse("json/artifacts.json", object: TypeToken<List<Artifact>>(){}.type)
     }
 
-    override fun followProject(vcsType: String, userName: String, project: String): Observable<Unit> {
-        return Observable.just(Unit)
+    override fun followProject(vcsType: String, userName: String, project: String): Observable<FollowProjectResponse> {
+        return legacyFixtureResponse("json/follow_project.json", FollowProjectResponse::class.java)
     }
 
     override fun retryBuild(vcsType: String, userName: String, project: String, buildNumber: Int): Observable<Build> {
