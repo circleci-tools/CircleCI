@@ -63,6 +63,8 @@ jobs:
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: build/reports/jacoco/test/jacocoTestReport.xml
+          # Keep JaCoCo's line mappings consistent across base and pull request uploads.
+          disable_file_fixes: true
           fail_ci_if_error: false
 
   release:
