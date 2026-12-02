@@ -761,6 +761,19 @@ interface CircleCIAPIClientV2 {
 }
 
 internal interface CircleCIAPIClientV2Service : CircleCIAPIClientV2 {
+    override fun getProjectWorkflowJobMetrics(
+        projectSlug: String,
+        workflowName: String,
+        pageToken: String?,
+        allBranches: Boolean?,
+        branch: String?,
+        reportingWindow: String?
+    ): Observable<JobMetricsResponse> =
+        getProjectWorkflowJobMetrics(projectSlug, workflowName, pageToken, allBranches, branch, reportingWindow, jobName = null)
+
+    override fun getProjectEnvironmentVariables(projectSlug: String): Observable<ProjectEnvironmentVariableListResponse> =
+        getProjectEnvironmentVariables(projectSlug, pageToken = null)
+
     override fun getJobArtifacts(projectSlug: String, jobNumber: String): Observable<Artifact.ArtifactListResponse> =
         getJobArtifacts(projectSlug, jobNumber, pageToken = null)
 
