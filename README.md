@@ -120,9 +120,11 @@ expires. Request errors, including HTTP 429, terminate the wait immediately.
 Dispose the subscription to stop polling. The CircleCI run itself continues
 independently.
 
-List recent runs for a project using its UUID, or call `listMyRuns()` for runs
-triggered by the authenticated user across projects. Both methods accept an optional
-`pageSize` (up to 20) and an opaque `cursor`. Pass `page.next` back to the same
+Read the owning project UUID from `created.data.references?.project?.id` in the
+creation response. List recent runs for a project using its UUID, or call
+`listMyRuns()` for runs triggered by the authenticated user across projects.
+Both methods accept an optional `pageSize` (up to 20) and an opaque `cursor`.
+Pass `page.next` back to the same
 method to fetch the next page. A null `page.next` marks the last page.
 
 ```kotlin
