@@ -63,6 +63,8 @@ jobs:
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: build/reports/jacoco/test/jacocoTestReport.xml
+          # Preserve executable Kotlin lines that JaCoCo assigns to closing delimiters.
+          disable_file_fixes: true
           fail_ci_if_error: false
 
   release:
