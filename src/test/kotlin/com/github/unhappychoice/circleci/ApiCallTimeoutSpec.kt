@@ -21,13 +21,14 @@ object ApiCallTimeoutSpec : Spek({
     test("times out a response body that keeps sending data within the read timeout") {
         MockWebServer().use { server ->
             server.start()
-            val body = userResponse + " ".repeat(1_000)
+            val workflows = """{"items":[],"next_page_token":null}"""
+            val body = workflows + " ".repeat(1_000)
             server.enqueue(MockResponse.Builder().chunkedBody(body, 16)
-                .throttleBody(userResponse.length.toLong(), 100, MILLISECONDS).build())
+                .throttleBody(workflows.length.toLong(), 100, MILLISECONDS).build())
             val transport = OkHttpClient.Builder().callTimeout(500, MILLISECONDS).readTimeout(2, SECONDS).build()
             val api = CircleCIAPIClient("test-token", server.url("/api/").toString(), transport)
 
-            api.clientV2().getMe().test()
+            api.clientV2().getPipelineWorkflows("pipeline-id").test()
                 .assertNoValues()
                 .assertError { it is InterruptedIOException && it.message == "timeout" }
         }
