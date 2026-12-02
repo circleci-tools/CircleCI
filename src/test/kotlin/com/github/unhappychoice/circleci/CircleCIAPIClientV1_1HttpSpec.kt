@@ -1,6 +1,7 @@
 package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v1.request.CreateCheckoutKeyRequest
+import com.github.unhappychoice.circleci.v1.response.Workflow
 import com.sun.net.httpserver.HttpServer
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -51,6 +52,21 @@ object CircleCIAPIClientV1_1HttpSpec: Spek({
     withResponse(200, body) { client ->
       val user = client.getMe().blockingSingle()
       assertEquals(mapOf("build_num" to 42.0), user.projects["example"])
+    }
+  }
+
+  test("#getProjectBuilds() should send default pagination and decode workflow metadata") {
+    val path = "/api/v1.1/project/github/octocat/example?offset=0&limit=20"
+    val body = """
+      [{"build_num":33,"workflows":{
+        "job_id":"job-id","job_name":"test","workflow_id":"workflow-id",
+        "workflow_name":"test-and-deploy","workspace_id":"workspace-id"
+      }}]
+    """.trimIndent()
+    withResponse(200, body, path = path) { client ->
+      val build = client.getProjectBuilds("github", "octocat", "example").blockingSingle().single()
+      assertEquals(33, build.buildNum)
+      assertEquals(Workflow("job-id", "test", "workflow-id", "test-and-deploy", "workspace-id"), build.workflows)
     }
   }
 
