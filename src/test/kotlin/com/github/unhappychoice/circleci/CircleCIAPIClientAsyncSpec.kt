@@ -1,5 +1,6 @@
 package com.github.unhappychoice.circleci
 
+import com.github.unhappychoice.circleci.v1.request.DeleteSshKeyRequest
 import com.github.unhappychoice.circleci.v2.response.User
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
@@ -84,16 +85,23 @@ object CircleCIAPIClientAsyncSpec : Spek({
 
   test("blocked success callbacks leave room for another async request") {
     assertAsyncRequestProgress(MockResponse(body = USER_JSON)) { callback ->
-      getMe().doOnNext { callback() }.test()
+      clientV2().getMe().doOnNext { callback() }.test()
     }
   }
 
   test("blocked error callbacks leave room for another async request") {
     assertAsyncRequestProgress(MockResponse(code = 500)) { callback ->
-      getMe().doOnError {
+      clientV2().getMe().doOnError {
         assertEquals(500, (it as HttpException).code())
         callback()
       }.test()
+    }
+  }
+
+  test("blocked Completable completion callbacks leave room for another async request") {
+    val request = DeleteSshKeyRequest(fingerprint = "aa:bb:cc:dd", hostname = "example.com")
+    assertAsyncRequestProgress(MockResponse(code = 204)) { callback ->
+      client().deleteSshKey("example-org", "example-project", request).doOnComplete(callback).test()
     }
   }
 })
@@ -102,7 +110,7 @@ private const val USER_JSON = """{"id":"user-id","login":"octocat","name":"Octoc
 
 private fun assertAsyncRequestProgress(
   response: MockResponse,
-  subscribe: CircleCIAPIClientV2.(() -> Unit) -> Disposable,
+  subscribe: CircleCIAPIClient.(() -> Unit) -> Disposable,
 ) {
   val blockedCallbacks = CountDownLatch(5)
   val releaseCallbacks = CompletableFuture<Unit>()
@@ -111,7 +119,7 @@ private fun assertAsyncRequestProgress(
     server.start()
     repeat(5) { server.enqueue(response) }
     server.enqueue(MockResponse(body = USER_JSON))
-    val client = CircleCIAPIClient.async("test-token", server.url("/api/").toString()).clientV2()
+    val client = CircleCIAPIClient.async("test-token", server.url("/api/").toString())
     try {
       repeat(5) {
         subscriptions.add(client.subscribe {
@@ -120,7 +128,7 @@ private fun assertAsyncRequestProgress(
         })
       }
       assertTrue(blockedCallbacks.await(5, SECONDS), "The first five callbacks should be blocked")
-      val sixth = client.getMe().test()
+      val sixth = client.clientV2().getMe().test()
       subscriptions.add(sixth)
       assertTrue(sixth.await(5, SECONDS), "The sixth response should arrive while the callbacks are blocked")
       sixth.assertResult(User("user-id", "octocat", "Octocat"))
