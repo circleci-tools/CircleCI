@@ -41,7 +41,13 @@ class CircleCIAPIClient private constructor(
     privateArtifactOrigins = privateArtifactOrigins)
 
   init {
-    require(artifactDownloadTimeout >= Duration.ofMillis(1)) { "Artifact download timeout must be at least 1 ms" }
+    val maxTimeoutMillis = Int.MAX_VALUE.toLong()
+    // OkHttp truncates to whole milliseconds. Comparing durations also avoids overflow.
+    require(artifactDownloadTimeout >= Duration.ofMillis(1) &&
+      artifactDownloadTimeout < Duration.ofMillis(maxTimeoutMillis + 1)
+    ) {
+      "Artifact download timeout must be between 1 and $maxTimeoutMillis ms after truncation to whole milliseconds"
+    }
   }
 
   private val allowedArtifactOrigins = privateArtifactOrigins.map { httpsOrigin(it, "Private artifact destination").toHttpUrl() }
