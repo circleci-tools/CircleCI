@@ -299,6 +299,23 @@ object ArtifactDownloadSpec : Spek({
         }
     }
 
+    test("does not send a nested download when disposed on subscription") {
+        artifactServer().use { origin ->
+            origin.enqueue(MockResponse(body = "outer"))
+            origin.enqueue(MockResponse(body = "nested"))
+            val api = artifactClient(origin)
+            val artifact = artifactAt(origin)
+            val result = api.downloadArtifact(artifact) { body ->
+                api.downloadArtifact(artifact) { it.read() }
+                    .test(true).assertNoValues().assertNoErrors().assertNotComplete()
+                body.reader().readText()
+            }.blockingGet()
+
+            assertEquals("outer", result)
+            assertEquals(1, origin.requestCount)
+        }
+    }
+
     test("cancels a call when disposed during call creation") {
         val observer = TestObserver<Int>()
         val cancelled = CountDownLatch(1)
