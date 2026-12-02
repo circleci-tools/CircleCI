@@ -61,6 +61,27 @@ object PipelineValuesSpec : Spek({
         }
     }
 
+    test("getPipelineValuesById rejects duplicate keys with a previous non-null value") {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse(body = """{"replicas":2,"replicas":3}"""))
+            val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
+
+            client.getPipelineValuesById("pipeline-id").test().assertFailure(JsonSyntaxException::class.java)
+        }
+    }
+
+    test("getPipelineValuesById replaces null values without losing numeric precision") {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse(body = """{"marker":null,"marker":9223372036854775808}"""))
+            val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
+
+            val values = client.getPipelineValuesById("pipeline-id").blockingFirst().values
+            assertEquals("9223372036854775808", assertInstanceOf(Number::class.java, values["marker"]).toString())
+        }
+    }
+
     test("getPipelineValuesById reports malformed JSON as a decoding error") {
         MockWebServer().use { server ->
             server.start()

@@ -1,11 +1,16 @@
 package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v2.response.Artifact
-import com.github.unhappychoice.circleci.v2.response.PipelineParametersDeserializer
+import com.github.unhappychoice.circleci.v2.response.PipelineParametersAdapter
 import com.github.unhappychoice.circleci.v2.response.PipelineValues
 import com.google.gson.FieldNamingPolicy
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonDeserializer
+import com.google.gson.JsonSyntaxException
+import com.google.gson.TypeAdapter
+import com.google.gson.stream.JsonReader
+import com.google.gson.stream.JsonToken
+import com.google.gson.stream.JsonWriter
 import io.reactivex.rxjava3.core.Single
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
@@ -258,7 +263,7 @@ class CircleCIAPIClient private constructor(
   private fun converterV2() = GsonConverterFactory.create(
     GsonBuilder()
       .setDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSSSS'Z'")
-      .registerTypeAdapter(PipelineValues::class.java, pipelineValuesDeserializer)
+      .registerTypeAdapter(PipelineValues::class.java, pipelineValuesAdapter)
       .registerTypeAdapterFactory(StringMapAdapterFactory)
       .registerTypeAdapter(
         OffsetDateTime::class.java,
@@ -270,6 +275,18 @@ class CircleCIAPIClient private constructor(
 
 private val DEFAULT_ARTIFACT_DOWNLOAD_TIMEOUT = Duration.ofMinutes(5)
 
-private val pipelineValuesDeserializer = JsonDeserializer<PipelineValues> { json, _, _ ->
-  PipelineValues(PipelineParametersDeserializer.decode(json.asJsonObject))
-}
+private val pipelineValuesAdapter = object : TypeAdapter<PipelineValues>() {
+  private val parameters = PipelineParametersAdapter()
+
+  override fun read(reader: JsonReader): PipelineValues {
+    if (reader.peek() != JsonToken.BEGIN_OBJECT) throw JsonSyntaxException("Expected a pipeline values object")
+    return PipelineValues(parameters.read(reader))
+  }
+
+  override fun write(writer: JsonWriter, value: PipelineValues) {
+    writer.beginObject()
+    writer.name("values")
+    parameters.write(writer, value.values)
+    writer.endObject()
+  }
+}.nullSafe()
