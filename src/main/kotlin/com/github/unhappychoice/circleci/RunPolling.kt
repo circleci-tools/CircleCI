@@ -76,7 +76,7 @@ internal fun CircleCIAPIClientV3.waitForRun(
     }
 }
 
-private val pollStopCondition = ThreadLocal<() -> Boolean>()
+internal val pollStopCondition = ThreadLocal<() -> Boolean>()
 
 private fun CircleCIAPIClientV3.createRunPoll(id: String, pollingStopped: () -> Boolean): Observable<RunResponse> =
     Observable.unsafeCreate { observer ->

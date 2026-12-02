@@ -63,6 +63,8 @@ jobs:
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: build/reports/jacoco/test/jacocoTestReport.xml
+          # Use JaCoCo's line counts consistently for pushes and pull requests.
+          disable_file_fixes: true
           fail_ci_if_error: false
 
   release:

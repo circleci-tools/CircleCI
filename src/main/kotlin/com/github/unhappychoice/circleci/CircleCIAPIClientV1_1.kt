@@ -55,7 +55,8 @@ interface CircleCIAPIClientV1_1 {
     /**
      * GET: /recent-builds
      *
-     * Build summary for each of the last 30 recent builds, ordered by build_num.
+     * Returns build summaries ordered by `build_num`. Calling `getRecentBuilds()` sends `limit=20`,
+     * requesting up to 20 builds. Call `getRecentBuilds(limit = 30)` to request up to 30 builds.
      */
     @GET("recent-builds")
     fun getRecentBuilds(@Query("offset") offset: Int = 0, @Query("limit") limit: Int = 20): Observable<List<Build>>

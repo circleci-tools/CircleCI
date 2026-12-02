@@ -322,6 +322,7 @@ object CircleCIAPIClientV2HttpSpec : Spek({
     group("lists project workflow job metrics") {
         val path = "/insights/gh%2FCircleCI-Public%2Fapi-preview-docs/workflows/build-and-test/jobs"
         val response = """{"items":[],"next_page_token":null}"""
+        val sharedQuery = "page-token=next&all-branches=true&branch=main&reporting-window=last-30-days"
 
         test("sends the job-name filter") {
             withResponse(response, "GET", "$path?job-name=lint") { client ->
@@ -329,10 +330,10 @@ object CircleCIAPIClientV2HttpSpec : Spek({
             }
         }
 
-        test("sends the job-name filter with a page token") {
-            withResponse(response, "GET", "$path?page-token=next&job-name=lint") { client ->
+        test("sends the job-name filter with all shared filters") {
+            withResponse(response, "GET", "$path?$sharedQuery&job-name=lint") { client ->
                 client.getProjectWorkflowJobMetrics(
-                    projectSlug, "build-and-test", pageToken = "next", jobName = "lint"
+                    projectSlug, "build-and-test", "next", true, "main", "last-30-days", jobName = "lint"
                 ).blockingSingle()
             }
         }
@@ -344,8 +345,7 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         }
 
         test("sends the existing queries through the six-argument overload") {
-            val query = "page-token=next&all-branches=true&branch=main&reporting-window=last-30-days"
-            withResponse(response, "GET", "$path?$query") { client ->
+            withResponse(response, "GET", "$path?$sharedQuery") { client ->
                 client.getProjectWorkflowJobMetrics(
                     projectSlug, "build-and-test", "next", true, "main", "last-30-days"
                 ).blockingSingle()
@@ -353,9 +353,9 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         }
 
         test("omits the job-name query when the filter is explicitly null") {
-            withResponse(response, "GET", "$path?page-token=next") { client ->
+            withResponse(response, "GET", "$path?$sharedQuery") { client ->
                 client.getProjectWorkflowJobMetrics(
-                    projectSlug, "build-and-test", pageToken = "next", jobName = null
+                    projectSlug, "build-and-test", "next", true, "main", "last-30-days", jobName = null
                 ).blockingSingle()
             }
         }
