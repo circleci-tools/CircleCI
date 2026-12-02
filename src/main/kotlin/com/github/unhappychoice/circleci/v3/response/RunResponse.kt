@@ -13,12 +13,23 @@ data class RunResponse(val data: Data) {
         val number: Long = 0L
     ) {
         @Deprecated("Retained for JVM binary compatibility", level = DeprecationLevel.HIDDEN)
-        constructor(phase: String, currentOutcome: String?) : this(phase, currentOutcome, errors = null)
+        constructor(phase: String, currentOutcome: String?) : this(phase, currentOutcome, errors = null, createdAt = "", number = 0L)
+
+        @Deprecated("Retained for JVM binary compatibility", level = DeprecationLevel.HIDDEN)
+        constructor(phase: String, currentOutcome: String?, errors: List<RunError>? = null) :
+            this(phase, currentOutcome, errors, createdAt = "", number = 0L)
 
         @Deprecated("Retained for JVM binary compatibility", level = DeprecationLevel.HIDDEN)
         fun copy(
             phase: String = this.phase,
             currentOutcome: String? = this.currentOutcome
         ): Attributes = copy(phase, currentOutcome, errors = errors, createdAt = createdAt, number = number)
+
+        @Deprecated("Retained for JVM binary compatibility", level = DeprecationLevel.HIDDEN)
+        fun copy(
+            phase: String = this.phase,
+            currentOutcome: String? = this.currentOutcome,
+            errors: List<RunError>? = this.errors
+        ): Attributes = copy(phase, currentOutcome, errors, createdAt, number)
     }
 }

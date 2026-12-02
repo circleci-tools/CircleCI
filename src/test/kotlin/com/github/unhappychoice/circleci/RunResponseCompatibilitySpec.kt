@@ -30,6 +30,24 @@ object RunResponseCompatibilitySpec : Spek({
             arrayOf<Any?>("created", null, original.createdAt, 42L), arrayOf(null, null, null, 43L), 0b0111
         )
     }
+
+    test("retains the run attributes JVM constructor and copy methods with errors") {
+        val original = RunResponse.Attributes("created", null, errors)
+        val withMetadata = original.copy(createdAt = "2026-01-01T00:00:00Z", number = 2147483648L)
+        val parameterTypes = arrayOf(string, string, List::class.java)
+
+        assertLegacyMethods(
+            original, withMetadata, withMetadata.copy(phase = "errored"),
+            parameterTypes, arrayOf("created", null, errors), arrayOf("errored", null, null), 0b110
+        )
+
+        val defaultConstructor = original.javaClass.getConstructor(
+            *parameterTypes, Int::class.javaPrimitiveType, Class.forName("kotlin.jvm.internal.DefaultConstructorMarker")
+        )
+        assertEquals(original.copy(errors = null), defaultConstructor.newInstance("created", null, errors, 0b100, null))
+        val copy = original.javaClass.getMethod("copy", *parameterTypes)
+        assertEquals(withMetadata.copy(errors = null), copy.invoke(withMetadata, "created", null, null))
+    }
 })
 
 private fun assertLegacyMethods(
