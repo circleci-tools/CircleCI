@@ -172,7 +172,7 @@ class CircleCIAPIClient private constructor(
   }
 
   private val transport by lazy { baseTransport ?: OkHttpClient() }
-  private val callAdapterFactory = if (asynchronous) RxJava3CallAdapterFactory.create()
+  private val callAdapterFactory = if (asynchronous) AsyncRxJavaCallAdapterFactory()
     else RxJava3CallAdapterFactory.createSynchronous()
 
   private val serviceV1 by lazy {
