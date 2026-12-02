@@ -157,6 +157,38 @@ object RunPollingSpec : Spek({
         observer.assertResult(ended)
     }
 
+    mapOf(
+        "before" to responseTimeout.inWholeNanoseconds - 1,
+        "at" to responseTimeout.inWholeNanoseconds,
+        "after" to 6.seconds.inWholeNanoseconds
+    ).forEach { (boundary, elapsed) ->
+        test("handles an HTTP 429 $boundary the deadline while the timeout timer is delayed") {
+            val requests = TestScheduler()
+            val timers = TestScheduler()
+            val active = PublishSubject.create<RunResponse>()
+            val client = RunPollingClient(active)
+            val error = HttpException(Response.error<RunResponse>(429, "".toResponseBody()))
+            var now = 0L
+            val observer = client.waitForRun(
+                "run-id", 2.seconds, responseTimeout, requests, timers,
+                nanoTime = { now }
+            ).test()
+
+            requests.triggerActions()
+            assertTrue(active.hasObservers())
+            now = elapsed
+            active.onError(error)
+            now = 6.seconds.inWholeNanoseconds
+            requests.triggerActions()
+
+            if (boundary == "before") {
+                observer.assertError { it === error }.assertNoValues()
+            } else {
+                observer.assertFailure(TimeoutException::class.java)
+            }
+        }
+    }
+
     test("surfaces an HTTP 429 immediately") {
         val scheduler = TestScheduler()
         val error = HttpException(Response.error<RunResponse>(429, "".toResponseBody()))
