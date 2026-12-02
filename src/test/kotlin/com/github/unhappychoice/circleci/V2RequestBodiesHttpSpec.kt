@@ -3,6 +3,7 @@ package com.github.unhappychoice.circleci
 import com.github.unhappychoice.circleci.v2.request.CreateProjectRequest
 import com.github.unhappychoice.circleci.v2.request.TriggerPipelineRunRequest
 import com.github.unhappychoice.circleci.v2.request.UpdateScheduleParameters
+import com.github.unhappychoice.circleci.v2.request.UpdateScheduleTimetable
 import com.github.unhappychoice.circleci.v2.request.UpdateWebhookRequest
 import com.github.unhappychoice.circleci.v2.response.Project
 import com.google.gson.Gson
@@ -77,6 +78,35 @@ object V2RequestBodiesHttpSpec : Spek({
     test("updateSchedule sends an empty JSON object when all fields are omitted") {
         assertRequest("PATCH", "/api/v2/schedule/schedule-id", "{}") {
             it.updateSchedule("schedule-id", UpdateScheduleParameters())
+        }
+    }
+
+    test("updateSchedule sends an explicit null to clear the description") {
+        assertRequest("PATCH", "/api/v2/schedule/schedule-id", """{"description":null}""") {
+            it.updateSchedule("schedule-id", UpdateScheduleParameters(clearDescription = true))
+        }
+    }
+
+    test("updateSchedule sends the supplied description") {
+        assertRequest("PATCH", "/api/v2/schedule/schedule-id", """{"description":"Nightly build"}""") {
+            it.updateSchedule("schedule-id", UpdateScheduleParameters(description = "Nightly build"))
+        }
+    }
+
+    test("updateSchedule sends the supplied description when clearing is also requested") {
+        val params = UpdateScheduleParameters(description = "Nightly build", clearDescription = true)
+        assertRequest("PATCH", "/api/v2/schedule/schedule-id", """{"description":"Nightly build"}""") {
+            it.updateSchedule("schedule-id", params)
+        }
+    }
+
+    test("updateSchedule clears the description alongside a partial timetable update") {
+        val params = UpdateScheduleParameters(
+            timetable = UpdateScheduleTimetable(hoursOfDay = listOf(8)),
+            clearDescription = true
+        )
+        assertRequest("PATCH", "/api/v2/schedule/schedule-id", """{"description":null,"timetable":{"hours-of-day":[8]}}""") {
+            it.updateSchedule("schedule-id", params)
         }
     }
 
