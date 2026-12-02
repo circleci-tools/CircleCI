@@ -1,14 +1,21 @@
 package com.github.unhappychoice.circleci
 
+import com.github.unhappychoice.circleci.v1.request.DeleteSshKeyRequest
 import com.github.unhappychoice.circleci.v2.response.User
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
+import io.reactivex.rxjava3.disposables.CompositeDisposable
+import io.reactivex.rxjava3.disposables.Disposable
 import io.reactivex.rxjava3.observers.TestObserver
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.spekframework.spek2.Spek
+import retrofit2.HttpException
 import java.net.InetSocketAddress
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit.SECONDS
@@ -75,12 +82,68 @@ object CircleCIAPIClientAsyncSpec : Spek({
       subscribingThread.shutdownNow()
     }
   }
+
+  test("blocked success callbacks leave room for another async request") {
+    assertAsyncRequestProgress(MockResponse(body = USER_JSON)) { callback ->
+      clientV2().getMe().doOnNext { callback() }.test()
+    }
+  }
+
+  test("blocked error callbacks leave room for another async request") {
+    assertAsyncRequestProgress(MockResponse(code = 500)) { callback ->
+      clientV2().getMe().doOnError {
+        assertEquals(500, (it as HttpException).code())
+        callback()
+      }.test()
+    }
+  }
+
+  test("blocked Completable completion callbacks leave room for another async request") {
+    val request = DeleteSshKeyRequest(fingerprint = "aa:bb:cc:dd", hostname = "example.com")
+    assertAsyncRequestProgress(MockResponse(code = 204)) { callback ->
+      client().deleteSshKey("example-org", "example-project", request).doOnComplete(callback).test()
+    }
+  }
 })
+
+private const val USER_JSON = """{"id":"user-id","login":"octocat","name":"Octocat"}"""
+
+private fun assertAsyncRequestProgress(
+  response: MockResponse,
+  subscribe: CircleCIAPIClient.(() -> Unit) -> Disposable,
+) {
+  val blockedCallbacks = CountDownLatch(5)
+  val releaseCallbacks = CompletableFuture<Unit>()
+  val subscriptions = CompositeDisposable()
+  MockWebServer().use { server ->
+    server.start()
+    repeat(5) { server.enqueue(response) }
+    server.enqueue(MockResponse(body = USER_JSON))
+    val client = CircleCIAPIClient.async("test-token", server.url("/api/").toString())
+    try {
+      repeat(5) {
+        subscriptions.add(client.subscribe {
+          blockedCallbacks.countDown()
+          releaseCallbacks.join()
+        })
+      }
+      assertTrue(blockedCallbacks.await(5, SECONDS), "The first five callbacks should be blocked")
+      val sixth = client.clientV2().getMe().test()
+      subscriptions.add(sixth)
+      assertTrue(sixth.await(5, SECONDS), "The sixth response should arrive while the callbacks are blocked")
+      sixth.assertResult(User("user-id", "octocat", "Octocat"))
+      assertEquals(6, server.requestCount)
+    } finally {
+      releaseCallbacks.complete(Unit)
+      subscriptions.dispose()
+    }
+  }
+}
 
 private fun HttpServer.baseUrl() = "http://127.0.0.1:${address.port}/api/"
 
 private fun HttpExchange.respondWithUser() {
-  val body = """{"id":"user-id","login":"octocat","name":"Octocat"}""".toByteArray()
+  val body = USER_JSON.toByteArray()
   responseHeaders.set("Content-Type", "application/json")
   sendResponseHeaders(200, body.size.toLong())
   responseBody.write(body)
