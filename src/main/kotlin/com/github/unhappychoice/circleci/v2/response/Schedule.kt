@@ -12,7 +12,7 @@ data class Schedule(
     @SerializedName("created-at") val createdAt: String,
     @SerializedName("updated-at") val updatedAt: String,
     @SerializedName("project-slug") val projectSlug: String,
-    @JsonAdapter(PipelineParametersDeserializer::class) @Redacted val parameters: Map<String, Any>,
+    @JsonAdapter(PipelineParametersAdapter::class) @Redacted val parameters: Map<String, Any>,
     @SerializedName("actor") val actor: Actor,
     val timetable: ScheduleTimetable
 ) {
