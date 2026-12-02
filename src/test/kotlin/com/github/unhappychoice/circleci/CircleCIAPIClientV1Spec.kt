@@ -5,6 +5,7 @@ import com.github.unhappychoice.circleci.v1.response.*
 import io.reactivex.rxjava3.observers.TestObserver
 import io.reactivex.rxjava3.plugins.RxJavaPlugins
 import io.reactivex.rxjava3.schedulers.TestScheduler
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -55,6 +56,12 @@ object CircleCIAPIClientV1Spec: Spek({
 
       val build = builds.first()
       expectNotNull(build)
+      val workflow = checkNotNull(build.workflows)
+      assertEquals("fasdk923kdf92nds83nd83n", workflow.jobId)
+      assertEquals("test", workflow.jobName)
+      assertEquals("fasdk923kdf92nds83nd83n", workflow.workflowId)
+      assertEquals("test-and-deploy", workflow.workflowName)
+      assertEquals("fasdk923kdf92nds83nd83n", workflow.workspaceId)
     }
 
     test("#getBranchBuilds() should return response") {
