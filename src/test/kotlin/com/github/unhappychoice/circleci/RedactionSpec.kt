@@ -1,5 +1,6 @@
 package com.github.unhappychoice.circleci
 
+import com.github.unhappychoice.circleci.v2.request.MakeDecisionRequest
 import java.lang.ref.WeakReference
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -9,6 +10,12 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.spekframework.spek2.Spek
 
 object RedactionSpec : Spek({
+    test("redacts the configuration and metadata in a policy decision request") {
+        val request = MakeDecisionRequest("configuration-sentinel", mapOf("caller" to "metadata-sentinel"))
+
+        assertEquals("MakeDecisionRequest(input=[REDACTED], metadata=[REDACTED])", request.toString())
+    }
+
     test("renders annotated properties as [REDACTED] and keeps others visible, in declaration order") {
         val model = RedactionSpecModel(name = "example", secret = "dummy-secret", count = 2)
 
