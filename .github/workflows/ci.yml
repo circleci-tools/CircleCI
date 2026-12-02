@@ -47,19 +47,16 @@ jobs:
           cat "$test_dir/wrapper.log"
           grep -F 'Verification of Gradle distribution failed!' "$test_dir/wrapper.log"
 
-      - name: Build and test
-        if: github.ref_type != 'tag'
-        run: ./gradlew build
-
-      - name: Verify JitPack publication
-        if: github.ref_type == 'tag'
+      - name: Build, test, and verify JitPack publication
         env:
           JITPACK: 'true'
-          VERSION: ${{ github.ref_name }}
-        run: ./gradlew -Dmaven.repo.local="$RUNNER_TEMP/jitpack-maven" build publishToMavenLocal
-
-      - name: Generate coverage report
-        run: ./gradlew jacocoTestReport
+          VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '0.0.0-ci' }}
+        run: |
+          maven_repo="$RUNNER_TEMP/jitpack-maven"
+          ./gradlew -Dmaven.repo.local="$maven_repo" build publishToMavenLocal jacocoTestReport
+          artifact="$maven_repo/com/github/circleci-tools/circleci/$VERSION/circleci-$VERSION"
+          test -s "$artifact.jar"
+          test -s "$artifact.pom"
 
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
