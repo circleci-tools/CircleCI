@@ -128,6 +128,10 @@ The routes below return HTTP 410 Gone starting **February 1, 2027**, on
 CircleCI Cloud and CircleCI Server. On Cloud, use API v3. The Server API v2
 replacements also work on Cloud.
 
+The sunset applies to the listed POST routes. The GET methods
+`getProjectBuilds` and `getBranchBuilds` use the same paths as the build
+triggers and are outside the sunset.
+
 | Retiring operation | Legacy client methods | Cloud replacement | Server replacement |
 | --- | --- | --- | --- |
 | Trigger a build (project route or `/tree/{branch}`) | `triggerNewBuild`, `triggerNewBuildWithBranch` on both clients | `clientV3().triggerRun()` (`POST /api/v3/runs`) | `triggerPipelineRun()` on the Server client (`POST /api/v2/project/{provider}/{organization}/{project}/pipeline/run`) |
@@ -137,7 +141,9 @@ replacements also work on Cloud.
 
 For a trigger, provide a pipeline definition ID and use matching branch or tag
 references for the config and checkout. For a rerun, use the workflow ID.
-For an SSH rerun, also supply the IDs of the jobs to rerun. The legacy
+For an SSH rerun, also supply the IDs of the jobs to rerun. When present in a
+legacy build summary, these IDs are available as `build.workflows?.workflowId`
+and `build.workflows?.jobId`. The legacy
 `addSSHUser` method calls `/ssh-users`, a separate route for managing SSH
 permissions. The sunset list includes the V1.1 `/build` route only.
 

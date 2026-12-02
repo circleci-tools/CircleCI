@@ -54,6 +54,27 @@ object CircleCIAPIClientV1_1HttpSpec: Spek({
     }
   }
 
+  group("build listing on retiring trigger paths") {
+    val projectPath = "/api/v1.1/project/github/octocat/example"
+    val defaultPage = "?offset=0&limit=20"
+
+    test("#getProjectBuilds() should return workflow and job IDs for reruns") {
+      val body = """[{"build_num":42,"workflows":{"workflow_id":"workflow-id","job_id":"job-id"}}]"""
+      withResponse(200, body, path = "$projectPath$defaultPage") { client ->
+        val build = client.getProjectBuilds("github", "octocat", "example").blockingSingle().single()
+        val workflow = checkNotNull(build.workflows)
+        assertEquals("workflow-id", workflow.workflowId)
+        assertEquals("job-id", workflow.jobId)
+      }
+    }
+
+    test("#getBranchBuilds() should send a GET with default pagination") {
+      withResponse(200, "[]", path = "$projectPath/tree/main$defaultPage") { client ->
+        client.getBranchBuilds("github", "octocat", "example", "main").test().assertResult(emptyList())
+      }
+    }
+  }
+
   group("project follow") {
     val followPath = "/api/v1.1/project/github/octocat/example/follow"
 
