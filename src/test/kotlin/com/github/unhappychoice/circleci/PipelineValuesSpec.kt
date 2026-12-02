@@ -1,5 +1,8 @@
 package com.github.unhappychoice.circleci
 
+import com.github.unhappychoice.circleci.v2.response.PipelineValues
+import com.github.unhappychoice.circleci.v2.response.PipelineValuesAdapter
+import com.google.gson.GsonBuilder
 import com.google.gson.JsonSyntaxException
 import com.sun.net.httpserver.HttpServer
 import mockwebserver3.MockResponse
@@ -12,6 +15,15 @@ import retrofit2.HttpException
 import java.net.InetSocketAddress
 
 object PipelineValuesSpec : Spek({
+    test("serializes pipeline values with the response wrapper and exact numbers") {
+        val gson = GsonBuilder()
+            .registerTypeAdapter(PipelineValues::class.java, PipelineValuesAdapter().nullSafe())
+            .create()
+        val values = gson.fromJson("""{"large":9223372036854775808}""", PipelineValues::class.java)
+
+        assertEquals("""{"values":{"large":9223372036854775808}}""", gson.toJson(values))
+    }
+
     test("clientV2 creates a client without a custom base URL") {
         assertNotNull(CircleCIAPIClient("test-token").clientV2())
     }
@@ -71,14 +83,20 @@ object PipelineValuesSpec : Spek({
         }
     }
 
-    test("getPipelineValuesById reports malformed JSON as a decoding error") {
-        MockWebServer().use { server ->
-            server.start()
-            server.enqueue(MockResponse(body = """{"replicas":"""))
-            val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
+    mapOf(
+        "truncated JSON" to """{"replicas":""",
+        "an invalid escape" to """{"branch":"\q"}""",
+        "a non-object response" to """[["replicas",2]]"""
+    ).forEach { (description, body) ->
+        test("getPipelineValuesById reports $description as a decoding error") {
+            MockWebServer().use { server ->
+                server.start()
+                server.enqueue(MockResponse(body = body))
+                val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
 
-            client.getPipelineValuesById("pipeline-id").test()
-                .assertFailure(JsonSyntaxException::class.java)
+                client.getPipelineValuesById("pipeline-id").test()
+                    .assertFailure(JsonSyntaxException::class.java)
+            }
         }
     }
 

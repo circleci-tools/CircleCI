@@ -89,4 +89,13 @@ object PolicyDecisionHttpSpec : Spek({
             client.getDecisionLog("owner-id", "config", "decision-id").test().assertFailure(JsonSyntaxException::class.java)
         }
     }
+
+    test("rejects decision log metadata with a scalar value instead of a map") {
+        MockWebServer().use { server ->
+            server.start()
+            val client = CircleCIAPIClient("token", server.url("/api/").toString()).clientV2()
+            server.enqueue(MockResponse(body = """{"metadata":42}"""))
+            client.getDecisionLog("owner-id", "config", "decision-id").test().assertFailure(JsonSyntaxException::class.java)
+        }
+    }
 })
