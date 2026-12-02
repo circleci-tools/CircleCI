@@ -43,7 +43,7 @@ object InsightsTestMetricsHttpSpec : Spek({
                     "file": "CalculatorTest.kt",
                     "failed_runs": 1,
                     "total_runs": 2,
-                    "p95_duration": 0.1,
+                    "p95_duration": 0.123456789,
                     "flaky": true,
                     "source": "junit",
                     "job_name": "test"
@@ -65,15 +65,18 @@ object InsightsTestMetricsHttpSpec : Spek({
                     "flaky": false,
                     "source": null,
                     "job_name": "test-windows"
+                  }, {
+                    "test_name": "explicitNullDuration",
+                    "p95_duration": null
                   }],
                   "most_failed_tests_extra": 2147483648,
                   "slowest_tests": [{
-                    "classname": "ReportTest",
-                    "test_name": "generatesReport",
-                    "file": "ReportTest.kt",
+                    "classname": "CalculatorTest",
+                    "test_name": "addsNumbers",
+                    "file": "CalculatorTest.kt",
                     "failed_runs": 0,
                     "total_runs": 2,
-                    "p95_duration": 2.5,
+                    "p95_duration": 0.123456789,
                     "flaky": false,
                     "source": "junit",
                     "job_name": "test"
@@ -96,6 +99,8 @@ object InsightsTestMetricsHttpSpec : Spek({
                     "p95_duration": 0,
                     "flaky": false,
                     "job_name": "test-windows"
+                  }, {
+                    "test_name": "missingDuration"
                   }],
                   "slowest_tests_extra": 2147483649,
                   "total_test_runs": 4,
@@ -113,7 +118,7 @@ object InsightsTestMetricsHttpSpec : Spek({
 
             val failedTests = response.mostFailedTests
             val slowTests = response.slowestTests
-            val expectedJobs = listOf("test", "test-linux", "test-windows")
+            val expectedJobs = listOf("test", "test-linux", "test-windows", null)
             val failedCopy = failedTests.first().copy(jobName = "copy")
             val slowCopy = slowTests.first().copy(jobName = "copy")
             assertAll(
@@ -122,20 +127,26 @@ object InsightsTestMetricsHttpSpec : Spek({
                 { assertEquals(1L, response.testRuns.single().testCounts.success) },
                 { assertEquals(failedTests.first().copy(jobName = "copy", source = "junit"), failedCopy) },
                 { assertEquals(slowTests.first().copy(jobName = "copy", source = "junit"), slowCopy) },
-                { assertEquals(listOf("CalculatorTest", null, null), failedTests.map { it.className }) },
-                { assertEquals(listOf("ReportTest", null, null), slowTests.map { it.className }) },
+                { assertEquals(listOf("CalculatorTest", null, null, null), failedTests.map { it.className }) },
+                { assertEquals(listOf("CalculatorTest", null, null, null), slowTests.map { it.className }) },
                 { assertEquals(expectedJobs, failedTests.map { it.jobName }) },
                 { assertEquals(expectedJobs, slowTests.map { it.jobName }) },
-                { assertEquals(listOf(1L, 1L, 1L), failedTests.map { it.failedRuns }) },
-                { assertEquals(listOf(0L, 1L, 0L), slowTests.map { it.failedRuns }) },
-                { assertEquals(listOf(2L, 2L, 2L), failedTests.map { it.totalRuns }) },
-                { assertEquals(listOf(2L, 3L, 1L), slowTests.map { it.totalRuns }) },
-                { assertEquals(listOf(0.1, null, 0.0), failedTests.map { it.p95Duration }) },
-                { assertEquals(listOf(2.5f, null, 0f), slowTests.map { it.p95Duration }) },
-                { assertEquals(listOf(true, false, false), failedTests.map { it.flaky }) },
-                { assertEquals(listOf(false, true, false), slowTests.map { it.flaky }) },
-                { assertEquals(listOf("junit", null, null), failedTests.map { it.source }) },
-                { assertEquals(listOf("junit", null, null), slowTests.map { it.source }) }
+                { assertEquals(listOf(1L, 1L, 1L, 0L), failedTests.map { it.failedRuns }) },
+                { assertEquals(listOf(0L, 1L, 0L, 0L), slowTests.map { it.failedRuns }) },
+                { assertEquals(listOf(2L, 2L, 2L, 0L), failedTests.map { it.totalRuns }) },
+                { assertEquals(listOf(2L, 3L, 1L, 0L), slowTests.map { it.totalRuns }) },
+                { assertEquals(listOf(0.123456789, null, 0.0, null), failedTests.map { it.p95Duration }) },
+                { assertEquals(listOf(0.123456789f, null, 0f, null), slowTests.map { it.p95Duration }) },
+                { assertEquals(failedTests.first().testName, slowTests.first().testName) },
+                { assertEquals(failedTests.map { it.p95DurationDouble }, slowTests.map { it.p95DurationDouble }) },
+                { assertEquals(0.123456789, slowCopy.p95DurationDouble) },
+                { assertEquals(0.123456789, slowTests.first().copy(source = null).p95DurationDouble) },
+                { assertEquals(0.25, slowTests.first().copy(p95Duration = 0.25f).p95DurationDouble) },
+                { assertNull(slowTests.first().copy(p95Duration = null).p95DurationDouble) },
+                { assertEquals(listOf(true, false, false, false), failedTests.map { it.flaky }) },
+                { assertEquals(listOf(false, true, false, false), slowTests.map { it.flaky }) },
+                { assertEquals(listOf("junit", null, null, null), failedTests.map { it.source }) },
+                { assertEquals(listOf("junit", null, null, null), slowTests.map { it.source }) }
             )
         }
     }
