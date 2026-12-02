@@ -7,7 +7,7 @@ data class DecisionLog(
     val id: String,
     @SerializedName("created_at") val createdAt: String?,
     val decision: Decision,
-    @JsonAdapter(PipelineParametersDeserializer::class) val metadata: Map<String, Any>?,
+    @JsonAdapter(PipelineParametersAdapter::class) val metadata: Map<String, Any>?,
     val policies: Map<String, String>?,
     @SerializedName("time_taken_ms") val timeTakenMs: Long?
 )
