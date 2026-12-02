@@ -101,6 +101,8 @@ object AsyncRunPollingSpec : Spek({
 })
 
 private fun verifySaturatedDispatcher(globalLimit: Boolean) {
+    val heldWorkflowPath = "/api/v2/pipeline/held-first/workflow"
+    val heldRunPath = "/api/v3/runs/held-other"
     val releaseFirst = CountDownLatch(1)
     val releaseOther = CountDownLatch(1)
     val dispatcher = okhttp3.Dispatcher().apply {
@@ -111,17 +113,22 @@ private fun verifySaturatedDispatcher(globalLimit: Boolean) {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 when (request.target) {
-                    "/api/v3/runs/held-first" -> releaseFirst.await(10, SECONDS)
-                    "/api/v3/runs/held-other" -> releaseOther.await(10, SECONDS)
+                    heldWorkflowPath -> {
+                        releaseFirst.await(10, SECONDS)
+                        return MockResponse(body = """{"items":[],"next_page_token":null}""")
+                    }
+                    heldRunPath -> releaseOther.await(10, SECONDS)
                 }
                 return endedAsyncRun()
             }
         }
         server.start()
-        val client = CircleCIAPIClient.async("test-token", server.url("/api/").toString(), transport).clientV3()
-        val held = listOf("held-first", "held-other").map { client.getRun(it).test() }
+        val api = CircleCIAPIClient.async("test-token", server.url("/api/").toString(), transport)
+        val client = api.clientV3()
+        val workflow = api.clientV2().getPipelineWorkflows("held-first").test()
+        val held = listOf(workflow, client.getRun("held-other").test())
         try {
-            assertEquals(setOf("/api/v3/runs/held-first", "/api/v3/runs/held-other"), held.map {
+            assertEquals(setOf(heldWorkflowPath, heldRunPath), held.map {
                 server.takeRequest(5, SECONDS)?.target
             }.toSet())
 
@@ -156,6 +163,7 @@ private fun verifySaturatedDispatcher(globalLimit: Boolean) {
                 // Pass the deadline before the timeout scheduler has delivered its notification.
                 elapsed.set(2.seconds.inWholeNanoseconds)
                 releaseFirst.countDown()
+                workflow.awaitDone(5, SECONDS).assertComplete().assertNoErrors().assertValue { it.items.isEmpty() }
                 assertTrue(admissionStarted.await(5, SECONDS))
                 cancel.start()
                 // Disposal marks the emitter before waiting for the admission lock to remove it.
