@@ -206,7 +206,7 @@ object RunPollingConcurrencySpec : Spek({
         val otherPolls = CountDownLatch(2)
         val client = object : CircleCIAPIClientV3 by CircleCIAPIClient("test-token").clientV3() {
             override fun getRun(id: String) = Observable
-                .just(RunResponse(RunResponse.Data(id, RunResponse.Attributes("queued", null, "2026-11-30T00:00:00Z", 1L))))
+                .just(RunResponse(RunResponse.Data(id, RunResponse.Attributes("queued", null, createdAt = "2026-11-30T00:00:00Z", number = 1L))))
                 .doAfterTerminate { if (id == "other") otherPolls.countDown() }
         }
 

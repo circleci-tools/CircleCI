@@ -1,6 +1,7 @@
 package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v3.request.TriggerRunRequest
+import com.github.unhappychoice.circleci.v3.response.RunError
 import com.github.unhappychoice.circleci.v3.response.RunListResponse
 import com.github.unhappychoice.circleci.v3.response.RunResponse
 import com.google.gson.JsonParser
@@ -111,6 +112,44 @@ object CircleCIAPIClientV3HttpSpec : Spek({
         }
     }
 
+    test("decodes diagnostic errors for an errored run") {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(run("ended", "\"errored\"", diagnosticErrorsJson))
+            val attributes = server.client().getRun(runId).blockingSingle().data.attributes
+
+            val expected = RunResponse.Attributes("ended", "errored", diagnosticErrors, "2026-11-30T00:00:00Z", 2147483648L)
+            assertEquals(expected, attributes)
+        }
+    }
+
+    test("decodes diagnostic errors in project run listings") {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(runPage("null", "{}", diagnosticErrorsJson))
+            val response = server.client().listProjectRuns(projectId).blockingSingle()
+
+            val attributes = response.data.first().attributes
+            assertEquals(2147483648L, attributes.number)
+            assertEquals(diagnosticErrors, attributes.errors)
+        }
+    }
+
+    listOf(null, "null", "[]").forEach { errors ->
+        test("decodes run details and listings with ${errors ?: "omitted"} diagnostic errors") {
+            MockWebServer().use { server ->
+                server.start()
+                server.enqueue(run("queued", "null", errors))
+                server.enqueue(runPage("null", "{}", errors))
+                val client = server.client()
+                val expected = emptyList<RunError>().takeIf { errors == "[]" }
+
+                assertEquals(expected, client.getRun(runId).blockingSingle().data.attributes.errors)
+                assertEquals(expected, client.listProjectRuns(projectId).blockingSingle().data.first().attributes.errors)
+            }
+        }
+    }
+
     test("getRun exposes the HTTP status and body when rate limited") {
         MockWebServer().use { server ->
             server.start()
@@ -136,8 +175,8 @@ object CircleCIAPIClientV3HttpSpec : Spek({
         MockWebServer().use { server ->
             server.start()
             server.enqueue(run("started", "\"failed\""))
-            server.enqueue(run("ended", "\"succeeded\""))
-            val attributes = RunResponse.Attributes("ended", "succeeded", "2026-11-30T00:00:00Z", 2147483648L)
+            server.enqueue(run("ended", "\"errored\"", diagnosticErrorsJson))
+            val attributes = RunResponse.Attributes("ended", "errored", diagnosticErrors, "2026-11-30T00:00:00Z", 2147483648L)
             val expected = RunResponse(RunResponse.Data(runId, attributes))
 
             server.client().waitForRun(runId, 1.milliseconds, 5.seconds)
@@ -223,7 +262,7 @@ object CircleCIAPIClientV3HttpSpec : Spek({
             server.enqueue(run("ended", "\"succeeded\""))
             val subscribingThread = Thread.currentThread()
             val client = CircleCIAPIClient.async("test-token", server.url("/api/").toString()).clientV3()
-            val attributes = RunResponse.Attributes("ended", "succeeded", "2026-11-30T00:00:00Z", 2147483648L)
+            val attributes = RunResponse.Attributes("ended", "succeeded", createdAt = "2026-11-30T00:00:00Z", number = 2147483648L)
             val expected = RunResponse(RunResponse.Data(runId, attributes))
 
             client.getRun(runId)
@@ -241,6 +280,18 @@ private const val projectId = "22222222-2222-4222-8222-222222222222"
 private const val runId = "33333333-3333-4333-8333-333333333333"
 private const val previousRunId = "55555555-5555-4555-8555-555555555555"
 
+private val diagnosticErrorsJson = """
+    [
+      {"type":"config","message":"Invalid workflow\nJob missing"},
+      {"type":"checkout","message":"Revision unavailable"}
+    ]
+""".trimIndent()
+
+private val diagnosticErrors = listOf(
+    RunError("config", "Invalid workflow\nJob missing"),
+    RunError("checkout", "Revision unavailable")
+)
+
 private fun MockWebServer.client() = CircleCIAPIClient("test-token", url("/api/").toString()).clientV3()
 
 private fun createdRun() = MockResponse(
@@ -248,20 +299,21 @@ private fun createdRun() = MockResponse(
     body = """{"data":{"id":"$runId","attributes":{"created_at":"2026-11-18T00:00:00Z"}}}"""
 )
 
-private fun run(phase: String, outcome: String) = MockResponse(
+private fun run(phase: String, outcome: String, errors: String? = null) = MockResponse(
     body = """
         {"data":{"id":"$runId","attributes":{
-            "phase":"$phase","current_outcome":$outcome,"number":2147483648,"created_at":"2026-11-30T00:00:00Z"
+            "phase":"$phase","current_outcome":$outcome,"number":2147483648,
+            "created_at":"2026-11-30T00:00:00Z"${errorsField(errors)}
         }}}
     """.trimIndent()
 )
 
-private fun runPage(vcs: String, page: String) = MockResponse(
+private fun runPage(vcs: String, page: String, errors: String? = null) = MockResponse(
     body = """
     {
       "data": [{
         "id": "$runId",
-        "attributes": {"phase":"queued","current_outcome":null,"created_at":"2026-11-18T00:00:00Z","number":2147483648},
+        "attributes": {"phase":"queued","current_outcome":null,"created_at":"2026-11-18T00:00:00Z","number":2147483648${errorsField(errors)}},
         "references": {
           "event":{"attributes":{"vcs":$vcs}},
           "project":{"id":"$projectId"},
@@ -277,6 +329,8 @@ private fun runPage(vcs: String, page: String) = MockResponse(
     }
     """.trimIndent()
 )
+
+private fun errorsField(errors: String?) = errors?.let { ""","errors":$it""" }.orEmpty()
 
 private fun assertRequest(request: RecordedRequest, method: String, path: String) {
     assertEquals(method, request.method)
