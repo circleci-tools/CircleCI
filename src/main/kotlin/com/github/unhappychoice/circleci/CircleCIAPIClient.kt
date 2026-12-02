@@ -18,6 +18,7 @@ import java.net.URI
 import java.net.URISyntaxException
 import java.time.Duration
 import java.time.OffsetDateTime
+import java.util.concurrent.TimeUnit.MILLISECONDS
 
 class CircleCIAPIClient private constructor(
   val token: String,
@@ -60,6 +61,7 @@ class CircleCIAPIClient private constructor(
 
   companion object {
     private const val BASE_URL = "https://circleci.com/api/"
+    private const val DEFAULT_API_CALL_TIMEOUT_MILLIS = 30_000L
 
     fun async(token: String): CircleCIAPIClient = async(token, BASE_URL)
 
@@ -212,6 +214,7 @@ class CircleCIAPIClient private constructor(
   }
 
   private fun authenticatedClient(header: String, value: String): OkHttpClient = transport.newBuilder()
+    .callTimeout(transport.callTimeoutMillis.takeIf { it > 0 }?.toLong() ?: DEFAULT_API_CALL_TIMEOUT_MILLIS, MILLISECONDS)
     .followRedirects(false)
     .addInterceptor {
       val request = it.request().newBuilder()
