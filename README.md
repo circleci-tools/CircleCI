@@ -8,7 +8,7 @@
 
 This is [CircleCI](https://circleci.com) API Client for Kotlin.
 
-The master branch returns RxJava 3 observables (`io.reactivex.rxjava3.core.Observable`).
+The master branch uses RxJava 3 (`io.reactivex.rxjava3.core.Observable` for calls that return a value).
 Version `2.1.2`, used below, returns RxJava 2 observables. When upgrading to a version
 that uses RxJava 3, update your imports and reactive integrations to RxJava 3.
 
@@ -212,11 +212,12 @@ factories. Token forwarding follows the same rules described above.
 
 ### Coroutines on master
 
-Every client method still returns an RxJava 3 type, but [`await()`](src/main/kotlin/com/github/unhappychoice/circleci/Coroutines.kt)
-extension functions on `Observable<T>` and `Completable` let `suspend` code call the client
-without hand-written bridging. `await()` on an `Observable<T>` matches `blockingSingle()`'s
-semantics (the client's methods emit exactly one item on success); `await()` on a `Completable`
-matches `blockingAwait()`. Both extensions start subscriptions on a shared pool of eight workers.
+The [`await()`](src/main/kotlin/com/github/unhappychoice/circleci/Coroutines.kt)
+extensions let `suspend` code call the client directly. For calls that return an
+`Observable<T>`, `await()` returns the single item, like `blockingSingle()`. For calls
+that return a `Completable`, such as `addSshKey` on the legacy clients, `await()`
+waits for completion without returning a response value, like `blockingAwait()`.
+Both extensions start subscriptions on a shared pool of eight workers.
 With the default synchronous client, each blocking HTTP call occupies a worker until
 it returns. Additional subscriptions queue until a worker is free, and the calling
 coroutine's dispatcher remains available. With an asynchronous client, the subscription

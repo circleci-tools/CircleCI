@@ -9,8 +9,7 @@ import kotlinx.coroutines.rx3.awaitSingle
 
 /**
  * Suspends until this [Observable] emits its single item, matching the semantics of
- * [Observable.blockingSingle] used by synchronous callers: every client method in this
- * library emits exactly one item on success. Subscriptions share a pool of eight workers.
+ * [Observable.blockingSingle]. Subscriptions share a pool of eight workers.
  * Cancelling the calling coroutine disposes the subscription, stopping the in-flight HTTP call.
  */
 suspend fun <T : Any> Observable<T>.await(): T = subscribeOn(awaitScheduler).awaitSingle()
