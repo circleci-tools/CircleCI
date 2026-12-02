@@ -6,6 +6,7 @@ import com.google.gson.JsonSyntaxException
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.spekframework.spek2.Spek
 import retrofit2.HttpException
 
@@ -64,6 +65,27 @@ object PolicyDecisionHttpSpec : Spek({
             server.start()
             val client = CircleCIAPIClient("token", server.url("/api/").toString()).clientV2()
             server.enqueue(MockResponse(body = """{"policies":{"require-tests":"rego","require-tests":null}}"""))
+            client.getDecisionLog("owner-id", "config", "decision-id").test().assertFailure(JsonSyntaxException::class.java)
+        }
+    }
+
+    test("replaces null decision log metadata values and preserves large numbers") {
+        MockWebServer().use { server ->
+            server.start()
+            val client = CircleCIAPIClient("token", server.url("/api/").toString()).clientV2()
+            server.enqueue(MockResponse(body = """{"metadata":{"build_num":null,"build_num":9223372036854775808}}"""))
+
+            val metadata = client.getDecisionLog("owner-id", "config", "decision-id").blockingFirst().metadata
+            assertEquals("9223372036854775808", assertInstanceOf(Number::class.java, metadata?.get("build_num")).toString())
+        }
+    }
+
+    test("rejects duplicate decision log metadata with a previous non-null value") {
+        MockWebServer().use { server ->
+            server.start()
+            val client = CircleCIAPIClient("token", server.url("/api/").toString()).clientV2()
+            server.enqueue(MockResponse(body = """{"metadata":{"build_num":2,"build_num":null}}"""))
+
             client.getDecisionLog("owner-id", "config", "decision-id").test().assertFailure(JsonSyntaxException::class.java)
         }
     }

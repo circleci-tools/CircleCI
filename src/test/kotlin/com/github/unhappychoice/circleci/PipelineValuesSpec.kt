@@ -20,7 +20,7 @@ object PipelineValuesSpec : Spek({
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         try {
             server.createContext("/api/v2/pipeline/pipeline-id/values") { exchange ->
-                val body = """{"some.key":"some-value","different.key":true,"replicas":2,"marker":9007199254740993,"large":9223372036854775808}"""
+                val body = """{"some.key":"some-value","different.key":true,"replicas":2,"marker":null,"marker":9007199254740993,"large":9223372036854775808}"""
                     .toByteArray()
                 exchange.responseHeaders.set("Content-Type", "application/json")
                 exchange.sendResponseHeaders(200, body.size.toLong())
@@ -58,6 +58,16 @@ object PipelineValuesSpec : Spek({
             assertEquals(false, pipelineValues.toString().contains("dummy-secret"))
         } finally {
             server.stop(0)
+        }
+    }
+
+    test("getPipelineValuesById rejects a duplicate key with a previous non-null value") {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse(body = """{"replicas":2,"replicas":3}"""))
+            val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
+
+            client.getPipelineValuesById("pipeline-id").test().assertFailure(JsonSyntaxException::class.java)
         }
     }
 
