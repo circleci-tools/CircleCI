@@ -18,7 +18,7 @@ data class Trigger(
     @SerializedName("config_ref")
     val configRef: String? = null,
     val disabled: Boolean? = null,
-    @JsonAdapter(PipelineParametersDeserializer::class) @Redacted val parameters: Map<String, Any>? = null
+    @JsonAdapter(PipelineParametersAdapter::class) @Redacted val parameters: Map<String, Any>? = null
 ) {
     override fun toString() = redactedToString(this)
 
