@@ -7,6 +7,7 @@ import com.google.gson.FieldNamingPolicy
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonDeserializer
 import io.reactivex.rxjava3.core.Single
+import okhttp3.Call
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import org.apache.commons.codec.binary.Base64
@@ -112,8 +113,8 @@ class CircleCIAPIClient private constructor(
       server(token, instanceUrl, asynchronous = true, artifactDownloadTimeout = artifactDownloadTimeout,
         privateArtifactOrigins = privateArtifactOrigins)
 
-    internal fun async(token: String, baseUrl: String): CircleCIAPIClient =
-      CircleCIAPIClient(token, baseUrl, asynchronous = true)
+    internal fun async(token: String, baseUrl: String, transport: OkHttpClient? = null): CircleCIAPIClient =
+      CircleCIAPIClient(token, baseUrl, asynchronous = true, baseTransport = transport)
 
     internal fun server(
       token: String,
@@ -178,6 +179,7 @@ class CircleCIAPIClient private constructor(
   }
 
   private val transport by lazy { baseTransport ?: OkHttpClient() }
+  private val asyncPolls by lazy { AsyncRunPolls(transport.dispatcher, baseUrl.toHttpUrl().host) }
   private val callAdapterFactory = if (asynchronous) AsyncRxJavaCallAdapterFactory()
     else RxJava3CallAdapterFactory.createSynchronous()
 
@@ -195,7 +197,7 @@ class CircleCIAPIClient private constructor(
 
   private val serviceV3 by lazy {
     val service = retrofitV3("${baseUrl}v3/").create(CircleCIAPIClientV3::class.java)
-    if (asynchronous) service else SynchronousV3Client(service)
+    if (asynchronous) asyncPolls.wrap(service) else SynchronousV3Client(service)
   }
 
   internal fun client1_1(baseUrl: String): CircleCIAPIClientV1_1 =
@@ -233,25 +235,28 @@ class CircleCIAPIClient private constructor(
   private fun encodedToken(token: String): String = String(Base64.encodeBase64("$token:".toByteArray()))
 
   internal fun retrofitV1(baseUrl: String): Retrofit = Retrofit.Builder()
-    .client(okHttpV1)
+    .callFactory(apiCalls(okHttpV1))
     .baseUrl(baseUrl)
     .addConverterFactory(converterV1())
     .addCallAdapterFactory(callAdapterFactory)
     .build()
 
   internal fun retrofitV2(baseUrl: String): Retrofit = Retrofit.Builder()
-    .client(okHttpV2)
+    .callFactory(apiCalls(okHttpV2))
     .baseUrl(baseUrl)
     .addConverterFactory(converterV2())
     .addCallAdapterFactory(callAdapterFactory)
     .build()
 
   private fun retrofitV3(baseUrl: String): Retrofit = Retrofit.Builder()
-    .client(okHttpV3)
+    .callFactory(apiCalls(okHttpV3))
     .baseUrl(baseUrl)
     .addConverterFactory(GsonConverterFactory.create())
     .addCallAdapterFactory(callAdapterFactory)
     .build()
+
+  private fun apiCalls(client: OkHttpClient): Call.Factory =
+    if (asynchronous) asyncPolls.callFactory(client) else client
 
   private fun converterV1() = GsonConverterFactory.create(
     GsonBuilder()
