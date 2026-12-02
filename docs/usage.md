@@ -134,6 +134,22 @@ For organization project listings, migrate to API v3
 (`GET /api/v3/projects?filter[org_id]=<org-id>`).
 See [CircleCI's migration guidance](https://circleci.com/changelog/deprecation-of-branches-data-in-the-v1-and-v1-1-project-and-settings-apis/).
 
+### Follow a project with V1.1
+
+`followProject` returns `Observable<FollowProjectResponse>`. Read `followed` for the follow
+status and `firstBuild?.buildNum` for the first build number, if available.
+
+```kotlin
+val result = client.followProject("github", "my-org", "my-project").blockingSingle()
+println(result.followed)
+result.firstBuild?.buildNum?.let { println(it) }
+```
+
+Here, `client` is a `CircleCIAPIClientV1_1`. Update explicit `Observable<Unit>`
+return types and custom client overrides to `Observable<FollowProjectResponse>`.
+If an existing caller still expects `Observable<Unit>`, use `.map { Unit }`
+at the call site.
+
 ## Downloading artifacts
 
 [`CircleCIAPIClient.downloadArtifact`](../src/main/kotlin/com/github/unhappychoice/circleci/ArtifactDownloader.kt)
