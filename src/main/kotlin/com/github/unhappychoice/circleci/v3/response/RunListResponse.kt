@@ -13,11 +13,12 @@ data class RunListResponse(val data: List<RunSummary>, val page: Page) {
         @SerializedName("current_outcome") val currentOutcome: String?,
         @SerializedName("created_at") val createdAt: String,
         val number: Long,
-        val errors: List<RunError>? = null
+        val errors: List<RunError>? = null,
+        val warnings: List<RunWarning>? = null
     ) {
         @Deprecated("Retained for JVM binary compatibility", level = DeprecationLevel.HIDDEN)
         constructor(phase: String, currentOutcome: String?, createdAt: String, number: Long) :
-            this(phase, currentOutcome, createdAt, number, errors = null)
+            this(phase, currentOutcome, createdAt, number, errors = null, warnings = null)
 
         @Deprecated("Retained for JVM binary compatibility", level = DeprecationLevel.HIDDEN)
         fun copy(
@@ -25,7 +26,25 @@ data class RunListResponse(val data: List<RunSummary>, val page: Page) {
             currentOutcome: String? = this.currentOutcome,
             createdAt: String = this.createdAt,
             number: Long = this.number
-        ): Attributes = copy(phase, currentOutcome, createdAt, number, errors = this.errors)
+        ): Attributes = copy(phase, currentOutcome, createdAt, number, errors = this.errors, warnings = this.warnings)
+
+        @Deprecated("Retained for JVM binary compatibility", level = DeprecationLevel.HIDDEN)
+        constructor(
+            phase: String,
+            currentOutcome: String?,
+            createdAt: String,
+            number: Long,
+            errors: List<RunError>? = null
+        ) : this(phase, currentOutcome, createdAt, number, errors, warnings = null)
+
+        @Deprecated("Retained for JVM binary compatibility", level = DeprecationLevel.HIDDEN)
+        fun copy(
+            phase: String = this.phase,
+            currentOutcome: String? = this.currentOutcome,
+            createdAt: String = this.createdAt,
+            number: Long = this.number,
+            errors: List<RunError>? = this.errors
+        ): Attributes = copy(phase, currentOutcome, createdAt, number, errors, warnings = this.warnings)
     }
 
     data class References(val event: Event, val project: Project)

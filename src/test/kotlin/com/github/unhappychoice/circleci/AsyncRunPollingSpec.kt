@@ -196,11 +196,11 @@ private fun verifySaturatedDispatcher(globalLimit: Boolean) {
     }
 }
 
-private fun queuedPoll(client: CircleCIAPIClientV3, id: String, deadlineReached: () -> Boolean) = try {
-    pollDeadline.set(deadlineReached)
+private fun queuedPoll(client: CircleCIAPIClientV3, id: String, pollingStopped: () -> Boolean) = try {
+    pollStopCondition.set(pollingStopped)
     client.getRun(id)
 } finally {
-    pollDeadline.remove()
+    pollStopCondition.remove()
 }
 
 private fun endedAsyncRun() = MockResponse(body = """{"data":{"id":"run-id","attributes":{"phase":"ended"}}}""")
