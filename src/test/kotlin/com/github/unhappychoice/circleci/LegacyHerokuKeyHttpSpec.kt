@@ -4,10 +4,12 @@ import io.reactivex.rxjava3.core.Observable
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertSame
 import org.spekframework.spek2.Spek
 import retrofit2.HttpException
 import java.net.URLDecoder
@@ -58,4 +60,12 @@ object LegacyHerokuKeyHttpSpec : Spek({
 
   checkEndpoint("v1") { client, apiKey -> client.client().addHerokuKey(apiKey) }
   checkEndpoint("v1.1") { client, apiKey -> client.client1_1().addHerokuKey(apiKey) }
+
+  test("preserves legacy requests without a Retrofit invocation tag") {
+    val url = "https://circleci.com/api/v1/"
+    val factory = CircleCIAPIClient("test-token").retrofitV1(url).callFactory()
+    val request = Request.Builder().url(url).build()
+
+    assertSame(request, factory.newCall(request).request())
+  }
 })
