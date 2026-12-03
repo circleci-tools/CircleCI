@@ -8,6 +8,7 @@ import io.reactivex.rxjava3.schedulers.Schedulers
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit.NANOSECONDS
 import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration
 
 /**
@@ -45,9 +46,11 @@ internal fun CircleCIAPIClientV3.waitForRun(
     val timeoutError = { TimeoutException("Run $id did not end within $timeout") }
     return Single.defer {
         val startedAt = nanoTime()
+        val stopped = AtomicBoolean()
         val deadlineReached = { nanoTime() - startedAt >= timeoutNanos }
+        val pollingStopped = { stopped.get() || deadlineReached() }
         Observable.defer {
-            if (deadlineReached()) Observable.never() else createRunPoll(id, deadlineReached)
+            if (pollingStopped()) Observable.never() else createRunPoll(id, pollingStopped)
         }
             .subscribeOn(requestScheduler)
             .repeatWhen { completed -> completed.delay(pollInterval.inWholeNanoseconds, NANOSECONDS, timerScheduler) }
@@ -60,6 +63,8 @@ internal fun CircleCIAPIClientV3.waitForRun(
                 if (deadlineReached()) throw timeoutError()
                 response
             }
+            .unsubscribeOn(timeoutScheduler)
+            .doOnDispose { stopped.set(true) }
             .timeout(
                 timeoutNanos,
                 NANOSECONDS,
@@ -71,25 +76,25 @@ internal fun CircleCIAPIClientV3.waitForRun(
     }
 }
 
-internal val pollDeadline = ThreadLocal<() -> Boolean>()
+internal val pollStopCondition = ThreadLocal<() -> Boolean>()
 
-private fun CircleCIAPIClientV3.createRunPoll(id: String, deadlineReached: () -> Boolean): Observable<RunResponse> =
+private fun CircleCIAPIClientV3.createRunPoll(id: String, pollingStopped: () -> Boolean): Observable<RunResponse> =
     Observable.unsafeCreate { observer ->
         // Lazy decorators may call the synchronous client while subscribing.
-        val previous = pollDeadline.get()
-        pollDeadline.set(deadlineReached)
+        val previous = pollStopCondition.get()
+        pollStopCondition.set(pollingStopped)
         try {
             Observable.defer { getRun(id) }.subscribe(observer)
         } finally {
-            if (previous == null) pollDeadline.remove() else pollDeadline.set(previous)
+            if (previous == null) pollStopCondition.remove() else pollStopCondition.set(previous)
         }
     }
 
 internal class SynchronousV3Client(private val delegate: CircleCIAPIClientV3) : CircleCIAPIClientV3 by delegate {
     override fun getRun(id: String): Observable<RunResponse> {
-        val deadlineReached = pollDeadline.get() ?: return delegate.getRun(id)
+        val pollingStopped = pollStopCondition.get() ?: return delegate.getRun(id)
         return Observable.defer {
-            if (deadlineReached()) Observable.never() else delegate.getRun(id)
+            if (pollingStopped()) Observable.never() else delegate.getRun(id)
         }.subscribeOn(synchronousPollScheduler)
     }
 }
