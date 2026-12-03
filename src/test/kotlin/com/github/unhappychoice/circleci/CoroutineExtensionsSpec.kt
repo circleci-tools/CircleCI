@@ -89,6 +89,50 @@ object CoroutineExtensionsSpec : Spek({
         }
     }
 
+    test("asynchronous Observable and Completable await complete while all synchronous workers are busy") {
+        val capacity = 8
+        val releaseResponses = Semaphore(0)
+        val userBody = """{"id":"user-id","login":"octocat","name":"The Octocat"}"""
+        MockWebServer().use { syncServer ->
+            syncServer.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    releaseResponses.acquire()
+                    return MockResponse(body = userBody)
+                }
+            }
+            syncServer.start()
+            MockWebServer().use { asyncServer ->
+                asyncServer.start()
+                asyncServer.enqueue(MockResponse(body = userBody))
+                asyncServer.enqueue(MockResponse(code = 200))
+                val syncClient = CircleCIAPIClient("test-token", syncServer.url("/api/").toString()).clientV2()
+                val asyncClient = CircleCIAPIClient.async("test-token", asyncServer.url("/api/").toString())
+
+                runBlocking {
+                    val blockedCalls = List(capacity) {
+                        async(start = CoroutineStart.UNDISPATCHED) { syncClient.getMe().await() }
+                    }
+                    try {
+                        repeat(capacity) { assertEquals("GET", syncServer.takeRequest(5, SECONDS)?.method) }
+                        withTimeout(5_000) {
+                            assertEquals("octocat", asyncClient.clientV2().getMe().await().login)
+                        }
+                        withTimeout(5_000) {
+                            val key = AddSshKeyRequest("example.com", "test-key")
+                            asyncClient.client().addSshKey("example-org", "example-project", key).await()
+                        }
+                        assertEquals("GET", asyncServer.takeRequest(5, SECONDS)?.method)
+                        assertEquals("POST", asyncServer.takeRequest(5, SECONDS)?.method)
+                        assertTrue(blockedCalls.all { it.isActive })
+                    } finally {
+                        releaseResponses.release(capacity)
+                    }
+                    withTimeout(5_000) { blockedCalls.awaitAll() }
+                }
+            }
+        }
+    }
+
     test("await removes cancelled subscriptions while all workers are busy and runs queued live calls") {
         val capacity = 8
         val callCount = capacity + 2
