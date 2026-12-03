@@ -258,6 +258,7 @@ interface CircleCIAPIClientV1_1 {
      */
     @FormUrlEncoded
     @POST("user/heroku-key")
+    @OmitInvocation
     fun addHerokuKey(@Field("apikey") apikey: String): Observable<Unit>
 
     /**

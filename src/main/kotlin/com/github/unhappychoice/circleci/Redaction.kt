@@ -14,6 +14,11 @@ import kotlin.reflect.jvm.isAccessible
 @Retention(AnnotationRetention.RUNTIME)
 annotation class Redacted
 
+/** Marks a legacy Retrofit method whose arguments must be omitted from request diagnostics. */
+@Target(AnnotationTarget.FUNCTION)
+@Retention(AnnotationRetention.RUNTIME)
+internal annotation class OmitInvocation
+
 /**
  * The per-field metadata [redactedToString] needs, resolved once per [KClass] and reused across
  * every instance of that class.

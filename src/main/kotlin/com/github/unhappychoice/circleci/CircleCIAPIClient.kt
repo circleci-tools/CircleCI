@@ -11,6 +11,7 @@ import okhttp3.Call
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import org.apache.commons.codec.binary.Base64
+import retrofit2.Invocation
 import retrofit2.Retrofit
 import retrofit2.adapter.rxjava3.RxJava3CallAdapterFactory
 import retrofit2.converter.gson.GsonConverterFactory
@@ -235,7 +236,7 @@ class CircleCIAPIClient private constructor(
   private fun encodedToken(token: String): String = String(Base64.encodeBase64("$token:".toByteArray()))
 
   internal fun retrofitV1(baseUrl: String): Retrofit = Retrofit.Builder()
-    .callFactory(apiCalls(okHttpV1))
+    .callFactory(legacyApiCalls())
     .baseUrl(baseUrl)
     .addConverterFactory(converterV1())
     .addCallAdapterFactory(callAdapterFactory)
@@ -254,6 +255,19 @@ class CircleCIAPIClient private constructor(
     .addConverterFactory(GsonConverterFactory.create())
     .addCallAdapterFactory(callAdapterFactory)
     .build()
+
+  private fun legacyApiCalls(): Call.Factory {
+    val delegate = apiCalls(okHttpV1)
+    return Call.Factory { request ->
+      val invocation = request.tag(Invocation::class.java)
+      val safeRequest = if (invocation?.method()?.isAnnotationPresent(OmitInvocation::class.java) == true) {
+        request.newBuilder().tag(Invocation::class.java, null).build()
+      } else {
+        request
+      }
+      delegate.newCall(safeRequest)
+    }
+  }
 
   private fun apiCalls(client: OkHttpClient): Call.Factory =
     if (asynchronous) asyncPolls.callFactory(client) else client
