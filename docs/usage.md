@@ -45,8 +45,14 @@ the CircleCI API v2 resource of the same name:
 - **Webhook** — get, list, create, update, and delete webhooks.
 - **Workflow** — get a workflow, list its jobs, cancel or rerun it, and approve a job.
 
-Read the method's Retrofit annotations in the source file for its exact path, query
-parameters, and request/response types.
+For the exact HTTP path and query parameters, follow the method to the overload
+that carries the Retrofit annotations. Some convenience overloads in the internal
+`CircleCIAPIClientV2Service` interface at the bottom of the same file delegate to
+a shared route. For example, `getJobArtifacts(projectSlug, jobNumber)` calls the
+overload with `pageToken = null` to fetch the first page. Pass the response's
+`nextPageToken` to that overload to fetch the next page when a token is present.
+For `getOrganizationGroups(orgId, pageToken, limit)`, the annotated declaration
+is on `CircleCIAPIClientV2Service` itself.
 
 ### V2 pipeline numbers on master
 
