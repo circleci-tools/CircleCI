@@ -71,7 +71,7 @@ internal fun CircleCIAPIClientV3.waitForRun(
     }
 }
 
-private val pollDeadline = ThreadLocal<() -> Boolean>()
+internal val pollDeadline = ThreadLocal<() -> Boolean>()
 
 private fun CircleCIAPIClientV3.createRunPoll(id: String, deadlineReached: () -> Boolean): Observable<RunResponse> =
     Observable.unsafeCreate { observer ->
