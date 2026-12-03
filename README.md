@@ -217,11 +217,12 @@ Every client method still returns an RxJava 3 type, but [`await()`](src/main/kot
 extension functions on `Observable<T>` and `Completable` let `suspend` code call the client
 without hand-written bridging. `await()` on an `Observable<T>` matches `blockingSingle()`'s
 semantics (the client's methods emit exactly one item on success); `await()` on a `Completable`
-matches `blockingAwait()`. Both extensions start subscriptions on a shared pool of eight workers.
-With the default synchronous client, each blocking HTTP call occupies a worker until
-it returns. Additional subscriptions queue until a worker is free, and the calling
-coroutine's dispatcher remains available. With an asynchronous client, the subscription
-enqueues the call and OkHttp handles it asynchronously. Cancelling the calling coroutine
+matches `blockingAwait()`. With the default synchronous client, each blocking HTTP call
+occupies a worker in a shared pool of eight until it returns. Additional subscriptions
+queue until a worker is free, and the calling coroutine's dispatcher remains available.
+Calling `await()` directly on an asynchronous client result enqueues the call with OkHttp
+without using the worker pool. Sources produced by RxJava operators use the shared pool.
+Cancelling the calling coroutine
 disposes the underlying subscription, cancelling the in-flight HTTP call.
 
 ```kotlin
