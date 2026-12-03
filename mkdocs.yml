@@ -1,0 +1,13 @@
+site_name: CircleCI Kotlin Client
+site_url: https://circleci-tools.github.io/CircleCI/
+repo_url: https://github.com/circleci-tools/CircleCI
+edit_uri: edit/master/docs/
+nav:
+  - Home: index.md
+  - Getting Started: getting-started.md
+  - Usage and API Reference: usage.md
+  - Architecture: architecture.md
+  - Troubleshooting: troubleshooting.md
+validation:
+  links:
+    anchors: warn
