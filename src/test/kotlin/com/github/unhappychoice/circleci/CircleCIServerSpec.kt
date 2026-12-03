@@ -33,7 +33,7 @@ object CircleCIServerSpec : Spek({
 
     listOf(
         "ci.example.com", "http://ci.example.com", "https:///ci.example.com",
-        "https://ci.example.com:65536", "https://ci.example.com/team/",
+        "https://ci.example.com:0", "https://ci.example.com:65536", "https://ci.example.com/team/",
         "https://ci.example.com/api/v2/", "https://ci.example.com/a/..",
         "https://user@ci.example.com", "https://ci.example.com/?", "https://ci.example.com/#",
         "https://ci.example.com/invalid path",

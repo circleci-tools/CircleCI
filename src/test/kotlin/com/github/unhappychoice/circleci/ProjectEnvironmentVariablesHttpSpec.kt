@@ -52,4 +52,16 @@ object ProjectEnvironmentVariablesHttpSpec : Spek({
             assertNull(secondPage.nextPageToken)
         }
     }
+
+    test("omits the page token query when the token is explicitly null") {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse(body = """{"items":[],"next_page_token":null}"""))
+            val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
+
+            client.getProjectEnvironmentVariables("gh/example/project", pageToken = null).blockingSingle()
+
+            assertEquals("/api/v2/project/gh%2Fexample%2Fproject/envvar", server.takeRequest(1, SECONDS)?.target)
+        }
+    }
 })

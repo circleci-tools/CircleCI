@@ -219,11 +219,12 @@ Every client method still returns an RxJava 3 type, but [`await()`](src/main/kot
 extension functions on `Observable<T>` and `Completable` let `suspend` code call the client
 without hand-written bridging. `await()` on an `Observable<T>` matches `blockingSingle()`'s
 semantics (the client's methods emit exactly one item on success); `await()` on a `Completable`
-matches `blockingAwait()`. Both extensions start subscriptions on a shared pool of eight workers.
-With the default synchronous client, each blocking HTTP call occupies a worker until
-it returns. Additional subscriptions queue until a worker is free, and the calling
-coroutine's dispatcher remains available. With an asynchronous client, the subscription
-enqueues the call and OkHttp handles it asynchronously. Cancelling the calling coroutine
+matches `blockingAwait()`. With the default synchronous client, each blocking HTTP call
+occupies a worker in a shared pool of eight until it returns. Additional subscriptions
+queue until a worker is free, and the calling coroutine's dispatcher remains available.
+Calling `await()` directly on an asynchronous client result enqueues the call with OkHttp
+without using the worker pool. Sources produced by RxJava operators use the shared pool.
+Cancelling the calling coroutine
 disposes the underlying subscription, cancelling the in-flight HTTP call.
 
 ```kotlin
@@ -236,8 +237,28 @@ suspend fun printLogin(token: String) {
 }
 ```
 
-`waitForRun` already returns a `Single`, so `kotlinx-coroutines-rx3`'s own `Single<T>.await()`
-extension covers it directly; no extra wrapper is needed for that one case.
+`waitForRun` returns a `Single`. To await it, add `kotlinx-coroutines-rx3` to your
+application's Gradle dependencies alongside a CircleCI build from master.
+Resolve CircleCI from JitPack and the coroutine dependency from Maven Central.
+
+```groovy
+dependencies {
+    implementation 'com.github.circleci-tools:circleci:master-SNAPSHOT'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-rx3:1.11.0'
+}
+```
+
+```kotlin
+import com.github.unhappychoice.circleci.CircleCIAPIClientV3
+import com.github.unhappychoice.circleci.v3.response.RunResponse
+import com.github.unhappychoice.circleci.waitForRun
+import kotlinx.coroutines.rx3.await
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+
+suspend fun awaitRun(client: CircleCIAPIClientV3, runId: String): RunResponse =
+    client.waitForRun(runId, pollInterval = 5.seconds, timeout = 20.minutes).await()
+```
 
 ### Legacy SSH key creation and deletion
 
