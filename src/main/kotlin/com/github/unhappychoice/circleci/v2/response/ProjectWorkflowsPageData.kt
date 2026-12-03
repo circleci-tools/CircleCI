@@ -3,16 +3,16 @@ package com.github.unhappychoice.circleci.v2.response
 import com.google.gson.annotations.SerializedName
 
 data class ProjectWorkflowsPageData(
-    @SerializedName("org_id") val org_id: String,
-    @SerializedName("project_id") val project_id: String,
+    @SerializedName("org_id") val org_id: String?,
+    @SerializedName("project_id") val project_id: String?,
     @SerializedName("project_data") val project_data: ProjectData,
     @SerializedName("project_workflow_data") val project_workflow_data: List<ProjectWorkflowData>,
     @SerializedName("project_workflow_branch_data") val project_workflow_branch_data: List<ProjectWorkflowBranchData>,
     @SerializedName("all_branches") val all_branches: List<String>,
     @SerializedName("all_workflows") val all_workflows: List<String>
 ) {
-    val orgId: String get() = org_id
-    val projectId: String get() = project_id
+    val orgId: String? get() = org_id
+    val projectId: String? get() = project_id
     val projectData: ProjectData get() = project_data
     val projectWorkflowData: List<ProjectWorkflowData> get() = project_workflow_data
     val projectWorkflowBranchData: List<ProjectWorkflowBranchData> get() = project_workflow_branch_data
