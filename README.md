@@ -24,7 +24,7 @@ that uses RxJava 3, update your imports and reactive integrations to RxJava 3.
 
 ## Quick start
 
-Use version `2.1.2` in the dependency declaration below.
+Use JDK 21 and add the [installation dependencies](#installation) to your Kotlin/JVM Gradle project.
 Set `CIRCLECI_TOKEN` to your CircleCI Cloud personal API token, then run the following in your Kotlin application to print the authenticated user's login.
 
 ```kotlin
@@ -325,14 +325,20 @@ versions and other V2 endpoints is unverified.
 
 ## Installation
 
+Version `2.1.2` requires JDK 21. Add RxJava 2 explicitly because the release
+exposes its types without declaring it as a compile dependency.
+
 ```groovy
-allprojects {
-    repositories {
-        maven { url "https://jitpack.io" }
-    }
+kotlin {
+    jvmToolchain(21)
+}
+repositories {
+    mavenCentral()
+    maven { url = uri("https://jitpack.io") }
 }
 dependencies {
     implementation 'com.github.circleci-tools:circleci:2.1.2'
+    implementation 'io.reactivex.rxjava2:rxjava:2.2.21'
 }
 ```
 
