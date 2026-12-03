@@ -4,13 +4,16 @@ import io.reactivex.rxjava3.core.Observable
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.spekframework.spek2.Spek
 import retrofit2.HttpException
+import retrofit2.Invocation
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets.UTF_8
 
@@ -52,4 +55,30 @@ object LegacyHerokuKeyHttpSpec : Spek({
 
   checkEndpoint("v1") { client, key -> client.client().addHerokuKey(key) }
   checkEndpoint("v1.1") { client, key -> client.client1_1().addHerokuKey(key) }
+
+  test("preserves requests without Retrofit invocation metadata") {
+    val factory = CircleCIAPIClient("test-token").retrofitV1("https://localhost/").callFactory()
+    val request = Request.Builder().url("https://localhost/").build()
+
+    assertSame(request, factory.newCall(request).request())
+  }
+
+  test("preserves invocation metadata for other methods and services") {
+    val factory = CircleCIAPIClient("test-token").retrofitV1("https://localhost/").callFactory()
+    val methods = listOf(
+      CircleCIAPIClientV1::class.java.getMethod("getMe"),
+      OtherHerokuService::class.java.getMethod("addHerokuKey", String::class.java),
+    )
+
+    methods.forEach { method ->
+      val invocation = Invocation.of(method, emptyList<Any>())
+      val request = Request.Builder().url("https://localhost/").tag(Invocation::class.java, invocation).build()
+
+      assertSame(invocation, factory.newCall(request).request().tag(Invocation::class.java))
+    }
+  }
 })
+
+private interface OtherHerokuService {
+  fun addHerokuKey(key: String): Observable<Unit>
+}
