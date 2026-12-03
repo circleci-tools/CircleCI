@@ -17,7 +17,7 @@ object PolicyBundleHttpSpec : Spek({
         """{"policies":{"new-policy":"package new_policy\n","existing-policy":"package existing_policy"}}"""
     )
 
-    listOf(true to 200, false to 201).forEach { (dry, status) ->
+    listOf(true to 200, false to 201, null to 201).forEach { (dry, status) ->
         test("createPolicyBundle sends the policy map and decodes the diff for HTTP $status with dry=$dry") {
             MockWebServer().use { server ->
                 server.start()
@@ -30,7 +30,12 @@ object PolicyBundleHttpSpec : Spek({
                 )
                 val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
 
-                client.createPolicyBundle("owner-id", "config", dry, payload).test().assertResult(
+                val result = if (dry == null) {
+                    client.createPolicyBundle("owner-id", "config", request = payload)
+                } else {
+                    client.createPolicyBundle("owner-id", "config", dry, payload)
+                }
+                result.test().assertResult(
                     BundleDiff(
                         created = listOf("new-policy"),
                         deleted = listOf("old-policy"),
@@ -40,7 +45,8 @@ object PolicyBundleHttpSpec : Spek({
 
                 val request = server.takeRequest()
                 assertEquals("POST", request.method)
-                assertEquals("/api/v2/owner/owner-id/context/config/policy-bundle?dry=$dry", request.target)
+                val query = dry?.let { "?dry=$it" }.orEmpty()
+                assertEquals("/api/v2/owner/owner-id/context/config/policy-bundle$query", request.target)
                 assertEquals(expectedRequest, JsonParser.parseString(requireNotNull(request.body).utf8()))
             }
         }
