@@ -8,7 +8,15 @@ import okhttp3.Response
 internal object SameOriginRedirectInterceptor : Interceptor {
   override fun intercept(chain: Interceptor.Chain): Response = chain.followRedirects(
     "Too many redirects",
-    redirectRequest = { _, response -> response.request },
+    redirectRequest = { request, response ->
+      val sent = response.request
+      // OkHttp only decompresses gzip transparently when it adds Accept-Encoding itself.
+      if (request.header("Accept-Encoding") == null) {
+        sent.newBuilder().removeHeader("Accept-Encoding").build()
+      } else {
+        sent
+      }
+    },
     followUp = ::followUp,
   )
 
