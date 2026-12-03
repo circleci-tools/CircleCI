@@ -8,15 +8,30 @@ data class RunResponse(val data: Data) {
     data class Attributes(
         val phase: String,
         @SerializedName("current_outcome") val currentOutcome: String?,
-        val errors: List<RunError>? = null
+        val errors: List<RunError>? = null,
+        val warnings: List<RunWarning>? = null
     ) {
         @Deprecated("Retained for JVM binary compatibility", level = DeprecationLevel.HIDDEN)
-        constructor(phase: String, currentOutcome: String?) : this(phase, currentOutcome, errors = null)
+        constructor(phase: String, currentOutcome: String?) : this(phase, currentOutcome, errors = null, warnings = null)
 
         @Deprecated("Retained for JVM binary compatibility", level = DeprecationLevel.HIDDEN)
         fun copy(
             phase: String = this.phase,
             currentOutcome: String? = this.currentOutcome
-        ): Attributes = copy(phase, currentOutcome, errors = this.errors)
+        ): Attributes = copy(phase, currentOutcome, errors = this.errors, warnings = this.warnings)
+
+        @Deprecated("Retained for JVM binary compatibility", level = DeprecationLevel.HIDDEN)
+        constructor(
+            phase: String,
+            currentOutcome: String?,
+            errors: List<RunError>? = null
+        ) : this(phase, currentOutcome, errors, warnings = null)
+
+        @Deprecated("Retained for JVM binary compatibility", level = DeprecationLevel.HIDDEN)
+        fun copy(
+            phase: String = this.phase,
+            currentOutcome: String? = this.currentOutcome,
+            errors: List<RunError>? = this.errors
+        ): Attributes = copy(phase, currentOutcome, errors, warnings = this.warnings)
     }
 }
