@@ -11,6 +11,7 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.spekframework.spek2.Spek
@@ -46,6 +47,32 @@ object CircleCIServerSpec : Spek({
 
     listOf(false, true).forEach { asynchronous ->
         val mode = if (asynchronous) "asynchronous" else "synchronous"
+
+        listOf(listOf("/api/v2/me"), listOf("/api/v2/me", "/redirected-me")).forEach { paths ->
+            test("omits the token from V2 error request diagnostics for ${paths.joinToString(" -> ")} in $mode mode") {
+                MockWebServer().use { origin ->
+                    origin.useHttps(serverTls.sslSocketFactory())
+                    origin.start()
+                    paths.drop(1).forEach { origin.enqueue(redirect(it)) }
+                    origin.enqueue(MockResponse(code = 403))
+                    val client = CircleCIAPIClient.server(token, origin.url("/").toString(), asynchronous, transport)
+
+                    val error = assertThrows(HttpException::class.java) { client.getMe().blockingSingle() }
+                    assertEquals(403, error.code())
+                    val response = requireNotNull(error.response()).raw()
+                    assertEquals(paths.last(), response.request.url.encodedPath)
+                    listOf(response.request, requireNotNull(response.networkResponse).request).forEach { request ->
+                        assertNull(request.header("Circle-Token"))
+                        assertFalse(request.toString().contains(token))
+                    }
+                    paths.forEach { path ->
+                        val request = requireNotNull(origin.takeRequest(5, SECONDS))
+                        assertEquals(path, request.target)
+                        assertEquals(token, request.headers["Circle-Token"])
+                    }
+                }
+            }
+        }
 
         test("sends authenticated V2 workflow and job requests in $mode mode") {
             MockWebServer().use { origin ->
