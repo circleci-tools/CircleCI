@@ -4,12 +4,16 @@ import io.reactivex.rxjava3.core.Observable
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertSame
 import org.spekframework.spek2.Spek
 import retrofit2.HttpException
+import retrofit2.Invocation
 import java.net.URLDecoder
 import java.util.concurrent.TimeUnit.SECONDS
 
@@ -39,6 +43,7 @@ object LegacyHerokuKeyHttpSpec : Spek({
           addHerokuKey(client, key).test().awaitDone(5, SECONDS).assertError { error ->
             if (error !is HttpException || error.code() != 403) return@assertError false
             val request = requireNotNull(error.response()).raw().request
+            assertNull(request.tag(Invocation::class.java))
             assertFalse(request.toString().contains("dummy-key"))
             true
           }
@@ -58,4 +63,14 @@ object LegacyHerokuKeyHttpSpec : Spek({
 
   checkEndpoint("v1") { client, apiKey -> client.client().addHerokuKey(apiKey) }
   checkEndpoint("v1.1") { client, apiKey -> client.client1_1().addHerokuKey(apiKey) }
+
+  test("leaves requests without a Retrofit invocation tag unchanged") {
+    val baseUrl = "https://localhost/api/v1/"
+    val client = CircleCIAPIClient("test-token", baseUrl, transport)
+    val request = Request.Builder().url("${baseUrl}me").build()
+
+    val call = client.retrofitV1(baseUrl).callFactory().newCall(request)
+
+    assertSame(request, call.request())
+  }
 })
