@@ -37,7 +37,7 @@ object WorkflowHttpSpec : Spek({
             val originalJson = workflowJson("original")
             server.enqueue(MockResponse(body = """{"items":[$rerunJson,$originalJson],"next_page_token":null}"""))
 
-            val workflows = client.getPipelineWorkflows("pipeline-id", null).blockingSingle().items
+            val workflows = client.getPipelineWorkflows("pipeline-id").blockingSingle().items
             assertEquals(listOf("rerun", "original"), workflows.map { it.id })
             assertEquals(1L, workflows[0].autoRerunNumber)
             assertEquals(5L, workflows[0].maxAutoReruns)

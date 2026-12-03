@@ -63,4 +63,31 @@ jobs:
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: build/reports/jacoco/test/jacocoTestReport.xml
+          # Use JaCoCo's line counts consistently for pushes and pull requests.
+          disable_file_fixes: true
           fail_ci_if_error: false
+
+  release:
+    needs: test
+    if: github.event_name == 'push' && github.ref_type == 'tag' && github.event.deleted == false
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: release-${{ github.ref }}
+    steps:
+      - name: Publish GitHub release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          version='(0|[1-9][0-9]*)'
+          if [[ ! "$TAG" =~ ^$version\.$version\.$version$ ]]; then
+            exit 0
+          fi
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            exit 0
+          fi
+          gh release create "$TAG" --verify-tag --title "$TAG" --generate-notes
