@@ -8,6 +8,9 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
+import okio.Buffer
+import okio.GzipSink
+import okio.buffer
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.spekframework.spek2.Spek
@@ -95,7 +98,7 @@ object AuthenticatedTransportSpec : Spek({
         }
     }
 
-    test("V2 authenticates ordinary requests and follows redirects on the same HTTPS origin") {
+    test("V2 preserves authentication and explicit Accept-Encoding on the same HTTPS origin") {
         MockWebServer().use { origin ->
             origin.useHttps(serverTls.sslSocketFactory())
             origin.start()
@@ -104,7 +107,7 @@ object AuthenticatedTransportSpec : Spek({
             origin.enqueue(MockResponse())
 
             val client = api.okHttpV2.withTestTls()
-            val request = Request.Builder().url(origin.url("/me")).build()
+            val request = Request.Builder().url(origin.url("/me")).header("Accept-Encoding", "identity").build()
             repeat(2) {
                 client.newCall(request).execute().use { assertEquals(200, it.code) }
             }
@@ -114,16 +117,19 @@ object AuthenticatedTransportSpec : Spek({
                 val received = origin.takeRequest()
                 assertEquals(path, received.target)
                 assertEquals("test-token", received.headers["Circle-Token"])
+                assertEquals("identity", received.headers["Accept-Encoding"])
             }
         }
     }
 
-    test("Retrofit decodes a V2 response after an authenticated HTTPS redirect") {
+    test("Retrofit decodes a gzipped V2 response after an authenticated HTTPS redirect") {
         MockWebServer().use { origin ->
             origin.useHttps(serverTls.sslSocketFactory())
             origin.start()
             origin.enqueue(MockResponse(code = 302, headers = headersOf("Location", "/new-me")))
-            origin.enqueue(MockResponse(body = """{"login":"test-user"}"""))
+            val compressed = Buffer()
+            GzipSink(compressed).buffer().use { it.writeUtf8("""{"login":"test-user"}""") }
+            origin.enqueue(MockResponse.Builder().addHeader("Content-Encoding", "gzip").body(compressed).build())
 
             val service = api.retrofitV2(origin.url("/").toString()).newBuilder()
                 .client(api.okHttpV2.withTestTls())
@@ -136,6 +142,7 @@ object AuthenticatedTransportSpec : Spek({
                 val received = origin.takeRequest()
                 assertEquals(path, received.target)
                 assertEquals("test-token", received.headers["Circle-Token"])
+                assertEquals("gzip", received.headers["Accept-Encoding"])
             }
         }
     }
