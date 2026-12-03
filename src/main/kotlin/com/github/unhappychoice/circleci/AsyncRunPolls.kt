@@ -23,13 +23,13 @@ internal class AsyncRunPolls(private val dispatcher: Dispatcher, private val hos
 
     fun wrap(delegate: CircleCIAPIClientV3): CircleCIAPIClientV3 = object : CircleCIAPIClientV3 by delegate {
         override fun getRun(id: String): Observable<RunResponse> {
-            val deadlineReached = pollDeadline.get() ?: return delegate.getRun(id)
-            return admit(deadlineReached) { delegate.getRun(id) }
+            val pollingStopped = pollStopCondition.get() ?: return delegate.getRun(id)
+            return admit(pollingStopped) { delegate.getRun(id) }
         }
     }
 
     private fun admit(
-        deadlineReached: () -> Boolean,
+        pollingStopped: () -> Boolean,
         request: () -> Observable<RunResponse>
     ): Observable<RunResponse> = Observable.create { emitter ->
         val observer = object : DisposableObserver<RunResponse>() {
@@ -40,7 +40,7 @@ internal class AsyncRunPolls(private val dispatcher: Dispatcher, private val hos
             }
         }
         val start: () -> Unit = {
-            if (!emitter.isDisposed && !deadlineReached()) {
+            if (!emitter.isDisposed && !pollingStopped()) {
                 Observable.defer(request).subscribe(observer)
             }
         }

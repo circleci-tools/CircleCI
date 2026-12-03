@@ -112,6 +112,10 @@ test {
     }
 }
 
+jacoco {
+    toolVersion = '0.8.16'
+}
+
 jacocoTestReport {
     dependsOn test
     // These interfaces' DefaultImpls classes contain compiler-generated compatibility forwarders.
