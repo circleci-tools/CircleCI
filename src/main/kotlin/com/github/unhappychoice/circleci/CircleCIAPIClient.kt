@@ -113,8 +113,14 @@ class CircleCIAPIClient private constructor(
       server(token, instanceUrl, asynchronous = true, artifactDownloadTimeout = artifactDownloadTimeout,
         privateArtifactOrigins = privateArtifactOrigins)
 
-    internal fun async(token: String, baseUrl: String, transport: OkHttpClient? = null): CircleCIAPIClient =
-      CircleCIAPIClient(token, baseUrl, asynchronous = true, baseTransport = transport)
+    internal fun async(
+      token: String,
+      baseUrl: String,
+      transport: OkHttpClient? = null,
+      privateArtifactOrigins: Set<String> = emptySet(),
+    ): CircleCIAPIClient =
+      CircleCIAPIClient(token, baseUrl, asynchronous = true, baseTransport = transport,
+        privateArtifactOrigins = privateArtifactOrigins)
 
     internal fun server(
       token: String,
