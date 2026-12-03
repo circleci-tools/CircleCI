@@ -1,7 +1,7 @@
 # Getting Started
 
 This walks through adding the library to a Gradle project and calling a few
-V2 endpoints end to end. See the [README](../README.md) for the shortest
+V2 endpoints end to end. See the [README](https://github.com/circleci-tools/CircleCI/blob/master/README.md) for the shortest
 possible quick start.
 
 ## Install

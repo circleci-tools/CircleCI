@@ -37,3 +37,18 @@ where to start when changing an endpoint.
 Push your branch to your fork and open a pull request against
 `circleci-tools/CircleCI:master`. Describe what changed, why, and which checks
 you ran. See the [Code of Conduct](CODE_OF_CONDUCT.md) for community guidelines.
+
+## Build the documentation site
+
+With Python 3.12, install MkDocs in a virtual environment and build the site
+from the repository root.
+
+```sh
+python -m pip install mkdocs==1.6.1
+python -m mkdocs build --strict
+```
+
+The workflow builds the site for pull requests against `master` and deploys
+from `master`. For the first deployment, select **GitHub Actions** as the
+source under **Settings → Pages**, then run the **Documentation** workflow
+on `master`.
