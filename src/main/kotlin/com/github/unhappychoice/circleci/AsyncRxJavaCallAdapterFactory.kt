@@ -1,7 +1,9 @@
 package com.github.unhappychoice.circleci
 
 import io.reactivex.rxjava3.core.Completable
+import io.reactivex.rxjava3.core.CompletableObserver
 import io.reactivex.rxjava3.core.Observable
+import io.reactivex.rxjava3.core.Observer
 import io.reactivex.rxjava3.schedulers.Schedulers
 import retrofit2.Call
 import retrofit2.CallAdapter
@@ -22,10 +24,21 @@ internal class AsyncRxJavaCallAdapterFactory : CallAdapter.Factory() {
       override fun adapt(call: Call<T>): Any {
         val scheduler = Schedulers.io()
         return when (val source = adapter.adapt(call)) {
-          is Observable<*> -> source.observeOn(scheduler, true)
-          is Completable -> source.observeOn(scheduler)
+          is Observable<*> -> AsyncObservable(source.observeOn(scheduler, true))
+          is Completable -> AsyncCompletable(source.observeOn(scheduler))
           else -> error("Unsupported async RxJava return type")
         }
       }
     }
+}
+
+// Only Retrofit's direct asynchronous sources are known to enqueue without blocking.
+internal interface AsyncCallSource
+
+private class AsyncObservable<T : Any>(private val source: Observable<T>) : Observable<T>(), AsyncCallSource {
+  override fun subscribeActual(observer: Observer<in T>) = source.subscribe(observer)
+}
+
+private class AsyncCompletable(private val source: Completable) : Completable(), AsyncCallSource {
+  override fun subscribeActual(observer: CompletableObserver) = source.subscribe(observer)
 }
