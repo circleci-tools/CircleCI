@@ -1,7 +1,9 @@
 package com.github.unhappychoice.circleci
 
+import com.github.unhappychoice.circleci.v1.response.Build
 import com.github.unhappychoice.circleci.v2.request.MakeDecisionRequest
 import java.lang.ref.WeakReference
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
@@ -10,6 +12,22 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.spekframework.spek2.Spek
 
 object RedactionSpec : Spek({
+    test("redacts decoded shell commands in legacy build and action strings") {
+        val credential = "synthetic-upload-token"
+        val command = "upload-coverage --token $credential"
+        val json = """{"steps":[{"name":"Upload coverage","actions":[{"bash_command":"$command"}]}]}"""
+        val retrofit = CircleCIAPIClient("test-token").retrofitV1("https://circleci.com/api/v1/")
+        val converter = retrofit.responseBodyConverter<Build>(Build::class.java, emptyArray())
+        val build = checkNotNull(json.toResponseBody().use { converter.convert(it) })
+        val action = checkNotNull(build.steps).single().actions.single()
+
+        assertEquals(command, action.bashCommand)
+        listOf(action.toString(), build.toString()).forEach { description ->
+            assertFalse(description.contains(credential))
+            assertTrue(description.contains("bashCommand=[REDACTED]"))
+        }
+    }
+
     test("redacts the configuration and metadata in a policy decision request") {
         val request = MakeDecisionRequest("configuration-sentinel", mapOf("caller" to "metadata-sentinel"))
 
