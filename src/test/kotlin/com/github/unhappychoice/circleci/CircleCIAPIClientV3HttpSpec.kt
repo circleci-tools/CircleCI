@@ -44,6 +44,7 @@ object CircleCIAPIClientV3HttpSpec : Spek({
                 val response = server.client().triggerRun(request).blockingSingle()
 
                 assertEquals(runId, response.data.id)
+                assertEquals(projectId, response.data.references?.project?.id)
                 val recorded = server.takeRequest(5, SECONDS)!!
                 assertRequest(recorded, "POST", "/api/v3/runs")
                 val expected = """{"data":{"attributes":$attributes,"references":{"pipeline":{"id":"$pipelineId"}}}}"""
@@ -296,7 +297,19 @@ private fun MockWebServer.client() = CircleCIAPIClient("test-token", url("/api/"
 
 private fun createdRun() = MockResponse(
     code = 201,
-    body = """{"data":{"id":"$runId","attributes":{"created_at":"2026-11-18T00:00:00Z"}}}"""
+    body = """
+    {
+      "data": {
+        "id": "$runId",
+        "attributes": {"created_at": "2026-11-18T00:00:00Z"},
+        "references": {
+          "pipeline": {"id": "$pipelineId"},
+          "project": {"id": "$projectId"},
+          "user": {"id": "66666666-6666-4666-8666-666666666666"}
+        }
+      }
+    }
+    """.trimIndent()
 )
 
 private fun run(phase: String, outcome: String, errors: String? = null) = MockResponse(
