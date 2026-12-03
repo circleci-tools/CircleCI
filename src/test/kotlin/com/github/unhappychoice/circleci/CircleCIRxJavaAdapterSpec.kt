@@ -7,13 +7,14 @@ import org.junit.jupiter.api.Assertions.assertSame
 import org.spekframework.spek2.Spek
 import java.net.InetSocketAddress
 
+@Suppress("DEPRECATION")
 object CircleCIRxJavaAdapterSpec : Spek({
     test("delivers the decoded V1 response on the subscribing thread") {
         val user = V1User("avatar", "circleci-user", "CircleCI User", emptyMap(), "user@example.com", "pusher")
         val json = """{"avatar_url":"avatar","login":"circleci-user","name":"CircleCI User",
             "projects":{},"selected_email":"user@example.com","pusher_id":"pusher"}"""
         withMeResponse("/api/v1/", json) { baseUrl ->
-            val client = CircleCIAPIClient("test-token").retrofitV1(baseUrl).create(CircleCIAPIClientV1::class.java)
+            val client = CircleCIAPIClient("test-token", baseUrl.removeSuffix("v1/")).client()
             val subscribingThread = Thread.currentThread()
             client.getMe()
                 .doOnNext { assertSame(subscribingThread, Thread.currentThread()) }

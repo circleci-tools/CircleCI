@@ -184,7 +184,11 @@ class CircleCIAPIClient private constructor(
     else RxJava3CallAdapterFactory.createSynchronous()
 
   private val serviceV1 by lazy {
-    retrofitV1("${baseUrl}v1/").create(CircleCIAPIClientV1::class.java)
+    val retrofit = retrofitV1("${baseUrl}v1/")
+    LegacyV1Client(
+      retrofit.create(CircleCIAPIClientV1::class.java),
+      retrofit.create(LegacyRequests::class.java)
+    )
   }
 
   private val serviceV1_1 by lazy {
@@ -200,8 +204,13 @@ class CircleCIAPIClient private constructor(
     if (asynchronous) asyncPolls.wrap(service) else SynchronousV3Client(service)
   }
 
-  internal fun client1_1(baseUrl: String): CircleCIAPIClientV1_1 =
-    retrofitV1(baseUrl).create(CircleCIAPIClientV1_1::class.java)
+  internal fun client1_1(baseUrl: String): CircleCIAPIClientV1_1 {
+    val retrofit = retrofitV1(baseUrl)
+    return LegacyV1_1Client(
+      retrofit.create(CircleCIAPIClientV1_1::class.java),
+      retrofit.create(LegacyRequests::class.java)
+    )
+  }
 
   internal fun clientV2(baseUrl: String): CircleCIAPIClientV2 =
     retrofitV2(baseUrl).create(CircleCIAPIClientV2Service::class.java)

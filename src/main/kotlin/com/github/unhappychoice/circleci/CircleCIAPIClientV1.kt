@@ -12,7 +12,6 @@ interface CircleCIAPIClientV1 {
    *
    * Provides information about the signed in user.
    */
-  @GET("me")
   fun getMe(): Observable<User>
 
   /**
@@ -20,7 +19,6 @@ interface CircleCIAPIClientV1 {
    *
    * Lists the projects you follow on CircleCI. See [Project.branches] for Cloud branch data availability.
    */
-  @GET("projects")
   fun getProjects(): Observable<List<Project>>
 
   /**
@@ -56,8 +54,7 @@ interface CircleCIAPIClientV1 {
    * Returns build summaries ordered by `build_num`. Calling `getRecentBuilds()` sends `limit=20`,
    * requesting up to 20 builds. Call `getRecentBuilds(limit = 30)` to request up to 30 builds.
    */
-  @GET("recent-builds")
-  fun getRecentBuilds(@Query("offset") offset: Int = 0, @Query("limit") limit: Int = 20): Observable<List<Build>>
+  fun getRecentBuilds(offset: Int = LEGACY_RECENT_BUILDS_OFFSET, limit: Int = LEGACY_RECENT_BUILDS_LIMIT): Observable<List<Build>>
 
   /**
    * GET: /project/:username/:project/:build_num
