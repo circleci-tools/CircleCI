@@ -18,7 +18,7 @@ interface CircleCIAPIClientV1 {
   /**
    * GET: /projects
    *
-   * List of all the projects you're following on CircleCI, with build information organized by branch.
+   * Lists the projects you follow on CircleCI. See [Project.branches] for Cloud branch data availability.
    */
   @GET("projects")
   fun getProjects(): Observable<List<Project>>
