@@ -1,5 +1,6 @@
 package com.github.unhappychoice.circleci
 
+import com.github.unhappychoice.circleci.v2.response.SummaryMetrics
 import io.reactivex.rxjava3.core.Observable
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -14,6 +15,48 @@ object InsightsFilterRequestSpec : Spek({
     val projectSlug = "$orgSlug/project"
 
     fun MockWebServer.client() = CircleCIAPIClient("test-token", url("/api/").toString()).clientV2()
+
+    mapOf("null" to (null to null), "populated" to ("org-id" to "project-id")).forEach { (scenario, ids) ->
+        val (orgId, projectId) = ids
+        test("decodes project summary metrics with $scenario identifiers") {
+            val response = """
+                {
+                  "org_id": ${orgId?.let { "\"$it\"" }},
+                  "project_id": ${projectId?.let { "\"$it\"" }},
+                  "project_data": {
+                    "metrics": {
+                      "total_runs": 12,
+                      "total_duration_secs": 360,
+                      "total_credits_used": 42,
+                      "success_rate": 0.75,
+                      "throughput": 2.5
+                    },
+                    "trends": {
+                      "total_runs": 0,
+                      "total_duration_secs": 0,
+                      "total_credits_used": 0,
+                      "success_rate": 0,
+                      "throughput": 0
+                    }
+                  },
+                  "project_workflow_data": [],
+                  "project_workflow_branch_data": [],
+                  "all_branches": [],
+                  "all_workflows": []
+                }
+            """.trimIndent()
+
+            MockWebServer().use { server ->
+                server.start()
+                server.enqueue(MockResponse(body = response))
+                val summary = server.client().getProjectWorkflowsPageData(projectSlug).blockingSingle()
+
+                assertEquals(orgId, summary.orgId)
+                assertEquals(projectId, summary.projectId)
+                assertEquals(SummaryMetrics(12, 360, 42, 0.75f, 2.5f), summary.projectData.metrics)
+            }
+        }
+    }
 
     test("keeps the first-page JVM method and Kotlin default argument bridge while sharing the route") {
         val client = CircleCIAPIClientV2::class.java
