@@ -4,6 +4,7 @@ import java.time.Duration
 import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit.SECONDS
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotSame
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertThrows
@@ -12,6 +13,7 @@ import org.spekframework.spek2.Spek
 @Suppress("DEPRECATION")
 object CircleCIAPIClientSpec : Spek({
     val serverOrigin = "https://ci.example.com"
+    val maxTimeout = Duration.ofMillis(Int.MAX_VALUE.toLong())
     val timeoutFactories = mapOf<String, (Duration) -> Any>(
         "Cloud" to { CircleCIAPIClient("token", it) },
         "Cloud async" to { CircleCIAPIClient.async("token", it) },
@@ -27,6 +29,21 @@ object CircleCIAPIClientSpec : Spek({
         test("$client rejects artifact download timeouts below one millisecond") {
             listOf(Duration.ofMillis(-1), Duration.ZERO, Duration.ofNanos(999_999)).forEach { timeout ->
                 assertThrows(IllegalArgumentException::class.java) { create(timeout) }
+            }
+        }
+
+        test("$client accepts the maximum artifact download timeout in whole milliseconds") {
+            create(maxTimeout)
+            create(maxTimeout.plusNanos(999_999))
+        }
+
+        test("$client rejects artifact download timeouts above the maximum and reports the supported range") {
+            listOf(maxTimeout.plusMillis(1), Duration.ofSeconds(Long.MAX_VALUE)).forEach { timeout ->
+                val error = assertThrows(IllegalArgumentException::class.java) { create(timeout) }
+                assertEquals(
+                    "Artifact download timeout must be between 1 and 2147483647 ms after truncation to whole milliseconds",
+                    error.message,
+                )
             }
         }
     }
