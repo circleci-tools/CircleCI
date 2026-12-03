@@ -60,6 +60,12 @@ private fun assertLegacyMethods(
         updated,
         legacyCopyWithDefaults.invoke(null, withDiagnostics, *copyArguments, null, mask or (1 shl parameterTypes.size), null)
     )
+    val allDefaultsMask = (1 shl parameterTypes.size) - 1
+    val legacyAllDefaultsMask = (1 shl legacyParameterTypes.size) - 1
+    assertEquals(
+        withDiagnostics,
+        legacyCopyWithDefaults.invoke(null, withDiagnostics, *copyArguments, null, legacyAllDefaultsMask, null)
+    )
 
     val copy = type.getMethod("copy", *parameterTypes)
     val copyWithDefaults = type.getMethod(
@@ -68,6 +74,5 @@ private fun assertLegacyMethods(
     assertEquals(original, type.getConstructor(*parameterTypes).newInstance(*arguments))
     assertEquals(withDiagnostics, copy.invoke(withDiagnostics, *arguments))
     assertEquals(updated, copyWithDefaults.invoke(null, withDiagnostics, *copyArguments, mask, null))
-    val allDefaultsMask = (1 shl parameterTypes.size) - 1
     assertEquals(withDiagnostics, copyWithDefaults.invoke(null, withDiagnostics, *copyArguments, allDefaultsMask, null))
 }
