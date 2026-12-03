@@ -26,7 +26,8 @@ interface CircleCIAPIClientV1 {
   /**
    * GET: /project/:username/:project
    *
-   * Build summary for each of the last 30 builds for a single git repo.
+   * Returns summaries for up to 20 recent builds for the project by default (`offset=0&limit=20`).
+   * Call `getProjectBuilds(userName, project, limit = 30)` to request up to 30 builds.
    */
   @GET("project/{username}/{project}")
   fun getProjectBuilds(
@@ -37,9 +38,10 @@ interface CircleCIAPIClientV1 {
   ): Observable<List<Build>>
 
   /**
-   * GET: /project/:username/:project
+   * GET: /project/:username/:project/tree/:branch
    *
-   * Build summary for each of the last 30 builds for a single git repo.
+   * Returns summaries for up to 20 recent builds for the branch by default (`offset=0&limit=20`).
+   * Call `getBranchBuilds(userName, project, branch, limit = 30)` to request up to 30 builds.
    */
   @GET("project/{username}/{project}/tree/{branch}")
   fun getBranchBuilds(
