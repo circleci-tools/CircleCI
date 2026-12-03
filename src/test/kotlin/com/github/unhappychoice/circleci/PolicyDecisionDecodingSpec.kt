@@ -7,6 +7,7 @@ import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.spekframework.spek2.Spek
@@ -62,6 +63,20 @@ object PolicyDecisionDecodingSpec : Spek({
         val metadata = requireNotNull(result.metadata)
         assertEquals("42", (metadata.getValue("build_num") as Number).toString())
         assertEquals("9007199254740993", (metadata.getValue("marker") as Number).toString())
+    }
+
+    test("preserves decoded metadata and redacts it when stringifying decision logs") {
+        val confidentialValue = "synthetic-confidential-value"
+        val metadataLog = """{"id":"$logId","decision":$passingDecision,"metadata":{"token":"$confidentialValue"}}"""
+        val result = decisionClient(metadataLog).getDecisionLog("owner-id", "config", logId).blockingFirst()
+        val logs = decisionClient("[$metadataLog]").getDecisionLogs("owner-id", "config").blockingFirst()
+
+        assertEquals(mapOf("token" to confidentialValue), result.metadata)
+        assertEquals(result, logs.single())
+        listOf(result.toString(), logs.toString()).forEach { description ->
+            assertTrue(description.contains("metadata=[REDACTED]"))
+            assertFalse(description.contains(confidentialValue))
+        }
     }
 
     test("replaces null metadata values in entry arrays without losing numeric precision") {
