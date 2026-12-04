@@ -132,10 +132,40 @@ for workflow jobs and artifact downloads.
 
 [`CircleCIAPIClientV1`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/CircleCIAPIClientV1.kt)
 and [`CircleCIAPIClientV1_1`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/CircleCIAPIClientV1_1.kt)
-cover legacy builds (trigger, retry, cancel, list by project or branch), artifacts, SSH
-and Heroku keys, checkout keys, environment variables, test metadata, and legacy
-pipeline triggering. Use `clientV2()` for new code; see the README's "Legacy SSH key
-creation" section for one documented migration.
+cover legacy build operations (including cancellation and listing by project or
+branch), artifacts, SSH and Heroku keys, checkout keys, environment variables,
+and test metadata. For other operations in new code, check the
+[V2 client](#v2-clientv2).
+See the README's "Legacy SSH key creation and deletion" section for the migration
+of SSH key operations.
+
+### Trigger and rerun sunset
+
+The routes below return HTTP 410 Gone starting **February 1, 2027**, on
+CircleCI Cloud and CircleCI Server. On Cloud, use API v3. The Server API v2
+replacements also work on Cloud.
+
+The sunset applies to the listed POST routes. The GET methods
+`getProjectBuilds` and `getBranchBuilds` use the same paths as the build
+triggers and are outside the sunset.
+
+| Retiring operation | Legacy client methods | Cloud replacement | Server replacement |
+| --- | --- | --- | --- |
+| Trigger a build (project route or `/tree/{branch}`) | `triggerNewBuild`, `triggerNewBuildWithBranch` on both clients | `clientV3().triggerRun()` (`POST /api/v3/runs`) | `triggerPipelineRun()` on the Server client (`POST /api/v2/project/{provider}/{organization}/{project}/pipeline/run`) |
+| Trigger a pipeline (`/build`) | `CircleCIAPIClientV1_1.triggerPipeline` | `clientV3().triggerRun()` | `triggerPipelineRun()` on the Server client |
+| Retry a build (`/{build-num}/retry`) | `retryBuild` on both clients | `POST /api/v3/workflows/{workflow-id}/rerun` | `rerunWorkflow()` on the Server client (`POST /api/v2/workflow/{workflow-id}/rerun`) |
+| Rerun with SSH (`/{build-num}/ssh` on V1 and V1.1) | No client method for these paths | Same v3 rerun endpoint with `is_ssh_enabled: true` and job IDs in `jobs` | `rerunWorkflow()` with `RerunWorkflowRequest(enableSsh = true, jobs = listOf(jobId))` |
+
+For a trigger, provide a pipeline definition ID and use matching branch or tag
+references for the config and checkout. For a rerun, use the workflow ID.
+For an SSH rerun, also supply the IDs of the jobs to rerun. When present in a
+legacy build summary, these IDs are available as `build.workflows?.workflowId`
+and `build.workflows?.jobId`. The legacy
+`addSSHUser` method calls `/ssh-users`, a separate route for managing SSH
+permissions. The sunset applies to the V1.1 version of the `/build` route.
+
+See the [CircleCI migration guide](https://circleci.com/docs/guides/toolkit/api-v1-migration-guide/)
+for the full route list and request examples.
 
 ### Legacy project listings
 

@@ -1,3 +1,5 @@
+@file:Suppress("OVERRIDE_DEPRECATION")
+
 package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v1.request.*
