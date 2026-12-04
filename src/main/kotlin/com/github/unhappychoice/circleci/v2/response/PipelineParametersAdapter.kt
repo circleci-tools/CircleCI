@@ -27,8 +27,8 @@ internal class PipelineParametersAdapter : TypeAdapter<Map<String, Any>>() {
     private companion object {
         val delegate = GsonBuilder()
             .setObjectToNumberStrategy(ToNumberPolicy.LAZILY_PARSED_NUMBER)
-            .registerTypeAdapterFactory(StringMapAdapterFactory)
+            .registerTypeAdapterFactory(StringMapAdapterFactory(checkNestedObjects = true))
             .create()
-            .getAdapter(object : TypeToken<Map<String, Any>>() {})
+            .getAdapter(object : TypeToken<@JvmSuppressWildcards Map<String, Any>>() {})
     }
 }

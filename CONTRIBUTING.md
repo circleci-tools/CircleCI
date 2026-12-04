@@ -22,9 +22,10 @@ own, or `./gradlew spotlessApply` to apply fixes.
 
 On Windows, use `gradlew.bat` in place of `./gradlew`.
 
-Run `python3 scripts/check-quick-start.py` to compile the published 2.1.2 quick
-starts from the README and Getting Started in fresh Gradle projects. The check
-resolves dependencies from Maven Central and JitPack and needs no API token.
+Run `python3 scripts/check-quick-start.py` to compile the README quick start and
+all five Getting Started steps with version 2.1.2 in fresh Gradle projects. The
+check uses both documented Gradle DSLs for Getting Started, resolves dependencies
+from Maven Central and JitPack, and needs no API token.
 
 The Spek tests live in `src/test/kotlin`. When changing an API method, look for
 the corresponding client spec and mock client there.
@@ -44,7 +45,7 @@ With Python 3.12, install MkDocs in a virtual environment and build the site
 from the repository root.
 
 ```sh
-python -m pip install mkdocs==1.6.1
+python -m pip install -r requirements.txt
 python -m mkdocs build --strict
 ```
 

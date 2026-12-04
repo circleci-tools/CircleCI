@@ -61,6 +61,7 @@ any of the snippets below.
 
 ```kotlin
 import com.github.unhappychoice.circleci.CircleCIAPIClient
+import com.github.unhappychoice.circleci.v2.request.TriggerNewPipelineRequest
 
 fun main() {
     val token = requireNotNull(System.getenv("CIRCLECI_TOKEN"))
@@ -70,7 +71,8 @@ fun main() {
 }
 ```
 
-Continue with the same `api` inside `main()` for the remaining steps.
+Paste the snippets from steps 2 through 5 in order inside `main()`, immediately
+before its closing brace. Keep the imports at the top of the file.
 
 ### 2. Look up a project
 
@@ -98,8 +100,6 @@ pipelines.items.forEach { pipeline ->
 ### 4. Trigger a new pipeline
 
 ```kotlin
-import com.github.unhappychoice.circleci.v2.request.TriggerNewPipelineRequest
-
 val triggered = api.clientV2()
     .triggerNewPipeline("gh/my-org/my-project", TriggerNewPipelineRequest(branch = "main"))
     .blockingFirst()

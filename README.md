@@ -8,7 +8,9 @@
 
 This is [CircleCI](https://circleci.com) API Client for Kotlin.
 
-The master branch returns RxJava 3 observables (`io.reactivex.rxjava3.core.Observable`).
+The master branch uses RxJava 3 types from `io.reactivex.rxjava3.core`. Most calls
+that return a value use `Observable`, while `downloadArtifact` and `waitForRun`
+return `Single`. Calls that only signal completion return `Completable`.
 Version `2.1.2`, used below, returns RxJava 2 observables. When upgrading to a version
 that uses RxJava 3, update your imports and reactive integrations to RxJava 3.
 
@@ -215,15 +217,17 @@ factories. Token forwarding follows the same rules described above.
 
 ### Coroutines on master
 
-Every client method still returns an RxJava 3 type, but [`await()`](src/main/kotlin/com/github/unhappychoice/circleci/Coroutines.kt)
-extension functions on `Observable<T>` and `Completable` let `suspend` code call the client
-without hand-written bridging. `await()` on an `Observable<T>` matches `blockingSingle()`'s
-semantics (the client's methods emit exactly one item on success); `await()` on a `Completable`
-matches `blockingAwait()`. With the default synchronous client, each blocking HTTP call
-occupies a worker in a shared pool of eight until it returns. Additional subscriptions
-queue until a worker is free, and the calling coroutine's dispatcher remains available.
-Calling `await()` directly on an asynchronous client result enqueues the call with OkHttp
-without using the worker pool. Sources produced by RxJava operators use the shared pool.
+The [`await()`](src/main/kotlin/com/github/unhappychoice/circleci/Coroutines.kt)
+extensions let `suspend` code call the client directly. For calls that return an
+`Observable<T>`, `await()` returns the single item, like `blockingSingle()`. For calls
+that return a `Completable`, such as `addSshKey` on the legacy clients, `await()`
+waits for completion without returning a response value, like `blockingAwait()`.
+
+With the default synchronous client, each blocking HTTP call occupies a worker in a
+shared pool of eight until it returns. Additional subscriptions queue until a worker
+is free, and the calling coroutine's dispatcher remains available. Calling `await()`
+directly on an asynchronous client result enqueues the call with OkHttp without using
+the worker pool. Sources produced by RxJava operators use the shared pool.
 Cancelling the calling coroutine
 disposes the underlying subscription, cancelling the in-flight HTTP call.
 
@@ -269,6 +273,18 @@ successful HTTP response, including an empty response. HTTP failures still reach
 the error handler. Update explicit return types and custom client overrides to
 `Completable` from `Observable<SSHKey>` for `addSshKey` and `Observable<Unit>`
 for `deleteSshKey`.
+
+### Legacy project deletions
+
+In V1 and V1.1, `deleteCache`, `deleteCheckoutKey`, and
+`deleteEnvironmentVariable` now return an RxJava 3 `Completable` instead of
+`Observable<Unit>`. Successful responses complete even when the body is empty
+(HTTP 200 or 204), and unsuccessful responses are delivered as HTTP errors.
+
+Replace `blockingSingle()` with `blockingAwait()` and use a completion callback
+in place of an item callback when subscribing. Coroutine callers can continue
+to use `await()`. Update explicit return types and custom client overrides to
+`Completable`.
 
 ### V2 context environment variables
 

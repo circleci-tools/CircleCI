@@ -4,6 +4,7 @@ import com.github.unhappychoice.circleci.v2.response.Artifact
 import io.reactivex.rxjava3.core.Single
 import io.reactivex.rxjava3.exceptions.Exceptions
 import io.reactivex.rxjava3.schedulers.Schedulers
+import okhttp3.Dispatcher
 import okhttp3.Dns
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -62,6 +63,8 @@ internal class ArtifactDownloader(
   }
 
   private val client = transport.newBuilder()
+    // Keep synchronous downloads out of the dispatcher snapshot used for async poll admission.
+    .dispatcher(Dispatcher())
     .callTimeout(timeout)
     .followRedirects(false)
     .proxy(Proxy.NO_PROXY)

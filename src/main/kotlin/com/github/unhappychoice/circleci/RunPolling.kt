@@ -81,14 +81,18 @@ internal val pollStopCondition = ThreadLocal<() -> Boolean>()
 private fun CircleCIAPIClientV3.createRunPoll(id: String, pollingStopped: () -> Boolean): Observable<RunResponse> =
     Observable.unsafeCreate { observer ->
         // Lazy decorators may call the synchronous client while subscribing.
-        val previous = pollStopCondition.get()
-        pollStopCondition.set(pollingStopped)
-        try {
-            Observable.defer { getRun(id) }.subscribe(observer)
-        } finally {
-            if (previous == null) pollStopCondition.remove() else pollStopCondition.set(previous)
-        }
+        withPollStopCondition(pollingStopped) { Observable.defer { getRun(id) }.subscribe(observer) }
     }
+
+internal fun <T> withPollStopCondition(pollingStopped: () -> Boolean, action: () -> T): T {
+    val previous = pollStopCondition.get()
+    pollStopCondition.set(pollingStopped)
+    return try {
+        action()
+    } finally {
+        if (previous == null) pollStopCondition.remove() else pollStopCondition.set(previous)
+    }
+}
 
 internal class SynchronousV3Client(private val delegate: CircleCIAPIClientV3) : CircleCIAPIClientV3 by delegate {
     override fun getRun(id: String): Observable<RunResponse> {

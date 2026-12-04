@@ -6,23 +6,7 @@ import io.reactivex.rxjava3.core.Completable
 import io.reactivex.rxjava3.core.Observable
 import retrofit2.http.*
 
-interface CircleCIAPIClientV1_1 {
-    /**
-     * GET: /me
-     *
-     * Provides information about the signed in user.
-     */
-    @GET("me")
-    fun getMe(): Observable<User>
-
-    /**
-     * GET: /projects
-     *
-     * Lists the projects you follow on CircleCI. See [Project.branches] for Cloud branch data availability.
-     */
-    @GET("projects")
-    fun getProjects(): Observable<List<Project>>
-
+interface CircleCIAPIClientV1_1 : LegacyRequests {
     /**
      * GET: /project/:vcs-type/:username/:project
      *
@@ -55,13 +39,14 @@ interface CircleCIAPIClientV1_1 {
     ): Observable<List<Build>>
 
     /**
-     * GET: /recent-builds
-     *
-     * Returns build summaries ordered by `build_num`. Calling `getRecentBuilds()` sends `limit=20`,
-     * requesting up to 20 builds. Call `getRecentBuilds(limit = 30)` to request up to 30 builds.
+     * Returns build summaries ordered by `build_num`. Calling `getRecentBuilds()` requests up to 20 builds.
+     * Call `getRecentBuilds(limit = 30)` to request up to 30 builds.
      */
-    @GET("recent-builds")
-    fun getRecentBuilds(@Query("offset") offset: Int = 0, @Query("limit") limit: Int = 20): Observable<List<Build>>
+    @GET(LEGACY_RECENT_BUILDS_ROUTE)
+    fun getRecentBuilds(
+        @Query(LEGACY_RECENT_BUILDS_OFFSET_QUERY) offset: Int = LEGACY_RECENT_BUILDS_OFFSET,
+        @Query(LEGACY_RECENT_BUILDS_LIMIT_QUERY) limit: Int = LEGACY_RECENT_BUILDS_LIMIT
+    ): Observable<List<Build>>
 
     /**
      * GET: /project/:vcs-type/:username/:project/:build_num
@@ -179,7 +164,7 @@ interface CircleCIAPIClientV1_1 {
         @Path("vcs-type") vcsType: String,
         @Path("username") userName: String,
         @Path("project") project: String
-    ): Observable<Unit>
+    ): Completable
 
     /**
      * POST: /project/:vcs-type/:username/:project/ssh-key
@@ -243,7 +228,7 @@ interface CircleCIAPIClientV1_1 {
         @Path("username") userName: String,
         @Path("project") project: String,
         @Path("fingerprint") fingerprint: String
-    ): Observable<Unit>
+    ): Completable
 
     /**
      * POST: /user/ssh-key
@@ -364,5 +349,5 @@ interface CircleCIAPIClientV1_1 {
         @Path("username") userName: String,
         @Path("project") project: String,
         @Path("name") name: String
-    ): Observable<Unit>
+    ): Completable
 }

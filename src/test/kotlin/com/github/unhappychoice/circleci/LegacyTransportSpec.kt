@@ -12,6 +12,24 @@ import org.spekframework.spek2.Spek
 
 @Suppress("DEPRECATION")
 object LegacyTransportSpec : Spek({
+    test("decodes workflow metadata in the legacy build response") {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse(body = """
+                {"workflows":{"job_id":"job-id","job_name":"build","workflow_id":"workflow-id",
+                "workflow_name":"ci","workspace_id":"workspace-id"}}
+            """.trimIndent()))
+            val api = CircleCIAPIClient("test-token", server.url("/api/").toString())
+            val workflow = checkNotNull(api.client().getBuild("example-org", "example-project", 42).blockingSingle().workflows)
+
+            assertEquals("job-id", workflow.jobId)
+            assertEquals("build", workflow.jobName)
+            assertEquals("workflow-id", workflow.workflowId)
+            assertEquals("ci", workflow.workflowName)
+            assertEquals("workspace-id", workflow.workspaceId)
+        }
+    }
+
     test("leaves the legacy transport uninitialized after a V2 request") {
         MockWebServer().use { server ->
             server.start()

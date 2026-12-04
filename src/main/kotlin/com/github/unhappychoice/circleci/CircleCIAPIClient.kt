@@ -10,7 +10,9 @@ import io.reactivex.rxjava3.core.Single
 import okhttp3.Call
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
+import okhttp3.Response
 import org.apache.commons.codec.binary.Base64
+import retrofit2.Invocation
 import retrofit2.Retrofit
 import retrofit2.adapter.rxjava3.RxJava3CallAdapterFactory
 import retrofit2.converter.gson.GsonConverterFactory
@@ -115,8 +117,14 @@ class CircleCIAPIClient private constructor(
       server(token, instanceUrl, asynchronous = true, artifactDownloadTimeout = artifactDownloadTimeout,
         privateArtifactOrigins = privateArtifactOrigins)
 
-    internal fun async(token: String, baseUrl: String, transport: OkHttpClient? = null): CircleCIAPIClient =
-      CircleCIAPIClient(token, baseUrl, asynchronous = true, baseTransport = transport)
+    internal fun async(
+      token: String,
+      baseUrl: String,
+      transport: OkHttpClient? = null,
+      privateArtifactOrigins: Set<String> = emptySet(),
+    ): CircleCIAPIClient =
+      CircleCIAPIClient(token, baseUrl, asynchronous = true, baseTransport = transport,
+        privateArtifactOrigins = privateArtifactOrigins)
 
     internal fun server(
       token: String,
@@ -211,7 +219,7 @@ class CircleCIAPIClient private constructor(
   internal val okHttpV1 by lazy {
     authenticatedClient("Authorization", "Basic ${encodedToken(headerToken())}")
   }
-  internal val okHttpV2 by lazy { authenticatedClient("Circle-Token", headerToken()) }
+  internal val okHttpV2 by lazy { authenticatedClient(CIRCLE_TOKEN_HEADER, headerToken()) }
   private val okHttpV3 by lazy { authenticatedClient("Authorization", "Bearer ${headerToken()}") }
 
   private fun headerToken(): String {
@@ -230,7 +238,8 @@ class CircleCIAPIClient private constructor(
         .addHeader("Accept", "application/json")
         .addHeader(header, value)
         .build()
-      it.proceed(request)
+      val response = it.proceed(request)
+      if (header == CIRCLE_TOKEN_HEADER) response.withoutCircleToken() else response
     }
     .addInterceptor(SameOriginRedirectInterceptor)
     .build()
@@ -238,7 +247,7 @@ class CircleCIAPIClient private constructor(
   private fun encodedToken(token: String): String = String(Base64.encodeBase64("$token:".toByteArray()))
 
   internal fun retrofitV1(baseUrl: String): Retrofit = Retrofit.Builder()
-    .callFactory(apiCalls(okHttpV1))
+    .callFactory(legacyApiCalls())
     .baseUrl(baseUrl)
     .addConverterFactory(converterV1())
     .addCallAdapterFactory(callAdapterFactory)
@@ -261,11 +270,25 @@ class CircleCIAPIClient private constructor(
   private fun apiCalls(client: OkHttpClient): Call.Factory =
     if (asynchronous) asyncPolls.callFactory(client) else client
 
+  private fun legacyApiCalls(): Call.Factory {
+    val delegate = apiCalls(okHttpV1)
+    return Call.Factory { request ->
+      val method = request.tag(Invocation::class.java)?.method()
+      if (method?.name == "addHerokuKey" &&
+        (method.declaringClass == CircleCIAPIClientV1::class.java || method.declaringClass == CircleCIAPIClientV1_1::class.java)
+      ) {
+        delegate.newCall(request.newBuilder().tag(Invocation::class.java, null).build())
+      } else {
+        delegate.newCall(request)
+      }
+    }
+  }
+
   private fun converterV1() = GsonConverterFactory.create(
     GsonBuilder()
       .setFieldNamingPolicy(FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES)
       .setDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSXXX")
-      .registerTypeAdapterFactory(StringMapAdapterFactory)
+      .registerTypeAdapterFactory(StringMapAdapterFactory())
       .create()
   )
 
@@ -273,7 +296,7 @@ class CircleCIAPIClient private constructor(
     GsonBuilder()
       .setDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSSSS'Z'")
       .registerTypeAdapter(PipelineValues::class.java, PipelineValuesAdapter().nullSafe())
-      .registerTypeAdapterFactory(StringMapAdapterFactory)
+      .registerTypeAdapterFactory(StringMapAdapterFactory())
       .registerTypeAdapter(
         OffsetDateTime::class.java,
         JsonDeserializer<OffsetDateTime> { json, _, _ -> OffsetDateTime.parse(json.asString) }
@@ -281,5 +304,14 @@ class CircleCIAPIClient private constructor(
       .create()
   )
 }
+
+private const val CIRCLE_TOKEN_HEADER = "Circle-Token"
+
+private fun Response.withoutCircleToken(): Response = newBuilder()
+  .request(request.newBuilder().removeHeader(CIRCLE_TOKEN_HEADER).build())
+  .networkResponse(networkResponse?.withoutCircleToken())
+  .cacheResponse(cacheResponse?.withoutCircleToken())
+  .priorResponse(priorResponse?.withoutCircleToken())
+  .build()
 
 private val DEFAULT_ARTIFACT_DOWNLOAD_TIMEOUT = Duration.ofMinutes(5)
