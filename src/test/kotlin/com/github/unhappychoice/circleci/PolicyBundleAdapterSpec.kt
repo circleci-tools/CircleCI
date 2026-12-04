@@ -34,4 +34,13 @@ object PolicyBundleAdapterSpec : Spek({
     test("writes policy bundles in the default Gson map format") {
         assertEquals("""{"require-tests":[]}""", adapter.toJson(mapOf("require-tests" to emptyList())))
     }
+
+    test("preserves typed policy bundles when nested object checks are enabled") {
+        val nestedCheckingGson = GsonBuilder()
+            .registerTypeAdapterFactory(StringMapAdapterFactory(checkNestedObjects = true))
+            .create()
+        val json = """{"require-tests":[]}"""
+
+        assertEquals(adapter.fromJson(json), nestedCheckingGson.getAdapter(type).fromJson(json))
+    }
 })

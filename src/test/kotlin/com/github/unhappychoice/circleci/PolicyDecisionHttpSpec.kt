@@ -128,4 +128,21 @@ object PolicyDecisionHttpSpec : Spek({
             assertEquals("9223372036854775808", assertInstanceOf(Number::class.java, objectValue["marker"]).toString())
         }
     }
+
+    test("preserves nested decision log metadata arrays and their value types") {
+        MockWebServer().use { server ->
+            server.start()
+            val values = """[{"marker":null,"marker":9223372036854775808},[true,null,"main"],[]]"""
+            server.enqueue(MockResponse(body = """{"metadata":{"nested":$values}}"""))
+            val client = CircleCIAPIClient("token", server.url("/api/").toString()).clientV2()
+
+            val metadata = client.getDecisionLog("owner-id", "config", "decision-id").blockingFirst().metadata
+            val items = assertInstanceOf(List::class.java, metadata?.get("nested"))
+            assertEquals(3, items.size)
+            val objectValue = assertInstanceOf(Map::class.java, items[0])
+            assertEquals("9223372036854775808", assertInstanceOf(Number::class.java, objectValue["marker"]).toString())
+            assertEquals(listOf(true, null, "main"), items[1])
+            assertEquals(emptyList<Any>(), items[2])
+        }
+    }
 })
