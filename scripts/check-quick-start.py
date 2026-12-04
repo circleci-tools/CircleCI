@@ -54,7 +54,7 @@ if __name__ == "__main__":
     compile_example(
         "README",
         "build.gradle",
-        code_block(readme, "## Installation", "groovy"),
+        code_block(readme, "### JitPack", "groovy"),
         code_block(readme, "## Quick start", "kotlin"),
     )
     guide_source = walkthrough_source(guide)

@@ -341,6 +341,8 @@ versions and other V2 endpoints is unverified.
 
 ## Installation
 
+### JitPack
+
 Version `2.1.2` requires JDK 21. Add RxJava 2 explicitly because the release
 exposes its types without declaring it as a compile dependency.
 
@@ -355,6 +357,31 @@ repositories {
 dependencies {
     implementation 'com.github.circleci-tools:circleci:2.1.2'
     implementation 'io.reactivex.rxjava2:rxjava:2.2.21'
+}
+```
+
+### Build from source
+
+To use the RxJava 3 build from `master`, clone this repository and run the
+Gradle wrapper from its root with JDK 21:
+
+```sh
+./gradlew publishToMavenLocal currentVersion
+```
+
+In your Kotlin/JVM application, configure the JDK 21 toolchain and add the
+local publication using the version reported by `currentVersion`:
+
+```groovy
+kotlin {
+    jvmToolchain(21)
+}
+repositories {
+    mavenLocal()
+    mavenCentral()
+}
+dependencies {
+    implementation 'com.github.circleci-tools:circleci:<version>'
 }
 ```
 
