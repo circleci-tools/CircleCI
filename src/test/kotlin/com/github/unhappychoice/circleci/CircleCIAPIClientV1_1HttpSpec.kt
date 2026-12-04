@@ -95,10 +95,17 @@ object CircleCIAPIClientV1_1HttpSpec: Spek({
     val checkoutKeysPath = "/api/v1.1/project/github/octocat/example/checkout-key"
     val checkoutKeyBody = legacyHttpFixture("checkout_key.json")
 
-    test("#getCheckoutKeys() should decode each issuance time") {
+    test("#getCheckoutKeys() should omit the query and decode each issuance time") {
       withResponse(200, legacyHttpFixture("checkout_keys.json"), path = checkoutKeysPath) { client ->
         val keys = client.getCheckoutKeys("github", "octocat", "example").blockingSingle()
         assertEquals(listOf("2024-07-11T12:00:00Z", "2024-07-10T12:00:00Z"), keys.map { it.created_at })
+      }
+    }
+
+    test("#getCheckoutKeys() should send the requested digest") {
+      withResponse(200, "[]", path = "$checkoutKeysPath?digest=sha256") { client ->
+        val keys = client.getCheckoutKeys("github", "octocat", "example", digest = "sha256").blockingSingle()
+        assertEquals(0, keys.size)
       }
     }
 

@@ -71,6 +71,13 @@ class MockCircleCIAPIClientV1_1: CircleCIAPIClientV1_1 {
         return Observable.just(listOf(createMockCheckoutKey()))
     }
 
+    override fun getCheckoutKeys(
+        vcsType: String,
+        userName: String,
+        project: String,
+        digest: String?
+    ): Observable<List<CheckoutKey>> = getCheckoutKeys(vcsType, userName, project)
+
     override fun createCheckoutKey(vcsType: String, userName: String, project: String, request: CreateCheckoutKeyRequest): Observable<CheckoutKey> {
         return Observable.just(createMockCheckoutKey())
     }

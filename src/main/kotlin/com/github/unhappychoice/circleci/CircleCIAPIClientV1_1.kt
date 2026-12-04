@@ -191,6 +191,15 @@ interface CircleCIAPIClientV1_1 : LegacyRequests {
         @Path("project") project: String
     ): Observable<List<CheckoutKey>>
 
+    /** Lists checkout keys. Pass `sha256` to request SHA-256 fingerprints. */
+    @GET("project/{vcs-type}/{username}/{project}/checkout-key")
+    fun getCheckoutKeys(
+        @Path("vcs-type") vcsType: String,
+        @Path("username") userName: String,
+        @Path("project") project: String,
+        @Query("digest") digest: String?
+    ): Observable<List<CheckoutKey>>
+
     /**
      * POST: /project/:vcs-type/:username/:project/checkout-key
      *
