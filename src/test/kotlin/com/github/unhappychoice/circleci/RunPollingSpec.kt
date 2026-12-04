@@ -1,6 +1,7 @@
 package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v3.request.TriggerRunRequest
+import com.github.unhappychoice.circleci.v3.response.ProjectListResponse
 import com.github.unhappychoice.circleci.v3.response.RunListResponse
 import com.github.unhappychoice.circleci.v3.response.RunResponse
 import com.github.unhappychoice.circleci.v3.response.TriggerRunResponse
@@ -243,6 +244,12 @@ object RunPollingSpec : Spek({
 private class RunPollingClient(vararg responses: Observable<RunResponse>) : CircleCIAPIClientV3 {
     val requestedIds = mutableListOf<String>()
     private val pendingResponses = responses.iterator()
+
+    override fun listOrganizationProjects(organizationId: String, pageSize: Int?, cursor: String?): Observable<ProjectListResponse> =
+        error("Unexpected listOrganizationProjects call")
+
+    override fun listFollowedProjects(pageSize: Int?, cursor: String?): Observable<ProjectListResponse> =
+        error("Unexpected listFollowedProjects call")
 
     override fun triggerRun(request: TriggerRunRequest, projectId: String?): Observable<TriggerRunResponse> =
         error("Unexpected triggerRun call")
