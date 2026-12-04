@@ -96,7 +96,52 @@ object CircleCIAPIClientV3HttpSpec : Spek({
 
             val expected = RunResponse(RunResponse.Data(runId, RunResponse.Attributes("ended", "succeeded")))
             assertEquals(expected, response)
+            assertNull(response.data.branch)
+            assertNull(response.data.tag)
+            assertNull(response.data.revision)
             assertRequest(server.takeRequest(5, SECONDS)!!, "GET", "/api/v3/runs/$runId")
+        }
+    }
+
+    test("preserves tag and revision in list and detail responses") {
+        MockWebServer().use { server ->
+            server.start()
+            val vcs = """{"tag":"v2.0.0","revision":"abc123"}"""
+            server.enqueue(runPage(vcs, "{}"))
+            server.enqueue(MockResponse(body = """
+                {"data":{"id":"$runId","attributes":{"phase":"ended","current_outcome":"succeeded"},
+                "references":{"event":{"attributes":{"vcs":$vcs}}}}}
+            """.trimIndent()))
+            val client = server.client()
+            val summary = client.listMyRuns().blockingSingle().data.first()
+            val detail = client.getRun(runId).blockingSingle().data
+
+            assertEquals("v2.0.0", summary.tag)
+            assertEquals("abc123", summary.revision)
+            assertNull(summary.branch)
+            assertEquals("v2.0.0", detail.tag)
+            assertEquals("abc123", detail.revision)
+            assertNull(detail.branch)
+        }
+    }
+
+    mapOf(
+        "missing event" to "{}",
+        "missing event attributes" to """{"event":{}}""",
+        "missing VCS refs" to """{"event":{"attributes":{}}}"""
+    ).forEach { (scenario, references) ->
+        test("returns null VCS refs in run details with $scenario") {
+            MockWebServer().use { server ->
+                server.start()
+                server.enqueue(MockResponse(body = """
+                    {"data":{"id":"$runId","attributes":{"phase":"queued"},"references":$references}}
+                """.trimIndent()))
+                val detail = server.client().getRun(runId).blockingSingle().data
+
+                assertNull(detail.branch)
+                assertNull(detail.tag)
+                assertNull(detail.revision)
+            }
         }
     }
 
@@ -247,6 +292,7 @@ object CircleCIAPIClientV3HttpSpec : Spek({
 
             assertRequest(server.takeRequest(5, SECONDS)!!, "GET", "/api/v3/runs?filter%5Buser_id%5D=me")
             assertNull(response.data.first().branch)
+            assertNull(response.data.first().tag)
             assertNull(response.data.first().revision)
             assertNull(response.page.next)
         }
