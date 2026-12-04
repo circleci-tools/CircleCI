@@ -10,8 +10,8 @@ import kotlinx.coroutines.rx3.awaitSingle
 /**
  * Suspends until this [Observable] emits its single item, matching the semantics of
  * [Observable.blockingSingle] used by synchronous callers: every client method in this
- * library emits exactly one item on success. Direct asynchronous client calls enqueue on
- * subscription. Other subscriptions share a pool of eight workers.
+ * library emits exactly one item on success. Direct asynchronous client calls schedule request creation and enqueue
+ * on the RxJava I/O scheduler. Other subscriptions share a pool of eight workers.
  * Cancelling the calling coroutine disposes the subscription, stopping the in-flight HTTP call.
  */
 suspend fun <T : Any> Observable<T>.await(): T =
@@ -19,8 +19,8 @@ suspend fun <T : Any> Observable<T>.await(): T =
 
 /**
  * Suspends until this [Completable] completes, matching the semantics of
- * [Completable.blockingAwait] used by synchronous callers. Direct asynchronous client calls enqueue on
- * subscription. Other subscriptions share a pool of eight workers.
+ * [Completable.blockingAwait] used by synchronous callers. Direct asynchronous client calls schedule request creation and enqueue
+ * on the RxJava I/O scheduler. Other subscriptions share a pool of eight workers.
  * Cancelling the calling coroutine disposes the subscription, stopping the in-flight HTTP call.
  */
 suspend fun Completable.await() =
