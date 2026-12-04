@@ -1,37 +1,46 @@
 # Getting Started
 
 This walks through adding the library to a Gradle project and calling a few
-V2 endpoints end to end. See the [README](../README.md) for the shortest
+V2 endpoints end to end. See the [README](https://github.com/circleci-tools/CircleCI/blob/master/README.md) for the shortest
 possible quick start.
 
 ## Install
 
-Add the JitPack repository and the dependency. Use version `2.1.2` for a
-release build (RxJava 2 observables), or depend on a commit from `master` for
-RxJava 3 observables, the asynchronous and CircleCI Server factories, and the
-API v3 client.
+Use JDK 21 in your Kotlin/JVM Gradle project. Resolve CircleCI from JitPack
+and RxJava 2 from Maven Central. Declare RxJava 2 explicitly because version
+`2.1.2` exposes its types without declaring it as a compile dependency.
+A build from `master` uses RxJava 3 and also provides the asynchronous and
+CircleCI Server factories and the API v3 client.
 
 Groovy DSL (`build.gradle`):
 
 ```groovy
-allprojects {
-    repositories {
-        maven { url "https://jitpack.io" }
-    }
+kotlin {
+    jvmToolchain(21)
+}
+repositories {
+    mavenCentral()
+    maven { url = uri("https://jitpack.io") }
 }
 dependencies {
     implementation 'com.github.circleci-tools:circleci:2.1.2'
+    implementation 'io.reactivex.rxjava2:rxjava:2.2.21'
 }
 ```
 
 Kotlin DSL (`build.gradle.kts`):
 
 ```kotlin
+kotlin {
+    jvmToolchain(21)
+}
 repositories {
+    mavenCentral()
     maven("https://jitpack.io")
 }
 dependencies {
     implementation("com.github.circleci-tools:circleci:2.1.2")
+    implementation("io.reactivex.rxjava2:rxjava:2.2.21")
 }
 ```
 
@@ -52,12 +61,18 @@ any of the snippets below.
 
 ```kotlin
 import com.github.unhappychoice.circleci.CircleCIAPIClient
+import com.github.unhappychoice.circleci.v2.request.TriggerNewPipelineRequest
 
-val token = requireNotNull(System.getenv("CIRCLECI_TOKEN"))
-val api = CircleCIAPIClient(token)
-val me = api.clientV2().getMe().blockingFirst()
-println("Authenticated as ${me.login}")
+fun main() {
+    val token = requireNotNull(System.getenv("CIRCLECI_TOKEN"))
+    val api = CircleCIAPIClient(token)
+    val me = api.clientV2().getMe().blockingFirst()
+    println("Authenticated as ${me.login}")
+}
 ```
+
+Paste the snippets from steps 2 through 5 in order inside `main()`, immediately
+before its closing brace. Keep the imports at the top of the file.
 
 ### 2. Look up a project
 
@@ -85,8 +100,6 @@ pipelines.items.forEach { pipeline ->
 ### 4. Trigger a new pipeline
 
 ```kotlin
-import com.github.unhappychoice.circleci.v2.request.TriggerNewPipelineRequest
-
 val triggered = api.clientV2()
     .triggerNewPipeline("gh/my-org/my-project", TriggerNewPipelineRequest(branch = "main"))
     .blockingFirst()

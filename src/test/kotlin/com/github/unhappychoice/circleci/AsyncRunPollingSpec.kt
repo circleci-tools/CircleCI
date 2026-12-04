@@ -1,5 +1,6 @@
 package com.github.unhappychoice.circleci
 
+import io.reactivex.rxjava3.disposables.CompositeDisposable
 import io.reactivex.rxjava3.schedulers.Schedulers
 import io.reactivex.rxjava3.schedulers.TestScheduler
 import mockwebserver3.Dispatcher
@@ -7,13 +8,19 @@ import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
 import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.EventListener
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.spekframework.spek2.Spek
 import retrofit2.HttpException
+import java.io.IOException
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit.SECONDS
 import java.util.concurrent.TimeoutException
@@ -26,6 +33,51 @@ object AsyncRunPollingSpec : Spek({
     listOf("global", "per-host").forEach { limit ->
         test("expired and disposed async polls stay out of the dispatcher at its $limit limit") {
             verifySaturatedDispatcher(globalLimit = limit == "global")
+        }
+    }
+
+    test("a regular request can take the slot before a queued poll reaches its final deadline check") {
+        val elapsed = AtomicLong()
+        val timers = TestScheduler()
+        val releaseFirst = CountDownLatch(1)
+        val subscriptions = CompositeDisposable()
+        val transport = OkHttpClient.Builder()
+            .dispatcher(okhttp3.Dispatcher().apply { maxRequests = 1 })
+            .eventListener(object : EventListener() {
+                override fun callStart(call: Call) {
+                    if (call.request().url.encodedPath == "/api/v2/pipeline/next/workflow") {
+                        elapsed.set(1.seconds.inWholeNanoseconds)
+                    }
+                }
+            }).build()
+        MockWebServer().use { server ->
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    if (request.target == "/api/v2/pipeline/held/workflow") releaseFirst.await(10, SECONDS)
+                    return MockResponse(body = """{"items":[],"next_page_token":null}""")
+                }
+            }
+            server.start()
+            val api = CircleCIAPIClient.async("test-token", server.url("/api/").toString(), transport)
+            val v2 = api.clientV2()
+            try {
+                v2.getPipelineWorkflows("held").test().also(subscriptions::add)
+                assertEquals("/api/v2/pipeline/held/workflow", server.takeRequest(5, SECONDS)?.target)
+                val poll = api.clientV3().waitForRun(
+                    "expired", 1.minutes, 1.seconds, Schedulers.trampoline(), timers, nanoTime = elapsed::get
+                ).test().also(subscriptions::add)
+                val next = v2.getPipelineWorkflows("next").test().also(subscriptions::add)
+                releaseFirst.countDown()
+
+                assertEquals("/api/v2/pipeline/next/workflow", server.takeRequest(5, SECONDS)?.target)
+                next.awaitDone(5, SECONDS).assertComplete().assertValueCount(1)
+                poll.awaitDone(5, SECONDS).assertFailure(TimeoutException::class.java)
+                assertEquals(0L, timers.now(SECONDS))
+                assertEquals(2, server.requestCount)
+            } finally {
+                releaseFirst.countDown()
+                subscriptions.dispose()
+            }
         }
     }
 
@@ -65,7 +117,25 @@ object AsyncRunPollingSpec : Spek({
             val clone = original.clone()
             original.cancel()
 
+            assertFalse(clone.isExecuted())
             clone.execute().use { assertTrue(it.isSuccessful) }
+            assertTrue(clone.isExecuted())
+            assertThrows(IllegalStateException::class.java) { clone.execute().close() }
+
+            val failure = CompletableFuture<IOException>()
+            val callback = object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    failure.complete(e)
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    response.close()
+                    failure.completeExceptionally(AssertionError("Canceled call received a response"))
+                }
+            }
+            original.enqueue(callback)
+            assertEquals("Canceled", failure.get(5, SECONDS).message)
+            assertThrows(IllegalStateException::class.java) { original.enqueue(callback) }
             assertTrue(original.isCanceled())
             assertEquals("/api/v3/runs/cloned", server.takeRequest(5, SECONDS)?.target)
         }

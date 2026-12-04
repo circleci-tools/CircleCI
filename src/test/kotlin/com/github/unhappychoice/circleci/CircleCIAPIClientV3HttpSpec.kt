@@ -4,6 +4,7 @@ import com.github.unhappychoice.circleci.v3.request.TriggerRunRequest
 import com.github.unhappychoice.circleci.v3.response.RunError
 import com.github.unhappychoice.circleci.v3.response.RunListResponse
 import com.github.unhappychoice.circleci.v3.response.RunResponse
+import com.github.unhappychoice.circleci.v3.response.RunWarning
 import com.google.gson.JsonParser
 import com.google.gson.JsonSyntaxException
 import mockwebserver3.MockResponse
@@ -98,7 +99,53 @@ object CircleCIAPIClientV3HttpSpec : Spek({
             assertEquals("succeeded", response.data.attributes.currentOutcome)
             assertEquals(2147483648L, response.data.attributes.number)
             assertEquals("2026-11-30T00:00:00Z", response.data.attributes.createdAt)
+            assertNull(response.data.branch)
+            assertNull(response.data.tag)
+            assertNull(response.data.revision)
             assertRequest(server.takeRequest(5, SECONDS)!!, "GET", "/api/v3/runs/$runId")
+        }
+    }
+
+    test("preserves tag and revision in list and detail responses") {
+        MockWebServer().use { server ->
+            server.start()
+            val vcs = """{"tag":"v2.0.0","revision":"abc123"}"""
+            server.enqueue(runPage(vcs, "{}"))
+            server.enqueue(MockResponse(body = """
+                {"data":{"id":"$runId","attributes":{"phase":"ended","current_outcome":"succeeded"},
+                "references":{"event":{"attributes":{"vcs":$vcs}}}}}
+            """.trimIndent()))
+            val client = server.client()
+            val summary = client.listMyRuns().blockingSingle().data.first()
+            val detail = client.getRun(runId).blockingSingle().data
+
+            assertEquals("v2.0.0", summary.tag)
+            assertEquals("abc123", summary.revision)
+            assertNull(summary.branch)
+            assertEquals("v2.0.0", detail.tag)
+            assertEquals("abc123", detail.revision)
+            assertNull(detail.branch)
+        }
+    }
+
+    mapOf(
+        "missing event" to "{}",
+        "missing event attributes" to """{"event":{}}""",
+        "missing VCS refs" to """{"event":{"attributes":{}}}"""
+    ).forEach { (scenario, references) ->
+        test("returns null VCS refs in run details with $scenario") {
+            MockWebServer().use { server ->
+                server.start()
+                server.enqueue(MockResponse(body = """
+                    {"data":{"id":"$runId","attributes":{"phase":"queued"},"references":$references}}
+                """.trimIndent()))
+                val detail = server.client().getRun(runId).blockingSingle().data
+
+                assertEquals(RunResponse.Attributes("queued", null), detail.attributes)
+                assertNull(detail.branch)
+                assertNull(detail.tag)
+                assertNull(detail.revision)
+            }
         }
     }
 
@@ -119,7 +166,10 @@ object CircleCIAPIClientV3HttpSpec : Spek({
             server.enqueue(run("ended", "\"errored\"", diagnosticErrorsJson))
             val attributes = server.client().getRun(runId).blockingSingle().data.attributes
 
-            val expected = RunResponse.Attributes("ended", "errored", diagnosticErrors, "2026-11-30T00:00:00Z", 2147483648L)
+            val expected = RunResponse.Attributes(
+                "ended", "errored", diagnosticErrors,
+                createdAt = "2026-11-30T00:00:00Z", number = 2147483648L
+            )
             assertEquals(expected, attributes)
         }
     }
@@ -151,6 +201,25 @@ object CircleCIAPIClientV3HttpSpec : Spek({
         }
     }
 
+    listOf(
+        Triple("populated", diagnosticWarningsJson, diagnosticWarnings),
+        Triple("omitted", null, null),
+        Triple("null", "null", null),
+        Triple("empty", "[]", emptyList<RunWarning>())
+    ).forEach { (scenario, warnings, expected) ->
+        test("decodes run details and listings with $scenario warnings") {
+            MockWebServer().use { server ->
+                server.start()
+                server.enqueue(run("ended", "\"succeeded\"", warnings = warnings))
+                server.enqueue(runPage("null", "{}", warnings = warnings))
+                val client = server.client()
+
+                assertEquals(expected, client.getRun(runId).blockingSingle().data.attributes.warnings)
+                assertEquals(expected, client.listProjectRuns(projectId).blockingSingle().data.first().attributes.warnings)
+            }
+        }
+    }
+
     test("getRun exposes the HTTP status and body when rate limited") {
         MockWebServer().use { server ->
             server.start()
@@ -177,7 +246,10 @@ object CircleCIAPIClientV3HttpSpec : Spek({
             server.start()
             server.enqueue(run("started", "\"failed\""))
             server.enqueue(run("ended", "\"errored\"", diagnosticErrorsJson))
-            val attributes = RunResponse.Attributes("ended", "errored", diagnosticErrors, "2026-11-30T00:00:00Z", 2147483648L)
+            val attributes = RunResponse.Attributes(
+                "ended", "errored", diagnosticErrors,
+                createdAt = "2026-11-30T00:00:00Z", number = 2147483648L
+            )
             val expected = RunResponse(RunResponse.Data(runId, attributes))
 
             server.client().waitForRun(runId, 1.milliseconds, 5.seconds)
@@ -232,6 +304,7 @@ object CircleCIAPIClientV3HttpSpec : Spek({
 
             assertRequest(server.takeRequest(5, SECONDS)!!, "GET", "/api/v3/runs?filter%5Buser_id%5D=me")
             assertNull(response.data.first().branch)
+            assertNull(response.data.first().tag)
             assertNull(response.data.first().revision)
             assertNull(response.page.next)
         }
@@ -293,6 +366,20 @@ private val diagnosticErrors = listOf(
     RunError("checkout", "Revision unavailable")
 )
 
+private val diagnosticWarningsJson = """
+    [
+      {"type":"config","message":"Check the configuration","description":"Update the config","url":"https://example.com/config"},
+      {"type":"checkout","message":"Check the revision","description":null,"url":null},
+      {"type":"pipeline","message":"Check the pipeline"}
+    ]
+""".trimIndent()
+
+private val diagnosticWarnings = listOf(
+    RunWarning("config", "Check the configuration", "Update the config", "https://example.com/config"),
+    RunWarning("checkout", "Check the revision"),
+    RunWarning("pipeline", "Check the pipeline")
+)
+
 private fun MockWebServer.client() = CircleCIAPIClient("test-token", url("/api/").toString()).clientV3()
 
 private fun createdRun() = MockResponse(
@@ -312,21 +399,21 @@ private fun createdRun() = MockResponse(
     """.trimIndent()
 )
 
-private fun run(phase: String, outcome: String, errors: String? = null) = MockResponse(
+private fun run(phase: String, outcome: String, errors: String? = null, warnings: String? = null) = MockResponse(
     body = """
         {"data":{"id":"$runId","attributes":{
             "phase":"$phase","current_outcome":$outcome,"number":2147483648,
-            "created_at":"2026-11-30T00:00:00Z"${errorsField(errors)}
+            "created_at":"2026-11-30T00:00:00Z"${diagnosticFields(errors, warnings)}
         }}}
     """.trimIndent()
 )
 
-private fun runPage(vcs: String, page: String, errors: String? = null) = MockResponse(
+private fun runPage(vcs: String, page: String, errors: String? = null, warnings: String? = null) = MockResponse(
     body = """
     {
       "data": [{
         "id": "$runId",
-        "attributes": {"phase":"queued","current_outcome":null,"created_at":"2026-11-18T00:00:00Z","number":2147483648${errorsField(errors)}},
+        "attributes": {"phase":"queued","current_outcome":null,"created_at":"2026-11-18T00:00:00Z","number":2147483648${diagnosticFields(errors, warnings)}},
         "references": {
           "event":{"attributes":{"vcs":$vcs}},
           "project":{"id":"$projectId"},
@@ -343,7 +430,8 @@ private fun runPage(vcs: String, page: String, errors: String? = null) = MockRes
     """.trimIndent()
 )
 
-private fun errorsField(errors: String?) = errors?.let { ""","errors":$it""" }.orEmpty()
+private fun diagnosticFields(errors: String?, warnings: String?) =
+    errors?.let { ""","errors":$it""" }.orEmpty() + warnings?.let { ""","warnings":$it""" }.orEmpty()
 
 private fun assertRequest(request: RecordedRequest, method: String, path: String) {
     assertEquals(method, request.method)

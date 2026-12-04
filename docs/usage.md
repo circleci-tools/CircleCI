@@ -1,6 +1,6 @@
 # Usage and API Reference
 
-See the [README](../README.md) for runnable examples (quick start, asynchronous calls,
+See the [README](https://github.com/circleci-tools/CircleCI/blob/master/README.md) for runnable examples (quick start, asynchronous calls,
 API v3 runs, artifact downloads, CircleCI Server) and [Getting Started](getting-started.md)
 for a longer walkthrough that looks up a project, triggers a pipeline, and reads back its
 workflows. This page indexes what each client exposes so you can find the right method
@@ -8,14 +8,14 @@ before reading its Retrofit declaration.
 
 ## Entry points
 
-[`CircleCIAPIClient(token)`](../src/main/kotlin/com/github/unhappychoice/circleci/CircleCIAPIClient.kt)
+[`CircleCIAPIClient(token)`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/CircleCIAPIClient.kt)
 and `CircleCIAPIClient.async(token)` construct every client below for CircleCI Cloud.
 `CircleCIAPIClient.server(token, instanceUrl)` and `.serverAsync(token, instanceUrl)`
-return a [`CircleCIServerClient`](../src/main/kotlin/com/github/unhappychoice/circleci/CircleCIServerClient.kt)
+return a [`CircleCIServerClient`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/CircleCIServerClient.kt)
 for the specified instance.
 
-- `clientV2()` — [`CircleCIAPIClientV2`](../src/main/kotlin/com/github/unhappychoice/circleci/CircleCIAPIClientV2.kt), the current API.
-- `clientV3()` — [`CircleCIAPIClientV3`](../src/main/kotlin/com/github/unhappychoice/circleci/CircleCIAPIClientV3.kt), triggering and polling pipeline runs.
+- `clientV2()` — [`CircleCIAPIClientV2`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/CircleCIAPIClientV2.kt), the current API.
+- `clientV3()` — [`CircleCIAPIClientV3`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/CircleCIAPIClientV3.kt), triggering and polling pipeline runs.
 - `client()` and `client1_1()` / `clinet1_1()` — deprecated V1 and V1.1 clients, kept for existing callers.
 
 Request bodies live under `v1/request`, `v2/request`, and `v3/request`; responses live
@@ -45,8 +45,14 @@ the CircleCI API v2 resource of the same name:
 - **Webhook** — get, list, create, update, and delete webhooks.
 - **Workflow** — get a workflow, list its jobs, cancel or rerun it, and approve a job.
 
-Read the method's Retrofit annotations in the source file for its exact path, query
-parameters, and request/response types.
+For the exact HTTP path and query parameters, follow the method to the overload
+that carries the Retrofit annotations. Some convenience overloads in the internal
+`CircleCIAPIClientV2Service` interface at the bottom of the same file delegate to
+a shared route. For example, `getJobArtifacts(projectSlug, jobNumber)` calls the
+overload with `pageToken = null` to fetch the first page. Pass the response's
+`nextPageToken` to that overload to fetch the next page when a token is present.
+For `getOrganizationGroups(orgId, pageToken, limit)`, the annotated declaration
+is on `CircleCIAPIClientV2Service` itself.
 
 ### V2 pipeline numbers on master
 
@@ -74,7 +80,7 @@ To keep using the project-scoped endpoint, switch to
 
 ### Verifying webhook signatures
 
-[`isValidSignature`](../src/main/kotlin/com/github/unhappychoice/circleci/WebhookSignatureVerifier.kt)
+[`isValidSignature`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/WebhookSignatureVerifier.kt)
 checks a CircleCI outbound webhook delivery against the `signing-secret` used when the
 webhook was created with `CreateWebhookRequest` or `UpdateWebhookRequest`. Pass the raw
 request body bytes and the `circleci-signature` header CircleCI sends with each delivery:
@@ -94,15 +100,23 @@ throwing. `payload` must be the exact bytes CircleCI sent, before any re-encodin
 
 `CircleCIAPIClientV3` covers CircleCI Cloud pipeline runs: `triggerRun`, `getRun`,
 `listProjectRuns`, and `listMyRuns`. The
-[`waitForRun`](../src/main/kotlin/com/github/unhappychoice/circleci/RunPolling.kt)
+[`waitForRun`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/RunPolling.kt)
 extension polls `getRun` until a run ends; see the README's "CircleCI Cloud API v3"
 section for its polling and concurrency behavior.
 
+### Reading VCS refs on master
+
+Each `RunSummary` from `listProjectRuns` or `listMyRuns` exposes `branch`, `tag`,
+and `revision`. The `data` returned by `getRun` and `waitForRun` exposes the same
+properties. Read them to identify the branch or tag and commit revision reported
+for the run. Each property is nullable and returns `null` when its value is absent
+from the response.
+
 ## Coroutines
 
-[`Coroutines.kt`](../src/main/kotlin/com/github/unhappychoice/circleci/Coroutines.kt) adds
-`suspend fun <T : Any> Observable<T>.await(): T` and `suspend fun Completable.await()`
-extension functions, additive to the RxJava3 API returned by every client method. See the
+[`Coroutines.kt`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/Coroutines.kt) adds
+`suspend fun <T : Any> Observable<T>.await(): T` to await a single response value and
+`suspend fun Completable.await()` to await completion without a response value. See the
 README's "Coroutines on master" section for an example and cancellation semantics.
 
 ## CircleCI Server
@@ -111,13 +125,13 @@ README's "Coroutines on master" section for an example and cancellation semantic
 the returned client. It also exposes `downloadArtifact(artifact, consume)`, which
 streams the artifact to your callback and returns the callback's result as a
 `Single<T>`. Use `server()` for synchronous V2 subscriptions and `serverAsync()`
-for asynchronous ones. See the [CircleCI Server examples](../README.md#circleci-server-on-master)
+for asynchronous ones. See the [CircleCI Server examples](https://github.com/circleci-tools/CircleCI/blob/master/README.md#circleci-server-on-master)
 for workflow jobs and artifact downloads.
 
 ## V1 and V1.1 (deprecated)
 
-[`CircleCIAPIClientV1`](../src/main/kotlin/com/github/unhappychoice/circleci/CircleCIAPIClientV1.kt)
-and [`CircleCIAPIClientV1_1`](../src/main/kotlin/com/github/unhappychoice/circleci/CircleCIAPIClientV1_1.kt)
+[`CircleCIAPIClientV1`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/CircleCIAPIClientV1.kt)
+and [`CircleCIAPIClientV1_1`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/CircleCIAPIClientV1_1.kt)
 cover legacy builds (trigger, retry, cancel, list by project or branch), artifacts, SSH
 and Heroku keys, checkout keys, environment variables, test metadata, and legacy
 pipeline triggering. Use `clientV2()` for new code; see the README's "Legacy SSH key
@@ -152,6 +166,6 @@ at the call site.
 
 ## Downloading artifacts
 
-[`CircleCIAPIClient.downloadArtifact`](../src/main/kotlin/com/github/unhappychoice/circleci/ArtifactDownloader.kt)
+[`CircleCIAPIClient.downloadArtifact`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/ArtifactDownloader.kt)
 streams a V2 `Artifact` to a callback. See the README's "Download a V2 job
 artifact" section for pagination and the redirect and authentication rules it follows.

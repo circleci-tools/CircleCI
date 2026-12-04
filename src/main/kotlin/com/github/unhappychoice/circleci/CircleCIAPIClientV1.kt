@@ -6,27 +6,12 @@ import io.reactivex.rxjava3.core.Completable
 import io.reactivex.rxjava3.core.Observable
 import retrofit2.http.*
 
-interface CircleCIAPIClientV1 {
-  /**
-   * GET: /me
-   *
-   * Provides information about the signed in user.
-   */
-  @GET("me")
-  fun getMe(): Observable<User>
-
-  /**
-   * GET: /projects
-   *
-   * Lists the projects you follow on CircleCI. See [Project.branches] for Cloud branch data availability.
-   */
-  @GET("projects")
-  fun getProjects(): Observable<List<Project>>
-
+interface CircleCIAPIClientV1 : LegacyRequests {
   /**
    * GET: /project/:username/:project
    *
-   * Build summary for each of the last 30 builds for a single git repo.
+   * Returns summaries for up to 20 recent builds for the project by default (`offset=0&limit=20`).
+   * Call `getProjectBuilds(userName, project, limit = 30)` to request up to 30 builds.
    */
   @GET("project/{username}/{project}")
   fun getProjectBuilds(
@@ -37,9 +22,10 @@ interface CircleCIAPIClientV1 {
   ): Observable<List<Build>>
 
   /**
-   * GET: /project/:username/:project
+   * GET: /project/:username/:project/tree/:branch
    *
-   * Build summary for each of the last 30 builds for a single git repo.
+   * Returns summaries for up to 20 recent builds for the branch by default (`offset=0&limit=20`).
+   * Call `getBranchBuilds(userName, project, branch, limit = 30)` to request up to 30 builds.
    */
   @GET("project/{username}/{project}/tree/{branch}")
   fun getBranchBuilds(
@@ -51,13 +37,14 @@ interface CircleCIAPIClientV1 {
   ): Observable<List<Build>>
 
   /**
-   * GET: /recent-builds
-   *
-   * Returns build summaries ordered by `build_num`. Calling `getRecentBuilds()` sends `limit=20`,
-   * requesting up to 20 builds. Call `getRecentBuilds(limit = 30)` to request up to 30 builds.
+   * Returns build summaries ordered by `build_num`. Calling `getRecentBuilds()` requests up to 20 builds.
+   * Call `getRecentBuilds(limit = 30)` to request up to 30 builds.
    */
-  @GET("recent-builds")
-  fun getRecentBuilds(@Query("offset") offset: Int = 0, @Query("limit") limit: Int = 20): Observable<List<Build>>
+  @GET(LEGACY_RECENT_BUILDS_ROUTE)
+  fun getRecentBuilds(
+    @Query(LEGACY_RECENT_BUILDS_OFFSET_QUERY) offset: Int = LEGACY_RECENT_BUILDS_OFFSET,
+    @Query(LEGACY_RECENT_BUILDS_LIMIT_QUERY) limit: Int = LEGACY_RECENT_BUILDS_LIMIT
+  ): Observable<List<Build>>
 
   /**
    * GET: /project/:username/:project/:build_num
@@ -155,7 +142,7 @@ interface CircleCIAPIClientV1 {
   fun deleteCache(
     @Path("username") userName: String,
     @Path("project") project: String
-  ): Observable<Unit>
+  ): Completable
 
   /**
    * POST: /project/:username/:project/ssh-key
@@ -214,7 +201,7 @@ interface CircleCIAPIClientV1 {
     @Path("username") userName: String,
     @Path("project") project: String,
     @Path("fingerprint") fingerprint: String
-  ): Observable<Unit>
+  ): Completable
 
   /**
    * POST: /user/ssh-key
@@ -327,5 +314,5 @@ interface CircleCIAPIClientV1 {
     @Path("username") userName: String,
     @Path("project") project: String,
     @Path("name") name: String
-  ): Observable<Unit>
+  ): Completable
 }
