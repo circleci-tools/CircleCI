@@ -26,7 +26,7 @@ internal class AsyncRunPolls(private val dispatcher: Dispatcher, private val hos
 
     fun wrap(delegate: CircleCIAPIClientV3): CircleCIAPIClientV3 = object : CircleCIAPIClientV3 by delegate {
         override fun getRun(id: String): Observable<RunResponse> {
-            val pollingStopped = pollStopCondition.get() ?: return delegate.getRun(id)
+            val pollingStopped = RunPollContext.stopConditionFor(id) ?: return delegate.getRun(id)
             return admit(pollingStopped) { delegate.getRun(id) }
         }
     }
