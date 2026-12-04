@@ -1,6 +1,7 @@
 package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v3.request.TriggerRunRequest
+import com.github.unhappychoice.circleci.v3.response.ProjectListResponse
 import com.github.unhappychoice.circleci.v3.response.RunError
 import com.github.unhappychoice.circleci.v3.response.RunListResponse
 import com.github.unhappychoice.circleci.v3.response.RunResponse
@@ -263,6 +264,50 @@ object CircleCIAPIClientV3HttpSpec : Spek({
         }
     }
 
+    test("lists organization projects and retains the organization filter on the next page") {
+        MockWebServer().use { server ->
+            server.start()
+            val cursor = "org+/="
+            server.enqueue(projectPage(isFollowed = false, page = """{"next":"$cursor"}"""))
+            server.enqueue(MockResponse(body = """{"data":[],"page":{}}"""))
+            val client = server.client()
+            val first = client.listOrganizationProjects(organizationId).blockingSingle()
+            val path = "/api/v3/projects?filter%5Borg_id%5D=$organizationId"
+
+            assertRequest(server.takeRequest(5, SECONDS)!!, "GET", path)
+            assertEquals(listOf(expectedProject(isFollowed = false)), first.data)
+            assertEquals(ProjectListResponse.Page(cursor, null), first.page)
+
+            val second = client.listOrganizationProjects(organizationId, cursor = first.page.next).blockingSingle()
+            assertRequest(server.takeRequest(5, SECONDS)!!, "GET", "$path&page%5Bcursor%5D=org%2B%2F%3D")
+            assertEquals(emptyList<ProjectListResponse.ProjectSummary>(), second.data)
+            assertEquals(ProjectListResponse.Page(null, null), second.page)
+        }
+    }
+
+    test("lists followed projects and sends the next cursor with the same filter") {
+        MockWebServer().use { server ->
+            server.start()
+            val cursor = "next+/%2F=&? #"
+            server.enqueue(projectPage(isFollowed = true, page = """{"next":"$cursor","prev":null}"""))
+            server.enqueue(MockResponse(body = """{"data":[],"page":{"next":null,"prev":"back"}}"""))
+            val client = server.client()
+            val first = client.listFollowedProjects(pageSize = 5).blockingSingle()
+            val path = "/api/v3/projects?filter%5Bfollowing%5D=true&page%5Blimit%5D=5"
+
+            assertRequest(server.takeRequest(5, SECONDS)!!, "GET", path)
+            assertEquals(listOf(expectedProject(isFollowed = true)), first.data)
+            assertEquals(ProjectListResponse.Page(cursor, null), first.page)
+
+            val second = client.listFollowedProjects(pageSize = 5, cursor = first.page.next).blockingSingle()
+            val request = server.takeRequest(5, SECONDS)!!
+            assertRequest(request, "GET", "$path&page%5Bcursor%5D=next%2B%2F%252F%3D%26%3F%20%23")
+            assertEquals(cursor, request.url.queryParameter("page[cursor]"))
+            assertEquals(emptyList<ProjectListResponse.ProjectSummary>(), second.data)
+            assertEquals(ProjectListResponse.Page(null, "back"), second.page)
+        }
+    }
+
     test("lists project runs and follows the opaque next cursor") {
         MockWebServer().use { server ->
             server.start()
@@ -349,6 +394,7 @@ object CircleCIAPIClientV3HttpSpec : Spek({
     }
 })
 
+private const val organizationId = "44444444-4444-4444-8444-444444444444"
 private const val pipelineId = "11111111-1111-4111-8111-111111111111"
 private const val projectId = "22222222-2222-4222-8222-222222222222"
 private const val runId = "33333333-3333-4333-8333-333333333333"
@@ -378,6 +424,27 @@ private val diagnosticWarnings = listOf(
     RunWarning("config", "Check the configuration", "Update the config", "https://example.com/config"),
     RunWarning("checkout", "Check the revision"),
     RunWarning("pipeline", "Check the pipeline")
+)
+
+private fun expectedProject(isFollowed: Boolean) = ProjectListResponse.ProjectSummary(
+    projectId,
+    ProjectListResponse.Attributes("my-project", isFollowed),
+    ProjectListResponse.References(
+        ProjectListResponse.Organization(organizationId, ProjectListResponse.OrganizationAttributes("my-org"))
+    )
+)
+
+private fun projectPage(isFollowed: Boolean, page: String) = MockResponse(
+    body = """
+        {
+          "data": [{
+            "id": "$projectId",
+            "attributes": {"name": "my-project", "is_followed": $isFollowed},
+            "references": {"org": {"id": "$organizationId", "attributes": {"name": "my-org"}}}
+          }],
+          "page": $page
+        }
+    """.trimIndent()
 )
 
 private fun MockWebServer.client() = CircleCIAPIClient("test-token", url("/api/").toString()).clientV3()

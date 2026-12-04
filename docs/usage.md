@@ -104,6 +104,30 @@ throwing. `payload` must be the exact bytes CircleCI sent, before any re-encodin
 extension polls `getRun` until a run ends; see the README's "CircleCI Cloud API v3"
 section for its polling and concurrency behavior.
 
+### Discover projects and list their runs
+
+Use `listOrganizationProjects(organizationId)` with a CircleCI organization UUID
+or `listFollowedProjects()` for projects followed by the authenticated user.
+Both return `Observable<ProjectListResponse>`. Each project has an `id`,
+`attributes.name`, `attributes.isFollowed`, and a `references.org` entry.
+
+```kotlin
+val v3 = CircleCIAPIClient(token).clientV3()
+val projects = v3.listOrganizationProjects(organizationId, pageSize = 10).blockingSingle()
+projects.data.forEach { project ->
+    val runs = v3.listProjectRuns(project.id, pageSize = 10).blockingSingle()
+    println("${project.attributes.name}: ${runs.data.map { it.id }}")
+}
+val nextProjects = projects.page.next?.let { cursor ->
+    v3.listOrganizationProjects(organizationId, pageSize = 10, cursor = cursor).blockingSingle()
+}
+```
+
+Pass `page.next` or `page.prev` as an opaque `cursor` to the same listing method.
+CircleCI accepts up to 50 projects per page. A page can contain fewer projects
+than requested, so use a null `page.next` to detect the last page.
+See the [CircleCI API v3 projects reference](https://circleci.com/docs/api/v3#projects).
+
 ### Reading VCS refs on master
 
 Each `RunSummary` from `listProjectRuns` or `listMyRuns` exposes `branch`, `tag`,
@@ -144,8 +168,7 @@ Both v1 and v1.1 `getProjects()` deserialize the project listing into the shared
 December 1, 2026 UTC brownouts and removes it on December 7, 2026. Gson reads an
 omitted field as `null`, so treat it as unavailable branch data.
 
-For organization project listings, migrate to API v3
-(`GET /api/v3/projects?filter[org_id]=<org-id>`).
+For organization project listings, use [`listOrganizationProjects`](#discover-projects-and-list-their-runs).
 See [CircleCI's migration guidance](https://circleci.com/changelog/deprecation-of-branches-data-in-the-v1-and-v1-1-project-and-settings-apis/).
 
 ### Follow a project with V1.1
