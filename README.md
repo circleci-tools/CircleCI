@@ -270,6 +270,18 @@ the error handler. Update explicit return types and custom client overrides to
 `Completable` from `Observable<SSHKey>` for `addSshKey` and `Observable<Unit>`
 for `deleteSshKey`.
 
+### Legacy project deletions
+
+In V1 and V1.1, `deleteCache`, `deleteCheckoutKey`, and
+`deleteEnvironmentVariable` now return an RxJava 3 `Completable` instead of
+`Observable<Unit>`. Successful responses complete even when the body is empty
+(HTTP 200 or 204), and unsuccessful responses are delivered as HTTP errors.
+
+Replace `blockingSingle()` with `blockingAwait()` and use a completion callback
+in place of an item callback when subscribing. Coroutine callers can continue
+to use `await()`. Update explicit return types and custom client overrides to
+`Completable`.
+
 ### V2 context environment variables
 
 `addEnvironmentVariableToContext` returns `Observable<EnvironmentVariable>`.

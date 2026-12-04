@@ -179,7 +179,7 @@ interface CircleCIAPIClientV1_1 {
         @Path("vcs-type") vcsType: String,
         @Path("username") userName: String,
         @Path("project") project: String
-    ): Observable<Unit>
+    ): Completable
 
     /**
      * POST: /project/:vcs-type/:username/:project/ssh-key
@@ -243,7 +243,7 @@ interface CircleCIAPIClientV1_1 {
         @Path("username") userName: String,
         @Path("project") project: String,
         @Path("fingerprint") fingerprint: String
-    ): Observable<Unit>
+    ): Completable
 
     /**
      * POST: /user/ssh-key
@@ -364,5 +364,5 @@ interface CircleCIAPIClientV1_1 {
         @Path("username") userName: String,
         @Path("project") project: String,
         @Path("name") name: String
-    ): Observable<Unit>
+    ): Completable
 }
