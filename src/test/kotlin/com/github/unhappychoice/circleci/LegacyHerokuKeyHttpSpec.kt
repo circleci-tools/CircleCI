@@ -1,6 +1,6 @@
 package com.github.unhappychoice.circleci
 
-import io.reactivex.rxjava3.core.Observable
+import io.reactivex.rxjava3.core.Completable
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import okhttp3.OkHttpClient
@@ -21,7 +21,27 @@ import java.nio.charset.StandardCharsets.UTF_8
 object LegacyHerokuKeyHttpSpec : Spek({
   val key = "dummy-key +&=%"
 
-  fun checkEndpoint(version: String, addHerokuKey: (CircleCIAPIClient, String) -> Observable<Unit>) {
+  fun checkEndpoint(version: String, addHerokuKey: (CircleCIAPIClient, String) -> Completable) {
+    val path = "/api/$version/user/heroku-key"
+
+    listOf(200, 204).forEach { status ->
+      test("POST $path completes for an empty HTTP $status response") {
+        MockWebServer().use { server ->
+          server.start()
+          server.enqueue(MockResponse(code = status))
+          val client = CircleCIAPIClient("test-token", server.url("/api/").toString())
+
+          addHerokuKey(client, "test-key").test().assertResult()
+
+          assertEquals(1, server.requestCount)
+          val request = server.takeRequest()
+          assertEquals("POST", request.method)
+          assertEquals(path, request.target)
+          assertEquals("apikey=test-key", request.body?.utf8())
+        }
+      }
+    }
+
     test("$version sends the Heroku key as a form value and omits it from HTTP error diagnostics") {
       val certificate = HeldCertificate.Builder().addSubjectAlternativeName("localhost").build()
       val serverTls = HandshakeCertificates.Builder().heldCertificate(certificate).build()
@@ -31,15 +51,17 @@ object LegacyHerokuKeyHttpSpec : Spek({
       MockWebServer().use { server ->
         server.useHttps(serverTls.sslSocketFactory())
         server.start()
-        server.enqueue(MockResponse(code = 403))
+        val body = """{"message":"Forbidden"}"""
+        server.enqueue(MockResponse(code = 403, body = body))
         val client = CircleCIAPIClient("test-token", server.url("/api/").toString(), transport)
 
-        val error = assertThrows(HttpException::class.java) { addHerokuKey(client, key).blockingSingle() }
+        val error = assertThrows(HttpException::class.java) { addHerokuKey(client, key).blockingAwait() }
         assertEquals(403, error.code())
+        assertEquals(body, error.response()?.errorBody()?.string())
 
         val recorded = server.takeRequest()
         assertEquals("POST", recorded.method)
-        assertEquals("/api/$version/user/heroku-key", recorded.target)
+        assertEquals(path, recorded.target)
         assertEquals("application/x-www-form-urlencoded", recorded.headers["Content-Type"])
         val fields = requireNotNull(recorded.body).utf8().split('&').map { field ->
           val (name, value) = field.split('=', limit = 2)
@@ -80,5 +102,5 @@ object LegacyHerokuKeyHttpSpec : Spek({
 })
 
 private interface OtherHerokuService {
-  fun addHerokuKey(key: String): Observable<Unit>
+  fun addHerokuKey(key: String): Completable
 }
