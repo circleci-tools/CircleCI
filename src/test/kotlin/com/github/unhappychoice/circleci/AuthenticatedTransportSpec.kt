@@ -2,6 +2,7 @@ package com.github.unhappychoice.circleci
 
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import okhttp3.Cache
 import okhttp3.Headers.Companion.headersOf
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -14,6 +15,7 @@ import okio.buffer
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.spekframework.spek2.Spek
+import kotlin.io.path.createTempDirectory
 import java.util.concurrent.TimeUnit.SECONDS
 
 object AuthenticatedTransportSpec : Spek({
@@ -25,6 +27,54 @@ object AuthenticatedTransportSpec : Spek({
     fun OkHttpClient.withTestTls() = newBuilder()
         .sslSocketFactory(clientTls.sslSocketFactory(), clientTls.trustManager)
         .build()
+
+    test("V2 removes the token from cached response requests") {
+        val directory = createTempDirectory("circleci-response-cache").toFile()
+        try {
+            Cache(directory, 1024 * 1024L).use { cache ->
+                MockWebServer().use { origin ->
+                    origin.start()
+                    origin.enqueue(MockResponse(
+                        headers = headersOf("Cache-Control", "max-age=60", "Vary", "Circle-Token"),
+                        body = "cached",
+                    ))
+                    val client = api.okHttpV2.newBuilder().cache(cache).build()
+                    val request = Request.Builder().url(origin.url("/me")).build()
+
+                    client.newCall(request).execute().use { assertEquals("cached", it.body.string()) }
+                    client.newCall(request).execute().use { response ->
+                        assertEquals(200, response.code)
+                        assertEquals("cached", response.body.string())
+                        assertNull(response.request.header("Circle-Token"))
+                        assertNull(requireNotNull(response.cacheResponse).request.header("Circle-Token"))
+                    }
+                    assertEquals(1, origin.requestCount)
+                    assertEquals("test-token", origin.takeRequest(5, SECONDS)?.headers?.get("Circle-Token"))
+                }
+            }
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    test("V2 removes the token from the prior response after an OkHttp retry") {
+        MockWebServer().use { origin ->
+            origin.start()
+            origin.enqueue(MockResponse(code = 503, headers = headersOf("Retry-After", "0")))
+            origin.enqueue(MockResponse())
+            val request = Request.Builder().url(origin.url("/me")).build()
+
+            api.okHttpV2.newCall(request).execute().use { response ->
+                assertEquals(200, response.code)
+                val prior = requireNotNull(response.priorResponse)
+                assertEquals(503, prior.code)
+                assertNull(prior.request.header("Circle-Token"))
+            }
+            repeat(2) {
+                assertEquals("test-token", origin.takeRequest(5, SECONDS)?.headers?.get("Circle-Token"))
+            }
+        }
+    }
 
     test("V2 and V3 reuse an HTTPS connection with version-specific authentication") {
         MockWebServer().use { origin ->
