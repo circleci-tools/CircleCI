@@ -10,16 +10,17 @@ import org.spekframework.spek2.Spek
 
 object PolicyBundleAdapterSpec : Spek({
     val type = object : TypeToken<@JvmSuppressWildcards Map<String, List<Policy>>>() {}
-    val gson = GsonBuilder().registerTypeAdapterFactory(StringMapAdapterFactory).create()
+    val factory = StringMapAdapterFactory()
+    val gson = GsonBuilder().registerTypeAdapterFactory(factory).create()
     val adapter = gson.getAdapter(type)
 
     test("leaves raw maps to Gson") {
-        assertNull(StringMapAdapterFactory.create(gson, TypeToken.get(Map::class.java)))
+        assertNull(factory.create(gson, TypeToken.get(Map::class.java)))
     }
 
     test("leaves maps with non-string keys to Gson") {
         val nonStringKeyType = object : TypeToken<Map<Int, String>>() {}
-        assertNull(StringMapAdapterFactory.create(gson, nonStringKeyType))
+        assertNull(factory.create(gson, nonStringKeyType))
     }
 
     test("rejects null policy names in entry arrays") {
