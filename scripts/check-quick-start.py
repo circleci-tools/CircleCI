@@ -4,6 +4,7 @@ import re
 import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from textwrap import indent
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -13,10 +14,24 @@ KOTLIN_VERSION = "2.4.21"
 
 def code_block(document, heading, language):
     _, _, section = document.partition(heading + "\n")
+    section = re.split(r"^#{1,6} ", section, maxsplit=1, flags=re.M)[0]
     match = re.search(rf"^```{language}\n(.*?)^```$", section, re.M | re.S)
     if match is None:
         raise ValueError(f"Missing {language} code block after {heading}")
     return match.group(1)
+
+
+def walkthrough_source(guide):
+    headings = (
+        "### 1. Confirm the token works",
+        "### 2. Look up a project",
+        "### 3. List its recent pipelines",
+        "### 4. Trigger a new pipeline",
+        "### 5. Inspect its workflows",
+    )
+    first, *remaining = (code_block(guide, heading, "kotlin") for heading in headings)
+    before, close = first.rsplit("}", 1)
+    return before + "\n" + indent("\n".join(remaining), "    ") + "}" + close
 
 
 def compile_example(name, build_file, build_script, source):
@@ -42,7 +57,7 @@ if __name__ == "__main__":
         code_block(readme, "## Installation", "groovy"),
         code_block(readme, "## Quick start", "kotlin"),
     )
-    guide_source = code_block(guide, "### 1. Confirm the token works", "kotlin")
+    guide_source = walkthrough_source(guide)
     compile_example(
         "Getting Started (Groovy DSL)",
         "build.gradle",
