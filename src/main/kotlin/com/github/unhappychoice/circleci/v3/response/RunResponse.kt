@@ -26,29 +26,50 @@ data class RunResponse(val data: Data) {
         val phase: String,
         @SerializedName("current_outcome") val currentOutcome: String?,
         val errors: List<RunError>? = null,
-        val warnings: List<RunWarning>? = null
+        val warnings: List<RunWarning>? = null,
+        @SerializedName("created_at") val createdAt: String = "",
+        val number: Long = 0L
     ) {
+        private constructor() : this("", null)
+
         @Deprecated("Retained for JVM binary compatibility", level = DeprecationLevel.HIDDEN)
-        constructor(phase: String, currentOutcome: String?) : this(phase, currentOutcome, errors = null, warnings = null)
+        constructor(phase: String, currentOutcome: String?) :
+            this(phase, currentOutcome, createdAt = "")
 
         @Deprecated("Retained for JVM binary compatibility", level = DeprecationLevel.HIDDEN)
         fun copy(
             phase: String = this.phase,
             currentOutcome: String? = this.currentOutcome
-        ): Attributes = copy(phase, currentOutcome, errors = this.errors, warnings = this.warnings)
+        ): Attributes = copy(phase, currentOutcome, this.errors, warnings, createdAt, number)
 
         @Deprecated("Retained for JVM binary compatibility", level = DeprecationLevel.HIDDEN)
         constructor(
             phase: String,
             currentOutcome: String?,
             errors: List<RunError>? = null
-        ) : this(phase, currentOutcome, errors, warnings = null)
+        ) : this(phase, currentOutcome, errors, createdAt = "")
 
         @Deprecated("Retained for JVM binary compatibility", level = DeprecationLevel.HIDDEN)
         fun copy(
             phase: String = this.phase,
             currentOutcome: String? = this.currentOutcome,
             errors: List<RunError>? = this.errors
-        ): Attributes = copy(phase, currentOutcome, errors, warnings = this.warnings)
+        ): Attributes = copy(phase, currentOutcome, errors, warnings, createdAt, number)
+
+        @Deprecated("Retained for JVM binary compatibility", level = DeprecationLevel.HIDDEN)
+        constructor(
+            phase: String,
+            currentOutcome: String?,
+            errors: List<RunError>? = null,
+            warnings: List<RunWarning>? = null
+        ) : this(phase, currentOutcome, errors, warnings, createdAt = "")
+
+        @Deprecated("Retained for JVM binary compatibility", level = DeprecationLevel.HIDDEN)
+        fun copy(
+            phase: String = this.phase,
+            currentOutcome: String? = this.currentOutcome,
+            errors: List<RunError>? = this.errors,
+            warnings: List<RunWarning>? = this.warnings
+        ): Attributes = copy(phase, currentOutcome, errors, warnings, createdAt, number)
     }
 }

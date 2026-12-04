@@ -9,11 +9,17 @@ import org.spekframework.spek2.Spek
 
 object RunResponseCompatibilitySpec : Spek({
     val errors = listOf(RunError("config", "Invalid workflow"))
+    val warnings = listOf(RunWarning("config", "Check the configuration"))
     val string = String::class.java
 
     test("retains the original run attributes JVM constructor and copy methods") {
         val original = RunResponse.Attributes("created", null)
-        val withDiagnostics = original.copy(errors = errors, warnings = listOf(RunWarning("config", "Check the configuration")))
+        val withDiagnostics = original.copy(
+            errors = errors,
+            warnings = warnings,
+            createdAt = "2026-01-01T00:00:00Z",
+            number = 2147483648L
+        )
 
         assertLegacyMethods(
             original, withDiagnostics, withDiagnostics.copy(phase = "errored"),
@@ -23,13 +29,34 @@ object RunResponseCompatibilitySpec : Spek({
 
     test("retains the original run list attributes JVM constructor and copy methods") {
         val original = RunListResponse.Attributes("created", null, "2026-01-01T00:00:00Z", 42L)
-        val withDiagnostics = original.copy(errors = errors, warnings = listOf(RunWarning("config", "Check the configuration")))
+        val withDiagnostics = original.copy(errors = errors, warnings = warnings)
 
         assertLegacyMethods(
             original, withDiagnostics, withDiagnostics.copy(number = 43L),
             arrayOf(string, string, string, Long::class.javaPrimitiveType!!),
             arrayOf<Any?>("created", null, original.createdAt, 42L), arrayOf(null, null, null, 43L), 0b0111
         )
+    }
+
+    test("retains the run attributes JVM constructor and copy methods with warnings") {
+        val original = RunResponse.Attributes("created", null, errors, warnings)
+        val withMetadata = original.copy(createdAt = "2026-01-01T00:00:00Z", number = 2147483648L)
+        val parameterTypes = arrayOf(string, string, List::class.java, List::class.java)
+
+        assertLegacyCopy(
+            original, withMetadata, withMetadata.copy(phase = "errored"),
+            parameterTypes, arrayOf("created", null, errors, warnings), arrayOf("errored", null, null, null), 0b1110
+        )
+
+        val defaultConstructor = original.javaClass.getConstructor(
+            *parameterTypes, Int::class.javaPrimitiveType, Class.forName("kotlin.jvm.internal.DefaultConstructorMarker")
+        )
+        assertEquals(
+            original.copy(errors = null, warnings = null),
+            defaultConstructor.newInstance("created", null, errors, warnings, 0b1100, null)
+        )
+        val copy = original.javaClass.getMethod("copy", *parameterTypes)
+        assertEquals(withMetadata.copy(warnings = null), copy.invoke(withMetadata, "created", null, errors, null))
     }
 
     test("retains the original JVM constructor and copy methods for list VCS refs") {

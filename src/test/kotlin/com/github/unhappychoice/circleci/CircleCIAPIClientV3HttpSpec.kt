@@ -88,14 +88,17 @@ object CircleCIAPIClientV3HttpSpec : Spek({
         }
     }
 
-    test("decodes the phase and current outcome for a run") {
+    test("decodes run details including a number larger than Int.MAX_VALUE") {
         MockWebServer().use { server ->
             server.start()
             server.enqueue(run("ended", "\"succeeded\""))
             val response = server.client().getRun(runId).blockingSingle()
 
-            val expected = RunResponse(RunResponse.Data(runId, RunResponse.Attributes("ended", "succeeded")))
-            assertEquals(expected, response)
+            assertEquals(runId, response.data.id)
+            assertEquals("ended", response.data.attributes.phase)
+            assertEquals("succeeded", response.data.attributes.currentOutcome)
+            assertEquals(2147483648L, response.data.attributes.number)
+            assertEquals("2026-11-30T00:00:00Z", response.data.attributes.createdAt)
             assertNull(response.data.branch)
             assertNull(response.data.tag)
             assertNull(response.data.revision)
@@ -138,6 +141,7 @@ object CircleCIAPIClientV3HttpSpec : Spek({
                 """.trimIndent()))
                 val detail = server.client().getRun(runId).blockingSingle().data
 
+                assertEquals(RunResponse.Attributes("queued", null), detail.attributes)
                 assertNull(detail.branch)
                 assertNull(detail.tag)
                 assertNull(detail.revision)
@@ -162,7 +166,11 @@ object CircleCIAPIClientV3HttpSpec : Spek({
             server.enqueue(run("ended", "\"errored\"", diagnosticErrorsJson))
             val attributes = server.client().getRun(runId).blockingSingle().data.attributes
 
-            assertEquals(RunResponse.Attributes("ended", "errored", diagnosticErrors), attributes)
+            val expected = RunResponse.Attributes(
+                "ended", "errored", diagnosticErrors,
+                createdAt = "2026-11-30T00:00:00Z", number = 2147483648L
+            )
+            assertEquals(expected, attributes)
         }
     }
 
@@ -238,7 +246,11 @@ object CircleCIAPIClientV3HttpSpec : Spek({
             server.start()
             server.enqueue(run("started", "\"failed\""))
             server.enqueue(run("ended", "\"errored\"", diagnosticErrorsJson))
-            val expected = RunResponse(RunResponse.Data(runId, RunResponse.Attributes("ended", "errored", diagnosticErrors)))
+            val attributes = RunResponse.Attributes(
+                "ended", "errored", diagnosticErrors,
+                createdAt = "2026-11-30T00:00:00Z", number = 2147483648L
+            )
+            val expected = RunResponse(RunResponse.Data(runId, attributes))
 
             server.client().waitForRun(runId, 1.milliseconds, 5.seconds)
                 .test()
@@ -324,7 +336,8 @@ object CircleCIAPIClientV3HttpSpec : Spek({
             server.enqueue(run("ended", "\"succeeded\""))
             val subscribingThread = Thread.currentThread()
             val client = CircleCIAPIClient.async("test-token", server.url("/api/").toString()).clientV3()
-            val expected = RunResponse(RunResponse.Data(runId, RunResponse.Attributes("ended", "succeeded")))
+            val attributes = RunResponse.Attributes("ended", "succeeded", createdAt = "2026-11-30T00:00:00Z", number = 2147483648L)
+            val expected = RunResponse(RunResponse.Data(runId, attributes))
 
             client.getRun(runId)
                 .doOnNext { assertNotSame(subscribingThread, Thread.currentThread()) }
@@ -388,7 +401,10 @@ private fun createdRun() = MockResponse(
 
 private fun run(phase: String, outcome: String, errors: String? = null, warnings: String? = null) = MockResponse(
     body = """
-    {"data":{"id":"$runId","attributes":{"phase":"$phase","current_outcome":$outcome,"number":1${diagnosticFields(errors, warnings)}}}}
+        {"data":{"id":"$runId","attributes":{
+            "phase":"$phase","current_outcome":$outcome,"number":2147483648,
+            "created_at":"2026-11-30T00:00:00Z"${diagnosticFields(errors, warnings)}
+        }}}
     """.trimIndent()
 )
 

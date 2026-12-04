@@ -73,9 +73,9 @@
   "author_email" : "test@example.com",
   "workflows": {
     "job_id": "fasdk923kdf92nds83nd83n",
-    "jobName": "test",
-    "workflowId": "fasdk923kdf92nds83nd83n",
-    "workflowName": "test-and-deploy",
-    "workspaceId": "fasdk923kdf92nds83nd83n"
+    "job_name": "test",
+    "workflow_id": "fasdk923kdf92nds83nd83n",
+    "workflow_name": "test-and-deploy",
+    "workspace_id": "fasdk923kdf92nds83nd83n"
   }
 } ]

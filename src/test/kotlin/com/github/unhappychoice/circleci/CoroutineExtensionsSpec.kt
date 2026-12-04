@@ -65,7 +65,7 @@ object CoroutineExtensionsSpec : Spek({
     test("awaits a V3 Observable's single item") {
         MockWebServer().use { server ->
             server.start()
-            val body = """{"data":{"id":"run-id","attributes":{"phase":"ended","current_outcome":"succeeded"}}}"""
+            val body = """{"data":{"id":"run-id","attributes":{"phase":"ended","current_outcome":"succeeded","created_at":"2026-11-30T00:00:00Z","number":1}}}"""
             server.enqueue(MockResponse(body = body))
             val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV3()
 
