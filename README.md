@@ -150,24 +150,19 @@ val nextPage = firstPage.page.next?.let { cursor ->
 ### Download a V2 job artifact
 
 List the job's artifacts, select the path you want, and copy its stream to a local file.
-The artifact can be on any page, so follow `page.nextPageToken` as `pageToken` until it
-is found or no pages remain.
+The listing follows continuation tokens and stops when the path matches.
 
 ```kotlin
 import com.github.unhappychoice.circleci.CircleCIAPIClient
+import com.github.unhappychoice.circleci.jobArtifacts
 import java.io.File
 
 val api = CircleCIAPIClient(token)
-var page = api.clientV2().getJobArtifacts("gh/my-org/my-project", "123", pageToken = null).blockingSingle()
-var artifact = page.items.find { it.path == "reports/junit.xml" }
-while (artifact == null && page.nextPageToken != null) {
-    page = api.clientV2().getJobArtifacts("gh/my-org/my-project", "123", page.nextPageToken).blockingSingle()
-    artifact = page.items.find { it.path == "reports/junit.xml" }
-}
-
-if (artifact == null) {
-    error("reports/junit.xml not found in any artifact page")
-}
+val artifact = api.clientV2().jobArtifacts("gh/my-org/my-project", "123")
+    .filter { it.path == "reports/junit.xml" }
+    .firstElement()
+    .blockingGet()
+    ?: error("reports/junit.xml not found in any artifact page")
 
 api.downloadArtifact(artifact) { input ->
     File("junit.xml").outputStream().use { output -> input.copyTo(output) }
