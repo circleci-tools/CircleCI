@@ -104,6 +104,14 @@ throwing. `payload` must be the exact bytes CircleCI sent, before any re-encodin
 extension polls `getRun` until a run ends; see the README's "CircleCI Cloud API v3"
 section for its polling and concurrency behavior.
 
+### Reading VCS refs on master
+
+Each `RunSummary` from `listProjectRuns` or `listMyRuns` exposes `branch`, `tag`,
+and `revision`. The `data` returned by `getRun` and `waitForRun` exposes the same
+properties. Read them to identify the branch or tag and commit revision reported
+for the run. Each property is nullable and returns `null` when its value is absent
+from the response.
+
 ## Coroutines
 
 [`Coroutines.kt`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/Coroutines.kt) adds
