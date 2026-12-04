@@ -21,7 +21,7 @@ internal class AsyncRunPolls(private val dispatcher: Dispatcher, private val hos
     private var retryScheduled = false
 
     fun callFactory(delegate: Call.Factory): Call.Factory = Call.Factory { request ->
-        QueuedCall(delegate.newCall(request))
+        QueuedCall(delegate.newCall(request), pollStopCondition.get())
     }
 
     fun wrap(delegate: CircleCIAPIClientV3): CircleCIAPIClientV3 = object : CircleCIAPIClientV3 by delegate {
@@ -44,7 +44,7 @@ internal class AsyncRunPolls(private val dispatcher: Dispatcher, private val hos
         }
         val start: () -> Unit = {
             if (!emitter.isDisposed && !pollingStopped()) {
-                Observable.defer(request).subscribe(observer)
+                withPollStopCondition(pollingStopped) { Observable.defer(request).subscribe(observer) }
             }
         }
         emitter.setDisposable(CompositeDisposable(observer, Disposable.fromRunnable {
@@ -70,9 +70,10 @@ internal class AsyncRunPolls(private val dispatcher: Dispatcher, private val hos
             val running = dispatcher.runningCalls()
             if (running.size >= dispatcher.maxRequests) break
             val runningByHost = running.groupingBy { it.request().url.host }.eachCount()
-            val start = pending.entries.firstOrNull { (_, host) ->
+            val next = pending.entries.firstOrNull { (_, host) ->
                 (runningByHost[host] ?: 0) < dispatcher.maxRequestsPerHost
-            }?.key ?: break
+            } ?: break
+            val start = next.key
             pending.remove(start)
             start()
         }
@@ -85,7 +86,10 @@ internal class AsyncRunPolls(private val dispatcher: Dispatcher, private val hos
         }
     }
 
-    private inner class QueuedCall(private val call: Call) : Call by call {
+    private inner class QueuedCall(
+        private val call: Call,
+        private val pollingStopped: (() -> Boolean)?
+    ) : Call by call {
         private val executed = AtomicBoolean()
         private var pendingStart: (() -> Unit)? = null
 
@@ -105,7 +109,11 @@ internal class AsyncRunPolls(private val dispatcher: Dispatcher, private val hos
                 }
                 val start: () -> Unit = {
                     pendingStart = null
-                    if (call.isCanceled()) notifyCanceled(responseCallback) else call.enqueue(responseCallback)
+                    if (call.isCanceled() || pollingStopped?.invoke() == true) {
+                        notifyCanceled(responseCallback)
+                    } else {
+                        call.enqueue(responseCallback)
+                    }
                 }
                 pendingStart = start
                 enqueuePending(call.request().url.host, start)
@@ -122,7 +130,7 @@ internal class AsyncRunPolls(private val dispatcher: Dispatcher, private val hos
             }
         }
 
-        override fun clone(): Call = QueuedCall(call.clone())
+        override fun clone(): Call = QueuedCall(call.clone(), pollingStopped)
 
         private fun notifyCanceled(callback: Callback) {
             Schedulers.io().scheduleDirect { callback.onFailure(this, IOException("Canceled")) }
