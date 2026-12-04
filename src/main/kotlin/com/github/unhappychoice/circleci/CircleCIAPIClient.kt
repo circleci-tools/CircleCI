@@ -10,6 +10,7 @@ import io.reactivex.rxjava3.core.Single
 import okhttp3.Call
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
+import okhttp3.Response
 import org.apache.commons.codec.binary.Base64
 import retrofit2.Retrofit
 import retrofit2.adapter.rxjava3.RxJava3CallAdapterFactory
@@ -211,7 +212,7 @@ class CircleCIAPIClient private constructor(
   internal val okHttpV1 by lazy {
     authenticatedClient("Authorization", "Basic ${encodedToken(headerToken())}")
   }
-  internal val okHttpV2 by lazy { authenticatedClient("Circle-Token", headerToken()) }
+  internal val okHttpV2 by lazy { authenticatedClient(CIRCLE_TOKEN_HEADER, headerToken()) }
   private val okHttpV3 by lazy { authenticatedClient("Authorization", "Bearer ${headerToken()}") }
 
   private fun headerToken(): String {
@@ -230,7 +231,8 @@ class CircleCIAPIClient private constructor(
         .addHeader("Accept", "application/json")
         .addHeader(header, value)
         .build()
-      it.proceed(request)
+      val response = it.proceed(request)
+      if (header == CIRCLE_TOKEN_HEADER) response.withoutCircleToken() else response
     }
     .addInterceptor(SameOriginRedirectInterceptor)
     .build()
@@ -281,5 +283,14 @@ class CircleCIAPIClient private constructor(
       .create()
   )
 }
+
+private const val CIRCLE_TOKEN_HEADER = "Circle-Token"
+
+private fun Response.withoutCircleToken(): Response = newBuilder()
+  .request(request.newBuilder().removeHeader(CIRCLE_TOKEN_HEADER).build())
+  .networkResponse(networkResponse?.withoutCircleToken())
+  .cacheResponse(cacheResponse?.withoutCircleToken())
+  .priorResponse(priorResponse?.withoutCircleToken())
+  .build()
 
 private val DEFAULT_ARTIFACT_DOWNLOAD_TIMEOUT = Duration.ofMinutes(5)
