@@ -285,6 +285,19 @@ object CircleCIAPIClientV3HttpSpec : Spek({
         }
     }
 
+    test("lists followed projects without default pagination parameters") {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(projectPage(isFollowed = true, page = "{}"))
+
+            val response = server.client().listFollowedProjects().blockingSingle()
+
+            assertRequest(server.takeRequest(5, SECONDS)!!, "GET", "/api/v3/projects?filter%5Bfollowing%5D=true")
+            assertEquals(listOf(expectedProject(isFollowed = true)), response.data)
+            assertEquals(ProjectListResponse.Page(null, null), response.page)
+        }
+    }
+
     test("lists followed projects and sends the next cursor with the same filter") {
         MockWebServer().use { server ->
             server.start()
