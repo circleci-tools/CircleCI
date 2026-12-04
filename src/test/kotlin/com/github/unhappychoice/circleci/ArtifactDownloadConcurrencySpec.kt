@@ -24,8 +24,47 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit.MILLISECONDS
 import java.util.concurrent.TimeUnit.SECONDS
+import kotlin.time.Duration.Companion.seconds
 
 object ArtifactDownloadConcurrencySpec : Spek({
+    test("an async run poll completes while five same-host downloads wait for headers") {
+        artifactServer().use { origin ->
+            val releaseDownloads = CountDownLatch(1)
+            val runPath = "/api/v3/runs/active"
+            origin.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    if (request.target == runPath) {
+                        return MockResponse(body = """{"data":{"id":"active","attributes":{"phase":"ended"}}}""")
+                    }
+                    releaseDownloads.await()
+                    return MockResponse(body = "artifact")
+                }
+            }
+            val api = CircleCIAPIClient.async(
+                "test-token", origin.url("/api/").toString(), artifactTransport(),
+                privateArtifactOrigins = setOf(origin.url("/").toString()),
+            )
+            val paths = List(5) { "/held-$it" }
+            val downloads = paths.map { path ->
+                api.downloadArtifact(artifactAt(origin, path)) { it.reader().readText() }.test()
+            }
+            try {
+                try {
+                    assertEquals(paths.toSet(), paths.map { origin.takeRequest(5, SECONDS)?.target }.toSet())
+                    api.clientV3().waitForRun("active", 1.seconds, 2.seconds).test()
+                        .awaitDone(5, SECONDS).assertComplete().assertNoErrors().assertValue { it.data.id == "active" }
+                    assertEquals(runPath, origin.takeRequest(5, SECONDS)?.target)
+                    downloads.forEach { it.assertEmpty() }
+                } finally {
+                    releaseDownloads.countDown()
+                }
+                downloads.forEach { it.awaitDone(5, SECONDS).assertResult("artifact") }
+            } finally {
+                downloads.forEach { it.dispose() }
+            }
+        }
+    }
+
     test("completes a ninth download while eight success callbacks are blocked") {
         assertDownloadCompletesWhileCallbacksAreBlocked(200)
     }
@@ -301,14 +340,16 @@ private fun artifactServer() = MockWebServer().apply {
 }
 
 private fun artifactClient(origin: MockWebServer, timeout: Duration? = null): CircleCIAPIClient {
-    val transport = OkHttpClient.Builder()
-        .sslSocketFactory(concurrencyClientTls.sslSocketFactory(), concurrencyClientTls.trustManager)
-        .build()
+    val transport = artifactTransport()
     val baseUrl = origin.url("/api/").toString()
     val origins = setOf(origin.url("/").toString())
     return if (timeout == null) CircleCIAPIClient("test-token", baseUrl, transport, privateArtifactOrigins = origins)
     else CircleCIAPIClient("test-token", baseUrl, transport, timeout, privateArtifactOrigins = origins)
 }
+
+private fun artifactTransport() = OkHttpClient.Builder()
+    .sslSocketFactory(concurrencyClientTls.sslSocketFactory(), concurrencyClientTls.trustManager)
+    .build()
 
 private fun artifactAt(server: MockWebServer, path: String) = Artifact(server.url(path).toString(), "report", 0)
 
