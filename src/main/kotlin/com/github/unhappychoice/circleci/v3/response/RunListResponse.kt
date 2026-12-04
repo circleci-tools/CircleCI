@@ -5,6 +5,7 @@ import com.google.gson.annotations.SerializedName
 data class RunListResponse(val data: List<RunSummary>, val page: Page) {
     data class RunSummary(val id: String, val attributes: Attributes, val references: References) {
         val branch: String? get() = references.event.attributes.vcs?.branch
+        val tag: String? get() = references.event.attributes.vcs?.tag
         val revision: String? get() = references.event.attributes.vcs?.revision
     }
 
@@ -53,7 +54,14 @@ data class RunListResponse(val data: List<RunSummary>, val page: Page) {
 
     data class EventAttributes(val vcs: Vcs?)
 
-    data class Vcs(val branch: String?, val revision: String?)
+    data class Vcs(val branch: String?, val revision: String?, val tag: String? = null) {
+        @Deprecated("Retained for JVM binary compatibility", level = DeprecationLevel.HIDDEN)
+        constructor(branch: String?, revision: String?) : this(branch, revision, tag = null)
+
+        @Deprecated("Retained for JVM binary compatibility", level = DeprecationLevel.HIDDEN)
+        fun copy(branch: String? = this.branch, revision: String? = this.revision): Vcs =
+            copy(branch, revision, tag = this.tag)
+    }
 
     data class Project(val id: String)
 

@@ -3,7 +3,24 @@ package com.github.unhappychoice.circleci.v3.response
 import com.google.gson.annotations.SerializedName
 
 data class RunResponse(val data: Data) {
-    data class Data(val id: String, val attributes: Attributes)
+    data class Data(val id: String, val attributes: Attributes, val references: References? = null) {
+        val branch: String? get() = references?.event?.attributes?.vcs?.branch
+        val tag: String? get() = references?.event?.attributes?.vcs?.tag
+        val revision: String? get() = references?.event?.attributes?.vcs?.revision
+
+        @Deprecated("Retained for JVM binary compatibility", level = DeprecationLevel.HIDDEN)
+        constructor(id: String, attributes: Attributes) : this(id, attributes, references = null)
+
+        @Deprecated("Retained for JVM binary compatibility", level = DeprecationLevel.HIDDEN)
+        fun copy(id: String = this.id, attributes: Attributes = this.attributes): Data =
+            copy(id, attributes, references = this.references)
+    }
+
+    data class References(val event: Event?)
+
+    data class Event(val attributes: EventAttributes?)
+
+    data class EventAttributes(val vcs: RunListResponse.Vcs?)
 
     data class Attributes(
         val phase: String,
