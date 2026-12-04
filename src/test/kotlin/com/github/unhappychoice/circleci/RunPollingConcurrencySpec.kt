@@ -93,7 +93,7 @@ object RunPollingConcurrencySpec : Spek({
                     val queuedClient = switchSubscriptionThread(delegate, subscriptions)
                     val copyingClient = object : CircleCIAPIClientV3 by delegate {
                         override fun getRun(id: String): Observable<RunResponse> =
-                            Observable.defer { delegate.getRun(String(id.toCharArray())) }
+                            forwardRunPoll(id) { delegate.getRun(String(id.toCharArray())) }.subscribeOn(subscriptions)
                     }
                     val queued = CountDownLatch(1)
                     val timers = TestScheduler()
@@ -110,6 +110,10 @@ object RunPollingConcurrencySpec : Spek({
                         disposed.dispose()
                         now.set(1.seconds.inWholeNanoseconds)
                         assertNull(server.takeRequest(200, MILLISECONDS))
+
+                        copyingClient.getRun(activeId).test().awaitDone(5, SECONDS)
+                            .assertComplete().assertNoErrors().assertValueCount(1)
+                        assertEquals("/api/v3/runs/active", server.takeRequest(5, SECONDS)?.target)
 
                         delegate.getRun(activeId).test().assertComplete().assertNoErrors().assertValueCount(1)
                         assertEquals("/api/v3/runs/active", server.takeRequest(5, SECONDS)?.target)
@@ -138,6 +142,26 @@ object RunPollingConcurrencySpec : Spek({
                     held.forEach { it.dispose() }
                 }
             }
+        }
+    }
+
+    test("an unrelated getRun stays synchronous inside a poll decorator") {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(endedRun())
+            server.enqueue(endedRun())
+            val delegate = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV3()
+            val decorated = object : CircleCIAPIClientV3 by delegate {
+                override fun getRun(id: String): Observable<RunResponse> {
+                    delegate.getRun("snapshot").test().assertComplete().assertNoErrors().assertValueCount(1)
+                    return delegate.getRun(id)
+                }
+            }
+
+            decorated.waitForRun("polled", 1.minutes, 5.seconds).test()
+                .awaitDone(5, SECONDS).assertComplete().assertNoErrors().assertValueCount(1)
+            assertEquals("/api/v3/runs/snapshot", server.takeRequest(5, SECONDS)?.target)
+            assertEquals("/api/v3/runs/polled", server.takeRequest(5, SECONDS)?.target)
         }
     }
 
@@ -218,7 +242,7 @@ object RunPollingConcurrencySpec : Spek({
         val otherPolls = CountDownLatch(2)
         val client = object : CircleCIAPIClientV3 by CircleCIAPIClient("test-token").clientV3() {
             override fun getRun(id: String) = Observable
-                .just(RunResponse(RunResponse.Data(id, RunResponse.Attributes("queued", null))))
+                .just(RunResponse(RunResponse.Data(id, RunResponse.Attributes("queued", null, createdAt = "2026-11-30T00:00:00Z", number = 1L))))
                 .doAfterTerminate { if (id == "other") otherPolls.countDown() }
         }
 
@@ -243,6 +267,40 @@ object RunPollingConcurrencySpec : Spek({
             slow.awaitDone(5, SECONDS)
         }
         slow.assertFailure(TimeoutException::class.java)
+    }
+
+    test("a blocked request disposal leaves another wait free to repeat and time out") {
+        val disposalEntered = CountDownLatch(1)
+        val releaseDisposal = CountDownLatch(1)
+        val otherPolls = CountDownLatch(2)
+        val client = object : CircleCIAPIClientV3 by CircleCIAPIClient("test-token").clientV3() {
+            override fun getRun(id: String): Observable<RunResponse> =
+                if (id == "slow") {
+                    Observable.never<RunResponse>().doOnDispose {
+                        disposalEntered.countDown()
+                        releaseDisposal.await()
+                    }
+                } else {
+                    Observable.just(RunResponse(RunResponse.Data(id, RunResponse.Attributes("queued", null))))
+                        .doOnSubscribe { otherPolls.countDown() }
+                }
+        }
+
+        val slow = client.waitForRun("slow", 1.minutes, 1.seconds).test()
+        try {
+            assertTrue(disposalEntered.await(5, SECONDS))
+            val other = client.waitForRun("other", 10.milliseconds, 1.seconds).test()
+            try {
+                assertTrue(otherPolls.await(5, SECONDS))
+                other.awaitDone(5, SECONDS).assertFailure(TimeoutException::class.java)
+                slow.awaitDone(5, SECONDS).assertFailure(TimeoutException::class.java)
+            } finally {
+                other.dispose()
+            }
+        } finally {
+            releaseDisposal.countDown()
+            slow.dispose()
+        }
     }
 
     test("a blocked synchronous repeat request leaves another wait's deadline free to fire") {

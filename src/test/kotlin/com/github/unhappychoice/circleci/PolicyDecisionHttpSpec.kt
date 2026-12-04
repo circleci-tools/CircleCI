@@ -6,6 +6,7 @@ import com.google.gson.JsonSyntaxException
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.spekframework.spek2.Spek
 import retrofit2.HttpException
 
@@ -65,6 +66,83 @@ object PolicyDecisionHttpSpec : Spek({
             val client = CircleCIAPIClient("token", server.url("/api/").toString()).clientV2()
             server.enqueue(MockResponse(body = """{"policies":{"require-tests":"rego","require-tests":null}}"""))
             client.getDecisionLog("owner-id", "config", "decision-id").test().assertFailure(JsonSyntaxException::class.java)
+        }
+    }
+
+    test("rejects duplicate decision log metadata keys with a previous non-null value") {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse(body = """{"metadata":{"marker":1,"marker":null}}"""))
+            val client = CircleCIAPIClient("token", server.url("/api/").toString()).clientV2()
+
+            client.getDecisionLog("owner-id", "config", "decision-id").test().assertFailure(JsonSyntaxException::class.java)
+        }
+    }
+
+    listOf(
+        "a nested object" to """{"nested":{"marker":1,"marker":null}}""",
+        "an object inside an array" to """{"nested":[{"marker":1,"marker":null}]}"""
+    ).forEach { (location, metadata) ->
+        test("rejects duplicate decision log metadata keys in $location with a previous non-null value") {
+            MockWebServer().use { server ->
+                server.start()
+                server.enqueue(MockResponse(body = """{"metadata":$metadata}"""))
+                val client = CircleCIAPIClient("token", server.url("/api/").toString()).clientV2()
+
+                client.getDecisionLog("owner-id", "config", "decision-id").test()
+                    .assertFailure(JsonSyntaxException::class.java)
+            }
+        }
+    }
+
+    test("rejects a number in place of decision log metadata") {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse(body = """{"metadata":42}"""))
+            val client = CircleCIAPIClient("token", server.url("/api/").toString()).clientV2()
+
+            client.getDecisionLog("owner-id", "config", "decision-id").test().assertFailure(JsonSyntaxException::class.java)
+        }
+    }
+
+    test("replaces null decision log metadata values without losing numeric precision") {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse(body = """{"metadata":{"marker":null,"marker":9223372036854775808}}"""))
+            val client = CircleCIAPIClient("token", server.url("/api/").toString()).clientV2()
+
+            val metadata = client.getDecisionLog("owner-id", "config", "decision-id").blockingFirst().metadata
+            assertEquals("9223372036854775808", assertInstanceOf(Number::class.java, metadata?.get("marker")).toString())
+        }
+    }
+
+    test("replaces null nested decision log metadata values without losing numeric precision") {
+        MockWebServer().use { server ->
+            server.start()
+            val nested = """{"marker":null,"marker":9223372036854775808}"""
+            server.enqueue(MockResponse(body = """{"metadata":{"nested":$nested}}"""))
+            val client = CircleCIAPIClient("token", server.url("/api/").toString()).clientV2()
+
+            val metadata = client.getDecisionLog("owner-id", "config", "decision-id").blockingFirst().metadata
+            val objectValue = assertInstanceOf(Map::class.java, metadata?.get("nested"))
+            assertEquals("9223372036854775808", assertInstanceOf(Number::class.java, objectValue["marker"]).toString())
+        }
+    }
+
+    test("preserves nested decision log metadata arrays and their value types") {
+        MockWebServer().use { server ->
+            server.start()
+            val values = """[{"marker":null,"marker":9223372036854775808},[true,null,"main"],[]]"""
+            server.enqueue(MockResponse(body = """{"metadata":{"nested":$values}}"""))
+            val client = CircleCIAPIClient("token", server.url("/api/").toString()).clientV2()
+
+            val metadata = client.getDecisionLog("owner-id", "config", "decision-id").blockingFirst().metadata
+            val items = assertInstanceOf(List::class.java, metadata?.get("nested"))
+            assertEquals(3, items.size)
+            val objectValue = assertInstanceOf(Map::class.java, items[0])
+            assertEquals("9223372036854775808", assertInstanceOf(Number::class.java, objectValue["marker"]).toString())
+            assertEquals(listOf(true, null, "main"), items[1])
+            assertEquals(emptyList<Any>(), items[2])
         }
     }
 })

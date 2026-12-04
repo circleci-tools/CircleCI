@@ -1,15 +1,18 @@
 package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v2.response.Artifact
-import com.github.unhappychoice.circleci.v2.response.PipelineParametersDeserializer
 import com.github.unhappychoice.circleci.v2.response.PipelineValues
+import com.github.unhappychoice.circleci.v2.response.PipelineValuesAdapter
 import com.google.gson.FieldNamingPolicy
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonDeserializer
 import io.reactivex.rxjava3.core.Single
+import okhttp3.Call
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
+import okhttp3.Response
 import org.apache.commons.codec.binary.Base64
+import retrofit2.Invocation
 import retrofit2.Retrofit
 import retrofit2.adapter.rxjava3.RxJava3CallAdapterFactory
 import retrofit2.converter.gson.GsonConverterFactory
@@ -18,6 +21,7 @@ import java.net.URI
 import java.net.URISyntaxException
 import java.time.Duration
 import java.time.OffsetDateTime
+import java.util.concurrent.TimeUnit.MILLISECONDS
 
 class CircleCIAPIClient private constructor(
   val token: String,
@@ -41,7 +45,13 @@ class CircleCIAPIClient private constructor(
     privateArtifactOrigins = privateArtifactOrigins)
 
   init {
-    require(artifactDownloadTimeout >= Duration.ofMillis(1)) { "Artifact download timeout must be at least 1 ms" }
+    val maxTimeoutMillis = Int.MAX_VALUE.toLong()
+    // OkHttp truncates to whole milliseconds. Comparing durations also avoids overflow.
+    require(artifactDownloadTimeout >= Duration.ofMillis(1) &&
+      artifactDownloadTimeout < Duration.ofMillis(maxTimeoutMillis + 1)
+    ) {
+      "Artifact download timeout must be between 1 and $maxTimeoutMillis ms after truncation to whole milliseconds"
+    }
   }
 
   private val allowedArtifactOrigins = privateArtifactOrigins.map { httpsOrigin(it, "Private artifact destination").toHttpUrl() }
@@ -60,6 +70,7 @@ class CircleCIAPIClient private constructor(
 
   companion object {
     private const val BASE_URL = "https://circleci.com/api/"
+    private const val DEFAULT_API_CALL_TIMEOUT_MILLIS = 30_000L
 
     fun async(token: String): CircleCIAPIClient = async(token, BASE_URL)
 
@@ -106,8 +117,14 @@ class CircleCIAPIClient private constructor(
       server(token, instanceUrl, asynchronous = true, artifactDownloadTimeout = artifactDownloadTimeout,
         privateArtifactOrigins = privateArtifactOrigins)
 
-    internal fun async(token: String, baseUrl: String): CircleCIAPIClient =
-      CircleCIAPIClient(token, baseUrl, asynchronous = true)
+    internal fun async(
+      token: String,
+      baseUrl: String,
+      transport: OkHttpClient? = null,
+      privateArtifactOrigins: Set<String> = emptySet(),
+    ): CircleCIAPIClient =
+      CircleCIAPIClient(token, baseUrl, asynchronous = true, baseTransport = transport,
+        privateArtifactOrigins = privateArtifactOrigins)
 
     internal fun server(
       token: String,
@@ -172,7 +189,8 @@ class CircleCIAPIClient private constructor(
   }
 
   private val transport by lazy { baseTransport ?: OkHttpClient() }
-  private val callAdapterFactory = if (asynchronous) RxJava3CallAdapterFactory.create()
+  private val asyncPolls by lazy { AsyncRunPolls(transport.dispatcher, baseUrl.toHttpUrl().host) }
+  private val callAdapterFactory = if (asynchronous) AsyncRxJavaCallAdapterFactory()
     else RxJava3CallAdapterFactory.createSynchronous()
 
   private val serviceV1 by lazy {
@@ -189,7 +207,7 @@ class CircleCIAPIClient private constructor(
 
   private val serviceV3 by lazy {
     val service = retrofitV3("${baseUrl}v3/").create(CircleCIAPIClientV3::class.java)
-    if (asynchronous) service else SynchronousV3Client(service)
+    if (asynchronous) asyncPolls.wrap(service) else SynchronousV3Client(service)
   }
 
   internal fun client1_1(baseUrl: String): CircleCIAPIClientV1_1 =
@@ -201,7 +219,7 @@ class CircleCIAPIClient private constructor(
   internal val okHttpV1 by lazy {
     authenticatedClient("Authorization", "Basic ${encodedToken(headerToken())}")
   }
-  internal val okHttpV2 by lazy { authenticatedClient("Circle-Token", headerToken()) }
+  internal val okHttpV2 by lazy { authenticatedClient(CIRCLE_TOKEN_HEADER, headerToken()) }
   private val okHttpV3 by lazy { authenticatedClient("Authorization", "Bearer ${headerToken()}") }
 
   private fun headerToken(): String {
@@ -212,6 +230,7 @@ class CircleCIAPIClient private constructor(
   }
 
   private fun authenticatedClient(header: String, value: String): OkHttpClient = transport.newBuilder()
+    .callTimeout(transport.callTimeoutMillis.takeIf { it > 0 }?.toLong() ?: DEFAULT_API_CALL_TIMEOUT_MILLIS, MILLISECONDS)
     .followRedirects(false)
     .addInterceptor {
       val request = it.request().newBuilder()
@@ -219,7 +238,8 @@ class CircleCIAPIClient private constructor(
         .addHeader("Accept", "application/json")
         .addHeader(header, value)
         .build()
-      it.proceed(request)
+      val response = it.proceed(request)
+      if (header == CIRCLE_TOKEN_HEADER) response.withoutCircleToken() else response
     }
     .addInterceptor(SameOriginRedirectInterceptor)
     .build()
@@ -227,39 +247,56 @@ class CircleCIAPIClient private constructor(
   private fun encodedToken(token: String): String = String(Base64.encodeBase64("$token:".toByteArray()))
 
   internal fun retrofitV1(baseUrl: String): Retrofit = Retrofit.Builder()
-    .client(okHttpV1)
+    .callFactory(legacyApiCalls())
     .baseUrl(baseUrl)
     .addConverterFactory(converterV1())
     .addCallAdapterFactory(callAdapterFactory)
     .build()
 
   internal fun retrofitV2(baseUrl: String): Retrofit = Retrofit.Builder()
-    .client(okHttpV2)
+    .callFactory(apiCalls(okHttpV2))
     .baseUrl(baseUrl)
     .addConverterFactory(converterV2())
     .addCallAdapterFactory(callAdapterFactory)
     .build()
 
   private fun retrofitV3(baseUrl: String): Retrofit = Retrofit.Builder()
-    .client(okHttpV3)
+    .callFactory(apiCalls(okHttpV3))
     .baseUrl(baseUrl)
     .addConverterFactory(GsonConverterFactory.create())
     .addCallAdapterFactory(callAdapterFactory)
     .build()
 
+  private fun apiCalls(client: OkHttpClient): Call.Factory =
+    if (asynchronous) asyncPolls.callFactory(client) else client
+
+  private fun legacyApiCalls(): Call.Factory {
+    val delegate = apiCalls(okHttpV1)
+    return Call.Factory { request ->
+      val method = request.tag(Invocation::class.java)?.method()
+      if (method?.name == "addHerokuKey" &&
+        (method.declaringClass == CircleCIAPIClientV1::class.java || method.declaringClass == CircleCIAPIClientV1_1::class.java)
+      ) {
+        delegate.newCall(request.newBuilder().tag(Invocation::class.java, null).build())
+      } else {
+        delegate.newCall(request)
+      }
+    }
+  }
+
   private fun converterV1() = GsonConverterFactory.create(
     GsonBuilder()
       .setFieldNamingPolicy(FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES)
       .setDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSXXX")
-      .registerTypeAdapterFactory(StringMapAdapterFactory)
+      .registerTypeAdapterFactory(StringMapAdapterFactory())
       .create()
   )
 
   private fun converterV2() = GsonConverterFactory.create(
     GsonBuilder()
       .setDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSSSS'Z'")
-      .registerTypeAdapter(PipelineValues::class.java, pipelineValuesDeserializer)
-      .registerTypeAdapterFactory(StringMapAdapterFactory)
+      .registerTypeAdapter(PipelineValues::class.java, PipelineValuesAdapter().nullSafe())
+      .registerTypeAdapterFactory(StringMapAdapterFactory())
       .registerTypeAdapter(
         OffsetDateTime::class.java,
         JsonDeserializer<OffsetDateTime> { json, _, _ -> OffsetDateTime.parse(json.asString) }
@@ -268,8 +305,13 @@ class CircleCIAPIClient private constructor(
   )
 }
 
-private val DEFAULT_ARTIFACT_DOWNLOAD_TIMEOUT = Duration.ofMinutes(5)
+private const val CIRCLE_TOKEN_HEADER = "Circle-Token"
 
-private val pipelineValuesDeserializer = JsonDeserializer<PipelineValues> { json, _, _ ->
-  PipelineValues(PipelineParametersDeserializer.decode(json.asJsonObject))
-}
+private fun Response.withoutCircleToken(): Response = newBuilder()
+  .request(request.newBuilder().removeHeader(CIRCLE_TOKEN_HEADER).build())
+  .networkResponse(networkResponse?.withoutCircleToken())
+  .cacheResponse(cacheResponse?.withoutCircleToken())
+  .priorResponse(priorResponse?.withoutCircleToken())
+  .build()
+
+private val DEFAULT_ARTIFACT_DOWNLOAD_TIMEOUT = Duration.ofMinutes(5)

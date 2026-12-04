@@ -5,6 +5,7 @@ import com.github.unhappychoice.circleci.v1.response.*
 import io.reactivex.rxjava3.observers.TestObserver
 import io.reactivex.rxjava3.plugins.RxJavaPlugins
 import io.reactivex.rxjava3.schedulers.TestScheduler
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -55,6 +56,12 @@ object CircleCIAPIClientV1Spec: Spek({
 
       val build = builds.first()
       expectNotNull(build)
+      val workflow = checkNotNull(build.workflows)
+      assertEquals("fasdk923kdf92nds83nd83n", workflow.jobId)
+      assertEquals("test", workflow.jobName)
+      assertEquals("fasdk923kdf92nds83nd83n", workflow.workflowId)
+      assertEquals("test-and-deploy", workflow.workflowName)
+      assertEquals("fasdk923kdf92nds83nd83n", workflow.workspaceId)
     }
 
     test("#getBranchBuilds() should return response") {
@@ -138,9 +145,8 @@ object CircleCIAPIClientV1Spec: Spek({
       expectNotNull(build)
     }
 
-    test("#deleteCache() should return response") {
-      val subscriber = client.deleteCache(userName, project).test()
-      assertTrue(subscriber.isFinished())
+    test("#deleteCache() should complete") {
+      client.deleteCache(userName, project).test().assertResult()
     }
 
     test("#addSshKey() should complete") {
@@ -174,9 +180,8 @@ object CircleCIAPIClientV1Spec: Spek({
       expectNotNull(checkoutKey)
     }
 
-    test("#deleteCheckoutKey() should return response") {
-      val subscriber = client.deleteCheckoutKey(userName, project, "fingerprint").test()
-      assertTrue(subscriber.isFinished())
+    test("#deleteCheckoutKey() should complete") {
+      client.deleteCheckoutKey(userName, project, "fingerprint").test().assertResult()
     }
 
     test("#addUserSshKey() should return response") {
@@ -185,9 +190,8 @@ object CircleCIAPIClientV1Spec: Spek({
       assertTrue(subscriber.isFinished())
     }
 
-    test("#addHerokuKey() should return response") {
-      val subscriber = client.addHerokuKey("apikey").test()
-      assertTrue(subscriber.isFinished())
+    test("#addHerokuKey() should complete") {
+      client.addHerokuKey("apikey").test().assertResult()
     }
 
     test("#getTestMetadata() should return response") {
@@ -248,9 +252,8 @@ object CircleCIAPIClientV1Spec: Spek({
       client.deleteSshKey(userName, project, request).test().assertResult()
     }
 
-    test("#deleteEnvironmentVariable() should return response") {
-      val subscriber = client.deleteEnvironmentVariable(userName, project, "MY_VAR").test()
-      assertTrue(subscriber.isFinished())
+    test("#deleteEnvironmentVariable() should complete") {
+      client.deleteEnvironmentVariable(userName, project, "MY_VAR").test().assertResult()
     }
   }
 
@@ -373,9 +376,8 @@ object CircleCIAPIClientV1Spec: Spek({
       expectNotNull(build)
     }
 
-    test("#deleteCache() should return response") {
-      val subscriber = client1_1.deleteCache(vcsType, userName, project).test()
-      assertTrue(subscriber.isFinished())
+    test("#deleteCache() should complete") {
+      client1_1.deleteCache(vcsType, userName, project).test().assertResult()
     }
 
     test("#addUserSshKey() should return response") {
@@ -384,9 +386,8 @@ object CircleCIAPIClientV1Spec: Spek({
       assertTrue(subscriber.isFinished())
     }
 
-    test("#addHerokuKey() should return response") {
-      val subscriber = client1_1.addHerokuKey("apikey").test()
-      assertTrue(subscriber.isFinished())
+    test("#addHerokuKey() should complete") {
+      client1_1.addHerokuKey("apikey").test().assertResult()
     }
 
     test("#followProject() should return response") {
@@ -425,9 +426,8 @@ object CircleCIAPIClientV1Spec: Spek({
       expectNotNull(checkoutKey)
     }
 
-    test("#deleteCheckoutKey() should return response") {
-      val subscriber = client1_1.deleteCheckoutKey(vcsType, userName, project, "fingerprint").test()
-      assertTrue(subscriber.isFinished())
+    test("#deleteCheckoutKey() should complete") {
+      client1_1.deleteCheckoutKey(vcsType, userName, project, "fingerprint").test().assertResult()
     }
 
     test("#getTestMetadata() should return response") {
@@ -488,9 +488,8 @@ object CircleCIAPIClientV1Spec: Spek({
       client1_1.deleteSshKey(vcsType, userName, project, request).test().assertResult()
     }
 
-    test("#deleteEnvironmentVariable() should return response") {
-      val subscriber = client1_1.deleteEnvironmentVariable(vcsType, userName, project, "MY_VAR").test()
-      assertTrue(subscriber.isFinished())
+    test("#deleteEnvironmentVariable() should complete") {
+      client1_1.deleteEnvironmentVariable(vcsType, userName, project, "MY_VAR").test().assertResult()
     }
   }
 })

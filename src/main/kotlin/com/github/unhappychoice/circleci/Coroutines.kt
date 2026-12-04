@@ -9,18 +9,22 @@ import kotlinx.coroutines.rx3.awaitSingle
 
 /**
  * Suspends until this [Observable] emits its single item, matching the semantics of
- * [Observable.blockingSingle] used by synchronous callers: every client method in this
- * library emits exactly one item on success. Subscriptions share a pool of eight workers.
+ * [Observable.blockingSingle]. Direct asynchronous client calls schedule request creation and
+ * enqueue on the RxJava I/O scheduler. Other subscriptions share a pool of eight workers.
  * Cancelling the calling coroutine disposes the subscription, stopping the in-flight HTTP call.
  */
-suspend fun <T : Any> Observable<T>.await(): T = subscribeOn(awaitScheduler).awaitSingle()
+suspend fun <T : Any> Observable<T>.await(): T =
+    (if (this is AsyncCallSource) this else subscribeOn(awaitScheduler)).awaitSingle()
 
 /**
  * Suspends until this [Completable] completes, matching the semantics of
- * [Completable.blockingAwait] used by synchronous callers. Subscriptions share a pool of eight workers.
+ * [Completable.blockingAwait], without returning a response value. Direct asynchronous client
+ * calls schedule request creation and enqueue on the RxJava I/O scheduler. Other subscriptions
+ * share a pool of eight workers.
  * Cancelling the calling coroutine disposes the subscription, stopping the in-flight HTTP call.
  */
-suspend fun Completable.await() = subscribeOn(awaitScheduler).awaitCompletion()
+suspend fun Completable.await() =
+    (if (this is AsyncCallSource) this else subscribeOn(awaitScheduler)).awaitCompletion()
 
 internal val awaitExecutor = ScheduledThreadPoolExecutor(8) { task ->
     Thread(task, "CircleCI-await").apply { isDaemon = true }

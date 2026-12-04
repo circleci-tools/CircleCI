@@ -1,0 +1,8 @@
+[
+  {
+    "parallel": 1,
+    "reponame": "test-project",
+    "username": "test",
+    "vcs_url": "https://example.com/test/test-project"
+  }
+]

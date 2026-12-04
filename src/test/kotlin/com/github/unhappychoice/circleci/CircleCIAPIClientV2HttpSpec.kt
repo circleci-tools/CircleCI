@@ -22,6 +22,7 @@ import com.github.unhappychoice.circleci.v2.request.WebhookScopeRequest
 import com.github.unhappychoice.circleci.v2.response.Collaboration
 import com.github.unhappychoice.circleci.v2.response.ComponentVersion
 import com.github.unhappychoice.circleci.v2.response.ComponentVersionListResponse
+import com.github.unhappychoice.circleci.v2.response.ContextProjectRestrictionsList
 import com.github.unhappychoice.circleci.v2.response.ContextRestriction
 import com.github.unhappychoice.circleci.v2.response.FlakyTests.FlakyTest
 import com.github.unhappychoice.circleci.v2.response.JobDetails
@@ -141,10 +142,21 @@ object CircleCIAPIClientV2HttpSpec : Spek({
     test("continues a pipeline with its configuration and parameters") {
         val request = ContinuePipelineRequest("test-key", "version: 2.1", mapOf("deploy" to true))
         val body = withResponse("""{"message":"Pipeline continued"}""", "POST", "/pipeline/continue") { client ->
-            client.continuePipeline(request).blockingSingle()
+            assertEquals("Pipeline continued", client.continuePipeline(request).blockingSingle().message)
         }
         val expected = """{"continuation-key":"test-key","configuration":"version: 2.1","parameters":{"deploy":true}}"""
         assertEquals(JsonParser.parseString(expected), JsonParser.parseString(body))
+    }
+
+    test("continuePipeline exposes the status and body when CircleCI rejects the configuration") {
+        val request = ContinuePipelineRequest("test-key", "version: [", parameters = null)
+        val body = """{"message":"Invalid configuration"}"""
+        withResponse(body, "POST", "/pipeline/continue", 400) { client ->
+            client.continuePipeline(request).test()
+                .assertNoValues().assertNotComplete().assertError { error ->
+                    error is HttpException && error.code() == 400 && error.response()?.errorBody()?.string() == body
+                }
+        }
     }
 
     test("creates a schedule with its timetable and pipeline parameters") {
@@ -321,6 +333,7 @@ object CircleCIAPIClientV2HttpSpec : Spek({
     group("lists project workflow job metrics") {
         val path = "/insights/gh%2FCircleCI-Public%2Fapi-preview-docs/workflows/build-and-test/jobs"
         val response = """{"items":[],"next_page_token":null}"""
+        val sharedQuery = "page-token=next&all-branches=true&branch=main&reporting-window=last-30-days"
 
         test("sends the job-name filter") {
             withResponse(response, "GET", "$path?job-name=lint") { client ->
@@ -328,10 +341,10 @@ object CircleCIAPIClientV2HttpSpec : Spek({
             }
         }
 
-        test("sends the job-name filter with a page token") {
-            withResponse(response, "GET", "$path?page-token=next&job-name=lint") { client ->
+        test("sends the job-name filter with all shared filters") {
+            withResponse(response, "GET", "$path?$sharedQuery&job-name=lint") { client ->
                 client.getProjectWorkflowJobMetrics(
-                    projectSlug, "build-and-test", pageToken = "next", jobName = "lint"
+                    projectSlug, "build-and-test", "next", true, "main", "last-30-days", jobName = "lint"
                 ).blockingSingle()
             }
         }
@@ -343,8 +356,7 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         }
 
         test("sends the existing queries through the six-argument overload") {
-            val query = "page-token=next&all-branches=true&branch=main&reporting-window=last-30-days"
-            withResponse(response, "GET", "$path?$query") { client ->
+            withResponse(response, "GET", "$path?$sharedQuery") { client ->
                 client.getProjectWorkflowJobMetrics(
                     projectSlug, "build-and-test", "next", true, "main", "last-30-days"
                 ).blockingSingle()
@@ -352,9 +364,9 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         }
 
         test("omits the job-name query when the filter is explicitly null") {
-            withResponse(response, "GET", "$path?page-token=next") { client ->
+            withResponse(response, "GET", "$path?$sharedQuery") { client ->
                 client.getProjectWorkflowJobMetrics(
-                    projectSlug, "build-and-test", pageToken = "next", jobName = null
+                    projectSlug, "build-and-test", "next", true, "main", "last-30-days", jobName = null
                 ).blockingSingle()
             }
         }
@@ -692,8 +704,7 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         val path = "/context/context-id/restrictions?page-token=page%20%2B%20token"
         withResponse(response, "GET", path) { client ->
             val result = client.getContextRestrictions("context-id", "page + token").blockingSingle()
-            assertEquals("next-page", result.nextPageToken)
-            assertEquals(
+            val expected = ContextProjectRestrictionsList(
                 listOf(
                     ContextRestriction("project-restriction-id", "context-id", "project", "project-id", "Example project"),
                     ContextRestriction(
@@ -701,8 +712,9 @@ object CircleCIAPIClientV2HttpSpec : Spek({
                     ),
                     ContextRestriction("group-restriction-id", "context-id", "group", "group-id", "Example group")
                 ),
-                result.items
+                nextPageToken = "next-page"
             )
+            assertEquals(expected, result)
         }
     }
 
@@ -852,6 +864,18 @@ object CircleCIAPIClientV2HttpSpec : Spek({
             client.updatePipelineDefinition("project-id", "definition-id", request).blockingSingle()
         }
         val expected = """{"checkout_source":{"repo":{"external_id":"new-repo-id"}}}"""
+        assertEquals(JsonParser.parseString(expected), JsonParser.parseString(body))
+    }
+
+    test("updates a pipeline definition config file independently") {
+        val request = UpdatePipelineDefinitionRequest(
+            configSource = UpdatePipelineDefinitionRequest.ConfigSource(filePath = ".circleci/updated.yml")
+        )
+        val path = "/projects/project-id/pipeline-definitions/definition-id"
+        val body = withResponse("""{"id":"definition-id"}""", "PATCH", path) { client ->
+            client.updatePipelineDefinition("project-id", "definition-id", request).blockingSingle()
+        }
+        val expected = """{"config_source":{"file_path":".circleci/updated.yml"}}"""
         assertEquals(JsonParser.parseString(expected), JsonParser.parseString(body))
     }
 

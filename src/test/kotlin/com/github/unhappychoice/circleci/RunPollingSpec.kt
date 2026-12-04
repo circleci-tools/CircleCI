@@ -81,16 +81,21 @@ object RunPollingSpec : Spek({
         assertEquals(2, client.requestedIds.size)
     }
 
-    test("disposing while waiting for the next poll prevents another request") {
+    test("disposing prevents the next poll while upstream cancellation is queued") {
         val scheduler = TestScheduler()
+        val cancellation = TestScheduler()
         val client = RunPollingClient(Observable.just(runResponse("queued")))
-        val result = client.waitForRun("run-id", 2.seconds, 10.seconds, scheduler, scheduler).test()
+        val result = client.waitForRun(
+            "run-id", 2.seconds, 10.seconds, scheduler, scheduler,
+            timeoutScheduler = cancellation
+        ).test()
 
         scheduler.triggerActions()
         result.dispose()
-        scheduler.advanceTimeBy(20, SECONDS)
+        scheduler.advanceTimeBy(2, SECONDS)
         result.assertEmpty()
         assertEquals(listOf("run-id"), client.requestedIds)
+        cancellation.triggerActions()
     }
 
     test("an expired queued poll does not start while the timeout timer is delayed") {
@@ -155,6 +160,38 @@ object RunPollingSpec : Spek({
         requests.triggerActions()
 
         observer.assertResult(ended)
+    }
+
+    mapOf(
+        "before" to responseTimeout.inWholeNanoseconds - 1,
+        "at" to responseTimeout.inWholeNanoseconds,
+        "after" to 6.seconds.inWholeNanoseconds
+    ).forEach { (boundary, elapsed) ->
+        test("handles an HTTP 429 $boundary the deadline while the timeout timer is delayed") {
+            val requests = TestScheduler()
+            val timers = TestScheduler()
+            val active = PublishSubject.create<RunResponse>()
+            val client = RunPollingClient(active)
+            val error = HttpException(Response.error<RunResponse>(429, "".toResponseBody()))
+            var now = 0L
+            val observer = client.waitForRun(
+                "run-id", 2.seconds, responseTimeout, requests, timers,
+                nanoTime = { now }
+            ).test()
+
+            requests.triggerActions()
+            assertTrue(active.hasObservers())
+            now = elapsed
+            active.onError(error)
+            now = 6.seconds.inWholeNanoseconds
+            requests.triggerActions()
+
+            if (boundary == "before") {
+                observer.assertError { it === error }.assertNoValues()
+            } else {
+                observer.assertFailure(TimeoutException::class.java)
+            }
+        }
     }
 
     test("surfaces an HTTP 429 immediately") {
@@ -223,4 +260,4 @@ private class RunPollingClient(vararg responses: Observable<RunResponse>) : Circ
 }
 
 private fun runResponse(phase: String, outcome: String? = null) =
-    RunResponse(RunResponse.Data("run-id", RunResponse.Attributes(phase, outcome)))
+    RunResponse(RunResponse.Data("run-id", RunResponse.Attributes(phase, outcome, createdAt = "2026-11-30T00:00:00Z", number = 1L)))

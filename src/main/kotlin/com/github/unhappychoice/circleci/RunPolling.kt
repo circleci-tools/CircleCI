@@ -8,6 +8,7 @@ import io.reactivex.rxjava3.schedulers.Schedulers
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit.NANOSECONDS
 import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration
 
 /**
@@ -15,7 +16,8 @@ import kotlin.time.Duration
  * The first poll is scheduled on subscription, with [pollInterval] between subsequent polls.
  * Both durations must be positive and finite. [timeout] includes queueing and requests.
  * A timeout emits a [java.util.concurrent.TimeoutException]. Request errors, including HTTP 429,
- * are forwarded immediately. Disposing stops polling. Later reruns may change the observed outcome.
+ * are forwarded immediately if they arrive before the deadline. Disposing stops polling.
+ * Later reruns may change the observed outcome.
  * The terminal notification (success, error, or timeout) is delivered off the request scheduler,
  * so a blocking subscriber callback cannot hold a poll worker after its request has completed.
  */
@@ -44,18 +46,25 @@ internal fun CircleCIAPIClientV3.waitForRun(
     val timeoutError = { TimeoutException("Run $id did not end within $timeout") }
     return Single.defer {
         val startedAt = nanoTime()
+        val stopped = AtomicBoolean()
         val deadlineReached = { nanoTime() - startedAt >= timeoutNanos }
+        val pollingStopped = { stopped.get() || deadlineReached() }
         Observable.defer {
-            if (deadlineReached()) Observable.never() else RunPollContext.wrap(id, deadlineReached, ::getRun)
+            if (pollingStopped()) Observable.never() else RunPollContext.wrap(id, pollingStopped, ::getRun)
         }
             .subscribeOn(requestScheduler)
             .repeatWhen { completed -> completed.delay(pollInterval.inWholeNanoseconds, NANOSECONDS, timerScheduler) }
             .filter { it.data.attributes.phase == "ended" }
             .firstOrError()
+            .onErrorResumeNext { error ->
+                Single.error(if (deadlineReached()) timeoutError() else error)
+            }
             .map { response ->
                 if (deadlineReached()) throw timeoutError()
                 response
             }
+            .unsubscribeOn(timeoutScheduler)
+            .doOnDispose { stopped.set(true) }
             .timeout(
                 timeoutNanos,
                 NANOSECONDS,
@@ -67,11 +76,23 @@ internal fun CircleCIAPIClientV3.waitForRun(
     }
 }
 
+internal val pollStopCondition = ThreadLocal<() -> Boolean>()
+
+internal fun <T> withPollStopCondition(pollingStopped: () -> Boolean, action: () -> T): T {
+    val previous = pollStopCondition.get()
+    pollStopCondition.set(pollingStopped)
+    return try {
+        action()
+    } finally {
+        if (previous == null) pollStopCondition.remove() else pollStopCondition.set(previous)
+    }
+}
+
 internal class SynchronousV3Client(private val delegate: CircleCIAPIClientV3) : CircleCIAPIClientV3 by delegate {
     override fun getRun(id: String): Observable<RunResponse> {
-        val deadlineReached = RunPollContext.deadlineFor(id) ?: return delegate.getRun(id)
+        val pollingStopped = RunPollContext.stopConditionFor(id) ?: return delegate.getRun(id)
         return Observable.defer {
-            if (deadlineReached()) Observable.never() else delegate.getRun(id)
+            if (pollingStopped()) Observable.never() else delegate.getRun(id)
         }.subscribeOn(synchronousPollScheduler)
     }
 }

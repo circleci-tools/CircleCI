@@ -8,7 +8,9 @@
 
 This is [CircleCI](https://circleci.com) API Client for Kotlin.
 
-The master branch returns RxJava 3 observables (`io.reactivex.rxjava3.core.Observable`).
+The master branch uses RxJava 3 types from `io.reactivex.rxjava3.core`. Most calls
+that return a value use `Observable`, while `downloadArtifact` and `waitForRun`
+return `Single`. Calls that only signal completion return `Completable`.
 Version `2.1.2`, used below, returns RxJava 2 observables. When upgrading to a version
 that uses RxJava 3, update your imports and reactive integrations to RxJava 3.
 
@@ -24,7 +26,7 @@ that uses RxJava 3, update your imports and reactive integrations to RxJava 3.
 
 ## Quick start
 
-Use version `2.1.2` in the dependency declaration below.
+Use JDK 21 and add the [installation dependencies](#installation) to your Kotlin/JVM Gradle project.
 Set `CIRCLECI_TOKEN` to your CircleCI Cloud personal API token, then run the following in your Kotlin application to print the authenticated user's login.
 
 ```kotlin
@@ -116,13 +118,33 @@ Synchronous clients share a limit of eight concurrent `waitForRun` requests.
 Polls queue when all eight slots are busy. The timeout covers the full wait,
 including time spent queued, awaiting approval, or fetching status. It emits a
 `TimeoutException` when the deadline
-expires. Request errors, including HTTP 429, terminate the wait immediately.
+expires. Request errors, including HTTP 429, terminate the wait immediately if
+they arrive before the deadline.
 Dispose the subscription to stop polling. The CircleCI run itself continues
 independently.
 
-List recent runs for a project using its UUID, or call `listMyRuns()` for runs
-triggered by the authenticated user across projects. Both methods accept an optional
-`pageSize` (up to 20) and an opaque `cursor`. Pass `page.next` back to the same
+When a custom V3 client decorator defers its delegate call to another scheduler
+and reconstructs the run ID, use `forwardRunPoll` to carry the current poll's
+deadline and admission limits. Capture the poll before switching schedulers:
+
+```kotlin
+import com.github.unhappychoice.circleci.CircleCIAPIClientV3
+import com.github.unhappychoice.circleci.forwardRunPoll
+import io.reactivex.rxjava3.schedulers.Schedulers
+
+fun decorate(delegate: CircleCIAPIClientV3): CircleCIAPIClientV3 =
+    object : CircleCIAPIClientV3 by delegate {
+        override fun getRun(id: String) =
+            forwardRunPoll(id) { delegate.getRun(String(id.toCharArray())) }
+                .subscribeOn(Schedulers.io())
+    }
+```
+
+Read the owning project UUID from `created.data.references?.project?.id` in the
+creation response. List recent runs for a project using its UUID, or call
+`listMyRuns()` for runs triggered by the authenticated user across projects.
+Both methods accept an optional `pageSize` (up to 20) and an opaque `cursor`.
+Pass `page.next` back to the same
 method to fetch the next page. A null `page.next` marks the last page.
 
 ```kotlin
@@ -212,15 +234,18 @@ factories. Token forwarding follows the same rules described above.
 
 ### Coroutines on master
 
-Every client method still returns an RxJava 3 type, but [`await()`](src/main/kotlin/com/github/unhappychoice/circleci/Coroutines.kt)
-extension functions on `Observable<T>` and `Completable` let `suspend` code call the client
-without hand-written bridging. `await()` on an `Observable<T>` matches `blockingSingle()`'s
-semantics (the client's methods emit exactly one item on success); `await()` on a `Completable`
-matches `blockingAwait()`. Both extensions start subscriptions on a shared pool of eight workers.
-With the default synchronous client, each blocking HTTP call occupies a worker until
-it returns. Additional subscriptions queue until a worker is free, and the calling
-coroutine's dispatcher remains available. With an asynchronous client, the subscription
-enqueues the call and OkHttp handles it asynchronously. Cancelling the calling coroutine
+The [`await()`](src/main/kotlin/com/github/unhappychoice/circleci/Coroutines.kt)
+extensions let `suspend` code call the client directly. For calls that return an
+`Observable<T>`, `await()` returns the single item, like `blockingSingle()`. For calls
+that return a `Completable`, such as `addSshKey` on the legacy clients, `await()`
+waits for completion without returning a response value, like `blockingAwait()`.
+
+With the default synchronous client, each blocking HTTP call occupies a worker in a
+shared pool of eight until it returns. Additional subscriptions queue until a worker
+is free, and the calling coroutine's dispatcher remains available. Calling `await()`
+directly on an asynchronous client result enqueues the call with OkHttp without using
+the worker pool. Sources produced by RxJava operators use the shared pool.
+Cancelling the calling coroutine
 disposes the underlying subscription, cancelling the in-flight HTTP call.
 
 ```kotlin
@@ -233,8 +258,28 @@ suspend fun printLogin(token: String) {
 }
 ```
 
-`waitForRun` already returns a `Single`, so `kotlinx-coroutines-rx3`'s own `Single<T>.await()`
-extension covers it directly; no extra wrapper is needed for that one case.
+`waitForRun` returns a `Single`. To await it, add `kotlinx-coroutines-rx3` to your
+application's Gradle dependencies alongside a CircleCI build from master.
+Resolve CircleCI from JitPack and the coroutine dependency from Maven Central.
+
+```groovy
+dependencies {
+    implementation 'com.github.circleci-tools:circleci:master-SNAPSHOT'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-rx3:1.11.0'
+}
+```
+
+```kotlin
+import com.github.unhappychoice.circleci.CircleCIAPIClientV3
+import com.github.unhappychoice.circleci.v3.response.RunResponse
+import com.github.unhappychoice.circleci.waitForRun
+import kotlinx.coroutines.rx3.await
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+
+suspend fun awaitRun(client: CircleCIAPIClientV3, runId: String): RunResponse =
+    client.waitForRun(runId, pollInterval = 5.seconds, timeout = 20.minutes).await()
+```
 
 ### Legacy SSH key creation and deletion
 
@@ -245,6 +290,27 @@ successful HTTP response, including an empty response. HTTP failures still reach
 the error handler. Update explicit return types and custom client overrides to
 `Completable` from `Observable<SSHKey>` for `addSshKey` and `Observable<Unit>`
 for `deleteSshKey`.
+
+### Legacy Heroku key creation
+
+The V1 and V1.1 `addHerokuKey` methods now return an RxJava 3 `Completable`.
+Successful responses, including empty HTTP 200 and HTTP 204, signal completion.
+HTTP failures still reach the error handler. Update explicit return types and
+custom client overrides from `Observable<Unit>` to `Completable`. Replace
+`blockingSingle()` with `blockingAwait()` and item callbacks with completion
+callbacks. Coroutine callers can continue to use `await()`.
+
+### Legacy project deletions
+
+In V1 and V1.1, `deleteCache`, `deleteCheckoutKey`, and
+`deleteEnvironmentVariable` now return an RxJava 3 `Completable` instead of
+`Observable<Unit>`. Successful responses complete even when the body is empty
+(HTTP 200 or 204), and unsuccessful responses are delivered as HTTP errors.
+
+Replace `blockingSingle()` with `blockingAwait()` and use a completion callback
+in place of an item callback when subscribing. Coroutine callers can continue
+to use `await()`. Update explicit return types and custom client overrides to
+`Completable`.
 
 ### V2 context environment variables
 
@@ -301,14 +367,47 @@ versions and other V2 endpoints is unverified.
 
 ## Installation
 
+### JitPack
+
+Version `2.1.2` requires JDK 21. Add RxJava 2 explicitly because the release
+exposes its types without declaring it as a compile dependency.
+
 ```groovy
-allprojects {
-    repositories {
-        maven { url "https://jitpack.io" }
-    }
+kotlin {
+    jvmToolchain(21)
+}
+repositories {
+    mavenCentral()
+    maven { url = uri("https://jitpack.io") }
 }
 dependencies {
     implementation 'com.github.circleci-tools:circleci:2.1.2'
+    implementation 'io.reactivex.rxjava2:rxjava:2.2.21'
+}
+```
+
+### Build from source
+
+To use the RxJava 3 build from `master`, clone this repository and run the
+Gradle wrapper from its root with JDK 21:
+
+```sh
+./gradlew publishToMavenLocal currentVersion
+```
+
+In your Kotlin/JVM application, configure the JDK 21 toolchain and add the
+local publication using the version reported by `currentVersion`:
+
+```groovy
+kotlin {
+    jvmToolchain(21)
+}
+repositories {
+    mavenLocal()
+    mavenCentral()
+}
+dependencies {
+    implementation 'com.github.circleci-tools:circleci:<version>'
 }
 ```
 
