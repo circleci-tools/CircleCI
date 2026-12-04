@@ -40,6 +40,10 @@ data class ProjectEnvironmentVariable @JvmOverloads constructor(
     @Redacted val value: String,
     @SerializedName("created-at") val createdAt: String? = null
 ) {
+    @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+    fun copy(name: String = this.name, value: String = this.value): ProjectEnvironmentVariable =
+        copy(name, value, createdAt)
+
     override fun toString() = redactedToString(this)
 }
 
