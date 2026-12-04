@@ -22,6 +22,7 @@ import com.github.unhappychoice.circleci.v2.request.WebhookScopeRequest
 import com.github.unhappychoice.circleci.v2.response.Collaboration
 import com.github.unhappychoice.circleci.v2.response.ComponentVersion
 import com.github.unhappychoice.circleci.v2.response.ComponentVersionListResponse
+import com.github.unhappychoice.circleci.v2.response.ContextProjectRestrictionsList
 import com.github.unhappychoice.circleci.v2.response.ContextRestriction
 import com.github.unhappychoice.circleci.v2.response.FlakyTests.FlakyTest
 import com.github.unhappychoice.circleci.v2.response.JobDetails
@@ -141,10 +142,21 @@ object CircleCIAPIClientV2HttpSpec : Spek({
     test("continues a pipeline with its configuration and parameters") {
         val request = ContinuePipelineRequest("test-key", "version: 2.1", mapOf("deploy" to true))
         val body = withResponse("""{"message":"Pipeline continued"}""", "POST", "/pipeline/continue") { client ->
-            client.continuePipeline(request).blockingSingle()
+            assertEquals("Pipeline continued", client.continuePipeline(request).blockingSingle().message)
         }
         val expected = """{"continuation-key":"test-key","configuration":"version: 2.1","parameters":{"deploy":true}}"""
         assertEquals(JsonParser.parseString(expected), JsonParser.parseString(body))
+    }
+
+    test("continuePipeline exposes the status and body when CircleCI rejects the configuration") {
+        val request = ContinuePipelineRequest("test-key", "version: [", parameters = null)
+        val body = """{"message":"Invalid configuration"}"""
+        withResponse(body, "POST", "/pipeline/continue", 400) { client ->
+            client.continuePipeline(request).test()
+                .assertNoValues().assertNotComplete().assertError { error ->
+                    error is HttpException && error.code() == 400 && error.response()?.errorBody()?.string() == body
+                }
+        }
     }
 
     test("creates a schedule with its timetable and pipeline parameters") {
@@ -692,8 +704,7 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         val path = "/context/context-id/restrictions?page-token=page%20%2B%20token"
         withResponse(response, "GET", path) { client ->
             val result = client.getContextRestrictions("context-id", "page + token").blockingSingle()
-            assertEquals("next-page", result.nextPageToken)
-            assertEquals(
+            val expected = ContextProjectRestrictionsList(
                 listOf(
                     ContextRestriction("project-restriction-id", "context-id", "project", "project-id", "Example project"),
                     ContextRestriction(
@@ -701,8 +712,9 @@ object CircleCIAPIClientV2HttpSpec : Spek({
                     ),
                     ContextRestriction("group-restriction-id", "context-id", "group", "group-id", "Example group")
                 ),
-                result.items
+                nextPageToken = "next-page"
             )
+            assertEquals(expected, result)
         }
     }
 
@@ -852,6 +864,18 @@ object CircleCIAPIClientV2HttpSpec : Spek({
             client.updatePipelineDefinition("project-id", "definition-id", request).blockingSingle()
         }
         val expected = """{"checkout_source":{"repo":{"external_id":"new-repo-id"}}}"""
+        assertEquals(JsonParser.parseString(expected), JsonParser.parseString(body))
+    }
+
+    test("updates a pipeline definition config file independently") {
+        val request = UpdatePipelineDefinitionRequest(
+            configSource = UpdatePipelineDefinitionRequest.ConfigSource(filePath = ".circleci/updated.yml")
+        )
+        val path = "/projects/project-id/pipeline-definitions/definition-id"
+        val body = withResponse("""{"id":"definition-id"}""", "PATCH", path) { client ->
+            client.updatePipelineDefinition("project-id", "definition-id", request).blockingSingle()
+        }
+        val expected = """{"config_source":{"file_path":".circleci/updated.yml"}}"""
         assertEquals(JsonParser.parseString(expected), JsonParser.parseString(body))
     }
 

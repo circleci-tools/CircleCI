@@ -1,6 +1,7 @@
 package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v1.request.CreateCheckoutKeyRequest
+import com.github.unhappychoice.circleci.v1.response.Workflow
 import com.sun.net.httpserver.HttpServer
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -54,24 +55,18 @@ object CircleCIAPIClientV1_1HttpSpec: Spek({
     }
   }
 
-  group("build listing on retiring trigger paths") {
-    val projectPath = "/api/v1.1/project/github/octocat/example"
-    val defaultPage = "?offset=0&limit=20"
-
-    test("#getProjectBuilds() should return workflow and job IDs for reruns") {
-      val body = """[{"build_num":42,"workflows":{"workflow_id":"workflow-id","job_id":"job-id"}}]"""
-      withResponse(200, body, path = "$projectPath$defaultPage") { client ->
-        val build = client.getProjectBuilds("github", "octocat", "example").blockingSingle().single()
-        val workflow = checkNotNull(build.workflows)
-        assertEquals("workflow-id", workflow.workflowId)
-        assertEquals("job-id", workflow.jobId)
-      }
-    }
-
-    test("#getBranchBuilds() should send a GET with default pagination") {
-      withResponse(200, "[]", path = "$projectPath/tree/main$defaultPage") { client ->
-        client.getBranchBuilds("github", "octocat", "example", "main").test().assertResult(emptyList())
-      }
+  test("#getProjectBuilds() should send default pagination and decode workflow metadata") {
+    val path = "/api/v1.1/project/github/octocat/example?offset=0&limit=20"
+    val body = """
+      [{"build_num":33,"workflows":{
+        "job_id":"job-id","job_name":"test","workflow_id":"workflow-id",
+        "workflow_name":"test-and-deploy","workspace_id":"workspace-id"
+      }}]
+    """.trimIndent()
+    withResponse(200, body, path = path) { client ->
+      val build = client.getProjectBuilds("github", "octocat", "example").blockingSingle().single()
+      assertEquals(33, build.buildNum)
+      assertEquals(Workflow("job-id", "test", "workflow-id", "test-and-deploy", "workspace-id"), build.workflows)
     }
   }
 
@@ -100,10 +95,17 @@ object CircleCIAPIClientV1_1HttpSpec: Spek({
     val checkoutKeysPath = "/api/v1.1/project/github/octocat/example/checkout-key"
     val checkoutKeyBody = legacyHttpFixture("checkout_key.json")
 
-    test("#getCheckoutKeys() should decode each issuance time") {
+    test("#getCheckoutKeys() should omit the query and decode each issuance time") {
       withResponse(200, legacyHttpFixture("checkout_keys.json"), path = checkoutKeysPath) { client ->
         val keys = client.getCheckoutKeys("github", "octocat", "example").blockingSingle()
         assertEquals(listOf("2024-07-11T12:00:00Z", "2024-07-10T12:00:00Z"), keys.map { it.created_at })
+      }
+    }
+
+    test("#getCheckoutKeys() should send the requested digest") {
+      withResponse(200, "[]", path = "$checkoutKeysPath?digest=sha256") { client ->
+        val keys = client.getCheckoutKeys("github", "octocat", "example", digest = "sha256").blockingSingle()
+        assertEquals(0, keys.size)
       }
     }
 

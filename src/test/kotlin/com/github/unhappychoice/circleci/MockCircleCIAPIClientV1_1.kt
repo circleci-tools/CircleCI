@@ -61,8 +61,8 @@ class MockCircleCIAPIClientV1_1: CircleCIAPIClientV1_1 {
         return legacyFixtureResponse("json/build.json", Build::class.java)
     }
 
-    override fun deleteCache(vcsType: String, userName: String, project: String): Observable<Unit> {
-        return Observable.just(Unit)
+    override fun deleteCache(vcsType: String, userName: String, project: String): Completable {
+        return Completable.complete()
     }
 
     override fun addSshKey(vcsType: String, userName: String, project: String, request: AddSshKeyRequest): Completable {
@@ -72,6 +72,13 @@ class MockCircleCIAPIClientV1_1: CircleCIAPIClientV1_1 {
     override fun getCheckoutKeys(vcsType: String, userName: String, project: String): Observable<List<CheckoutKey>> {
         return Observable.just(listOf(createMockCheckoutKey()))
     }
+
+    override fun getCheckoutKeys(
+        vcsType: String,
+        userName: String,
+        project: String,
+        digest: String?
+    ): Observable<List<CheckoutKey>> = getCheckoutKeys(vcsType, userName, project)
 
     override fun createCheckoutKey(vcsType: String, userName: String, project: String, request: CreateCheckoutKeyRequest): Observable<CheckoutKey> {
         return Observable.just(createMockCheckoutKey())
@@ -89,17 +96,15 @@ class MockCircleCIAPIClientV1_1: CircleCIAPIClientV1_1 {
         public_key = "ssh-rsa AAAA..."
     )
 
-    override fun deleteCheckoutKey(vcsType: String, userName: String, project: String, fingerprint: String): Observable<Unit> {
-        return Observable.just(Unit)
+    override fun deleteCheckoutKey(vcsType: String, userName: String, project: String, fingerprint: String): Completable {
+        return Completable.complete()
     }
 
     override fun addUserSshKey(request: AddSshKeyRequest): Observable<Unit> {
         return Observable.just(Unit)
     }
 
-    override fun addHerokuKey(apikey: String): Observable<Unit> {
-        return Observable.just(Unit)
-    }
+    override fun addHerokuKey(apikey: String): Completable = Completable.complete()
 
     override fun getTestMetadata(vcsType: String, userName: String, project: String, buildNumber: Int): Observable<TestMetadataResponse> {
         return Observable.just(TestMetadataResponse(
@@ -143,7 +148,7 @@ class MockCircleCIAPIClientV1_1: CircleCIAPIClientV1_1 {
         return Completable.complete()
     }
 
-    override fun deleteEnvironmentVariable(vcsType: String, userName: String, project: String, name: String): Observable<Unit> {
-        return Observable.just(Unit)
+    override fun deleteEnvironmentVariable(vcsType: String, userName: String, project: String, name: String): Completable {
+        return Completable.complete()
     }
 }

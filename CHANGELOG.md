@@ -15,6 +15,9 @@ Changes on `master` that have not shipped in a tagged release yet:
 - Observables now use RxJava 3 (`io.reactivex.rxjava3.core.Observable`) instead of RxJava 2.
 - `CircleCIAPIClient.async(token)` and the CircleCI Cloud API v3 client (`clientV3()`) move
   to master ahead of the next release.
+- V1 and V1.1 `deleteCache`, `deleteCheckoutKey`, and `deleteEnvironmentVariable`
+  now return `Completable` instead of `Observable<Unit>`, allowing empty successful
+  responses to complete. Replace `blockingSingle()` with `blockingAwait()`.
 
 ### Added
 - `CircleCIAPIClient.server(token, instanceUrl)` and `.serverAsync(token, instanceUrl)` to

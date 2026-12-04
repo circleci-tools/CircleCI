@@ -10,16 +10,17 @@ import org.spekframework.spek2.Spek
 
 object PolicyBundleAdapterSpec : Spek({
     val type = object : TypeToken<@JvmSuppressWildcards Map<String, List<Policy>>>() {}
-    val gson = GsonBuilder().registerTypeAdapterFactory(StringMapAdapterFactory).create()
+    val factory = StringMapAdapterFactory()
+    val gson = GsonBuilder().registerTypeAdapterFactory(factory).create()
     val adapter = gson.getAdapter(type)
 
     test("leaves raw maps to Gson") {
-        assertNull(StringMapAdapterFactory.create(gson, TypeToken.get(Map::class.java)))
+        assertNull(factory.create(gson, TypeToken.get(Map::class.java)))
     }
 
     test("leaves maps with non-string keys to Gson") {
         val nonStringKeyType = object : TypeToken<Map<Int, String>>() {}
-        assertNull(StringMapAdapterFactory.create(gson, nonStringKeyType))
+        assertNull(factory.create(gson, nonStringKeyType))
     }
 
     test("rejects null policy names in entry arrays") {
@@ -32,5 +33,14 @@ object PolicyBundleAdapterSpec : Spek({
 
     test("writes policy bundles in the default Gson map format") {
         assertEquals("""{"require-tests":[]}""", adapter.toJson(mapOf("require-tests" to emptyList())))
+    }
+
+    test("preserves typed policy bundles when nested object checks are enabled") {
+        val nestedCheckingGson = GsonBuilder()
+            .registerTypeAdapterFactory(StringMapAdapterFactory(checkNestedObjects = true))
+            .create()
+        val json = """{"require-tests":[]}"""
+
+        assertEquals(adapter.fromJson(json), nestedCheckingGson.getAdapter(type).fromJson(json))
     }
 })

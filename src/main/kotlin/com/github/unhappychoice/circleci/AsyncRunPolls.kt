@@ -9,27 +9,30 @@ import io.reactivex.rxjava3.schedulers.Schedulers
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.Dispatcher
+import okhttp3.Response
+import java.io.IOException
 import java.util.concurrent.TimeUnit.MILLISECONDS
+import java.util.concurrent.atomic.AtomicBoolean
 
 internal class AsyncRunPolls(private val dispatcher: Dispatcher, private val host: String) {
-    // Serialize admission and enqueue with the other Retrofit calls sharing this transport.
+    // Serialize admission and enqueue for Retrofit calls sharing this transport.
     private val enqueueLock = Any()
-    private val pending = LinkedHashSet<() -> Unit>()
+    private val pending = linkedMapOf<() -> Unit, String>()
     private var retryScheduled = false
 
     fun callFactory(delegate: Call.Factory): Call.Factory = Call.Factory { request ->
-        serializeEnqueue(delegate.newCall(request))
+        QueuedCall(delegate.newCall(request), pollStopCondition.get())
     }
 
     fun wrap(delegate: CircleCIAPIClientV3): CircleCIAPIClientV3 = object : CircleCIAPIClientV3 by delegate {
         override fun getRun(id: String): Observable<RunResponse> {
-            val deadlineReached = pollDeadline.get() ?: return delegate.getRun(id)
-            return admit(deadlineReached) { delegate.getRun(id) }
+            val pollingStopped = pollStopCondition.get() ?: return delegate.getRun(id)
+            return admit(pollingStopped) { delegate.getRun(id) }
         }
     }
 
     private fun admit(
-        deadlineReached: () -> Boolean,
+        pollingStopped: () -> Boolean,
         request: () -> Observable<RunResponse>
     ): Observable<RunResponse> = Observable.create { emitter ->
         val observer = object : DisposableObserver<RunResponse>() {
@@ -40,8 +43,8 @@ internal class AsyncRunPolls(private val dispatcher: Dispatcher, private val hos
             }
         }
         val start: () -> Unit = {
-            if (!emitter.isDisposed && !deadlineReached()) {
-                Observable.defer(request).subscribe(observer)
+            if (!emitter.isDisposed && !pollingStopped()) {
+                withPollStopCondition(pollingStopped) { Observable.defer(request).subscribe(observer) }
             }
         }
         emitter.setDisposable(CompositeDisposable(observer, Disposable.fromRunnable {
@@ -49,17 +52,29 @@ internal class AsyncRunPolls(private val dispatcher: Dispatcher, private val hos
         }))
         synchronized(enqueueLock) {
             if (!emitter.isDisposed) {
-                pending.add(start)
-                if (!retryScheduled) admitPending()
+                enqueuePending(host, start)
             }
         }
     }
 
+    private fun enqueuePending(host: String, start: () -> Unit) {
+        pending[start] = host
+        if (!retryScheduled) {
+            retryScheduled = true
+            admitPending()
+        }
+    }
+
     private fun admitPending() {
-        while (pending.isNotEmpty() && hasCapacity()) {
-            val iterator = pending.iterator()
-            val start = iterator.next()
-            iterator.remove()
+        while (pending.isNotEmpty()) {
+            val running = dispatcher.runningCalls()
+            if (running.size >= dispatcher.maxRequests) break
+            val runningByHost = running.groupingBy { it.request().url.host }.eachCount()
+            val next = pending.entries.firstOrNull { (_, host) ->
+                (runningByHost[host] ?: 0) < dispatcher.maxRequestsPerHost
+            } ?: break
+            val start = next.key
+            pending.remove(start)
             start()
         }
         retryScheduled = pending.isNotEmpty()
@@ -71,17 +86,54 @@ internal class AsyncRunPolls(private val dispatcher: Dispatcher, private val hos
         }
     }
 
-    private fun hasCapacity(): Boolean {
-        val running = dispatcher.runningCalls()
-        return running.size < dispatcher.maxRequests &&
-            running.count { it.request().url.host == host } < dispatcher.maxRequestsPerHost
-    }
+    private inner class QueuedCall(
+        private val call: Call,
+        private val pollingStopped: (() -> Boolean)?
+    ) : Call by call {
+        private val executed = AtomicBoolean()
+        private var pendingStart: (() -> Unit)? = null
 
-    private fun serializeEnqueue(call: Call): Call = object : Call by call {
-        override fun enqueue(responseCallback: Callback) = synchronized(enqueueLock) {
-            call.enqueue(responseCallback)
+        override fun isExecuted(): Boolean = executed.get()
+
+        override fun execute(): Response {
+            check(executed.compareAndSet(false, true)) { "Already Executed" }
+            return call.execute()
         }
 
-        override fun clone(): Call = serializeEnqueue(call.clone())
+        override fun enqueue(responseCallback: Callback) {
+            check(executed.compareAndSet(false, true)) { "Already Executed" }
+            synchronized(enqueueLock) {
+                if (call.isCanceled()) {
+                    notifyCanceled(responseCallback)
+                    return
+                }
+                val start: () -> Unit = {
+                    pendingStart = null
+                    if (call.isCanceled() || pollingStopped?.invoke() == true) {
+                        notifyCanceled(responseCallback)
+                    } else {
+                        call.enqueue(responseCallback)
+                    }
+                }
+                pendingStart = start
+                enqueuePending(call.request().url.host, start)
+            }
+        }
+
+        override fun cancel() {
+            synchronized(enqueueLock) {
+                call.cancel()
+                pendingStart?.let { start ->
+                    pending.remove(start)
+                    start()
+                }
+            }
+        }
+
+        override fun clone(): Call = QueuedCall(call.clone(), pollingStopped)
+
+        private fun notifyCanceled(callback: Callback) {
+            Schedulers.io().scheduleDirect { callback.onFailure(this, IOException("Canceled")) }
+        }
     }
 }

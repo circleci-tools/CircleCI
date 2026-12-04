@@ -206,7 +206,7 @@ object RunPollingConcurrencySpec : Spek({
         val otherPolls = CountDownLatch(2)
         val client = object : CircleCIAPIClientV3 by CircleCIAPIClient("test-token").clientV3() {
             override fun getRun(id: String) = Observable
-                .just(RunResponse(RunResponse.Data(id, RunResponse.Attributes("queued", null))))
+                .just(RunResponse(RunResponse.Data(id, RunResponse.Attributes("queued", null, createdAt = "2026-11-30T00:00:00Z", number = 1L))))
                 .doAfterTerminate { if (id == "other") otherPolls.countDown() }
         }
 
@@ -231,6 +231,40 @@ object RunPollingConcurrencySpec : Spek({
             slow.awaitDone(5, SECONDS)
         }
         slow.assertFailure(TimeoutException::class.java)
+    }
+
+    test("a blocked request disposal leaves another wait free to repeat and time out") {
+        val disposalEntered = CountDownLatch(1)
+        val releaseDisposal = CountDownLatch(1)
+        val otherPolls = CountDownLatch(2)
+        val client = object : CircleCIAPIClientV3 by CircleCIAPIClient("test-token").clientV3() {
+            override fun getRun(id: String): Observable<RunResponse> =
+                if (id == "slow") {
+                    Observable.never<RunResponse>().doOnDispose {
+                        disposalEntered.countDown()
+                        releaseDisposal.await()
+                    }
+                } else {
+                    Observable.just(RunResponse(RunResponse.Data(id, RunResponse.Attributes("queued", null))))
+                        .doOnSubscribe { otherPolls.countDown() }
+                }
+        }
+
+        val slow = client.waitForRun("slow", 1.minutes, 1.seconds).test()
+        try {
+            assertTrue(disposalEntered.await(5, SECONDS))
+            val other = client.waitForRun("other", 10.milliseconds, 1.seconds).test()
+            try {
+                assertTrue(otherPolls.await(5, SECONDS))
+                other.awaitDone(5, SECONDS).assertFailure(TimeoutException::class.java)
+                slow.awaitDone(5, SECONDS).assertFailure(TimeoutException::class.java)
+            } finally {
+                other.dispose()
+            }
+        } finally {
+            releaseDisposal.countDown()
+            slow.dispose()
+        }
     }
 
     test("a blocked synchronous repeat request leaves another wait's deadline free to fire") {
