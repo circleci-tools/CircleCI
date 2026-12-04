@@ -125,6 +125,26 @@ object CircleCIAPIClientV3HttpSpec : Spek({
         }
     }
 
+    mapOf(
+        "missing event" to "{}",
+        "missing event attributes" to """{"event":{}}""",
+        "missing VCS refs" to """{"event":{"attributes":{}}}"""
+    ).forEach { (scenario, references) ->
+        test("returns null VCS refs in run details with $scenario") {
+            MockWebServer().use { server ->
+                server.start()
+                server.enqueue(MockResponse(body = """
+                    {"data":{"id":"$runId","attributes":{"phase":"queued"},"references":$references}}
+                """.trimIndent()))
+                val detail = server.client().getRun(runId).blockingSingle().data
+
+                assertNull(detail.branch)
+                assertNull(detail.tag)
+                assertNull(detail.revision)
+            }
+        }
+    }
+
     test("decodes a queued run with a null outcome") {
         MockWebServer().use { server ->
             server.start()

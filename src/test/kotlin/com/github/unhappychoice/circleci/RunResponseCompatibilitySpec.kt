@@ -31,6 +31,26 @@ object RunResponseCompatibilitySpec : Spek({
             arrayOf<Any?>("created", null, original.createdAt, 42L), arrayOf(null, null, null, 43L), 0b0111
         )
     }
+
+    test("retains the original JVM constructor and copy methods for list VCS refs") {
+        val original = RunListResponse.Vcs("main", "abc123")
+        val tagged = original.copy(tag = "v2.0.0")
+        assertLegacyCopy(
+            original, tagged, tagged.copy(revision = "def456"),
+            arrayOf(string, string), arrayOf("main", "abc123"), arrayOf(null, "def456"), 0b01
+        )
+    }
+
+    test("retains the original JVM constructor and copy methods for run details") {
+        val attributes = RunResponse.Attributes("ended", "succeeded")
+        val original = RunResponse.Data("run-id", attributes)
+        val detail = original.copy(references = RunResponse.References(RunResponse.Event(null)))
+        assertLegacyCopy(
+            original, detail, detail.copy(id = "next-id"),
+            arrayOf(string, RunResponse.Attributes::class.java), arrayOf("run-id", attributes),
+            arrayOf("next-id", null), 0b10
+        )
+    }
 })
 
 private fun assertLegacyMethods(
@@ -60,19 +80,32 @@ private fun assertLegacyMethods(
         updated,
         legacyCopyWithDefaults.invoke(null, withDiagnostics, *copyArguments, null, mask or (1 shl parameterTypes.size), null)
     )
-    val allDefaultsMask = (1 shl parameterTypes.size) - 1
     val legacyAllDefaultsMask = (1 shl legacyParameterTypes.size) - 1
     assertEquals(
         withDiagnostics,
         legacyCopyWithDefaults.invoke(null, withDiagnostics, *copyArguments, null, legacyAllDefaultsMask, null)
     )
 
+    assertLegacyCopy(original, withDiagnostics, updated, parameterTypes, arguments, copyArguments, mask)
+}
+
+private fun assertLegacyCopy(
+    original: Any,
+    withNewFields: Any,
+    updated: Any,
+    parameterTypes: Array<out Class<*>>,
+    arguments: Array<out Any?>,
+    copyArguments: Array<out Any?>,
+    mask: Int
+) {
+    val type = original.javaClass
+    val allDefaultsMask = (1 shl parameterTypes.size) - 1
     val copy = type.getMethod("copy", *parameterTypes)
     val copyWithDefaults = type.getMethod(
         "copy\$default", type, *parameterTypes, Int::class.javaPrimitiveType, Any::class.java
     )
     assertEquals(original, type.getConstructor(*parameterTypes).newInstance(*arguments))
-    assertEquals(withDiagnostics, copy.invoke(withDiagnostics, *arguments))
-    assertEquals(updated, copyWithDefaults.invoke(null, withDiagnostics, *copyArguments, mask, null))
-    assertEquals(withDiagnostics, copyWithDefaults.invoke(null, withDiagnostics, *copyArguments, allDefaultsMask, null))
+    assertEquals(withNewFields, copy.invoke(withNewFields, *arguments))
+    assertEquals(updated, copyWithDefaults.invoke(null, withNewFields, *copyArguments, mask, null))
+    assertEquals(withNewFields, copyWithDefaults.invoke(null, withNewFields, *copyArguments, allDefaultsMask, null))
 }
