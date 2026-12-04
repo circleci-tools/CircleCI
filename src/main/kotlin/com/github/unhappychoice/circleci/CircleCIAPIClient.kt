@@ -12,6 +12,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Response
 import org.apache.commons.codec.binary.Base64
+import retrofit2.Invocation
 import retrofit2.Retrofit
 import retrofit2.adapter.rxjava3.RxJava3CallAdapterFactory
 import retrofit2.converter.gson.GsonConverterFactory
@@ -246,7 +247,7 @@ class CircleCIAPIClient private constructor(
   private fun encodedToken(token: String): String = String(Base64.encodeBase64("$token:".toByteArray()))
 
   internal fun retrofitV1(baseUrl: String): Retrofit = Retrofit.Builder()
-    .callFactory(apiCalls(okHttpV1))
+    .callFactory(legacyApiCalls())
     .baseUrl(baseUrl)
     .addConverterFactory(converterV1())
     .addCallAdapterFactory(callAdapterFactory)
@@ -268,6 +269,20 @@ class CircleCIAPIClient private constructor(
 
   private fun apiCalls(client: OkHttpClient): Call.Factory =
     if (asynchronous) asyncPolls.callFactory(client) else client
+
+  private fun legacyApiCalls(): Call.Factory {
+    val delegate = apiCalls(okHttpV1)
+    return Call.Factory { request ->
+      val method = request.tag(Invocation::class.java)?.method()
+      if (method?.name == "addHerokuKey" &&
+        (method.declaringClass == CircleCIAPIClientV1::class.java || method.declaringClass == CircleCIAPIClientV1_1::class.java)
+      ) {
+        delegate.newCall(request.newBuilder().tag(Invocation::class.java, null).build())
+      } else {
+        delegate.newCall(request)
+      }
+    }
+  }
 
   private fun converterV1() = GsonConverterFactory.create(
     GsonBuilder()
