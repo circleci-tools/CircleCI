@@ -7,8 +7,13 @@ import com.sun.net.httpserver.HttpServer
 import io.reactivex.rxjava3.disposables.CompositeDisposable
 import io.reactivex.rxjava3.disposables.Disposable
 import io.reactivex.rxjava3.observers.TestObserver
+import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
+import okhttp3.Call
+import okhttp3.EventListener
+import okhttp3.OkHttpClient
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -19,6 +24,7 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit.SECONDS
+import java.util.concurrent.atomic.AtomicInteger
 
 @Suppress("DEPRECATION")
 object CircleCIAPIClientAsyncSpec : Spek({
@@ -80,6 +86,73 @@ object CircleCIAPIClientAsyncSpec : Spek({
       subscriber.dispose()
       server.stop(0)
       subscribingThread.shutdownNow()
+    }
+  }
+
+  test("disposing bursts of queued API calls leaves the next slot available for a live request") {
+    val releaseFirst = CountDownLatch(1)
+    val releaseOthers = CountDownLatch(1)
+    val canceledInFlight = CountDownLatch(1)
+    val startedCalls = AtomicInteger()
+    val transport = OkHttpClient.Builder().eventListener(object : EventListener() {
+      override fun callStart(call: Call) {
+        startedCalls.incrementAndGet()
+      }
+
+      override fun canceled(call: Call) {
+        if (call.request().url.encodedPath == "/api/v2/pipeline/other/workflow") canceledInFlight.countDown()
+      }
+    }).build()
+    val subscriptions = CompositeDisposable()
+    MockWebServer().use { server ->
+      server.dispatcher = object : Dispatcher() {
+        override fun dispatch(request: RecordedRequest): MockResponse {
+          val release = when (request.target) {
+            "/api/v2/pipeline/first/workflow" -> releaseFirst
+            "/api/v2/pipeline/other/workflow" -> releaseOthers
+            else -> return MockResponse(body = USER_JSON)
+          }
+          release.await(10, SECONDS)
+          return MockResponse(body = """{"items":[],"next_page_token":null}""")
+        }
+      }
+      server.start()
+      val client = CircleCIAPIClient.async("test-token", server.url("/api/").toString(), transport).clientV2()
+      val dispatcher = transport.dispatcher
+      try {
+        val first = client.getPipelineWorkflows("first").test().also(subscriptions::add)
+        assertEquals("/api/v2/pipeline/first/workflow", server.takeRequest(5, SECONDS)?.target)
+        val others = List(dispatcher.maxRequestsPerHost - 1) {
+          client.getPipelineWorkflows("other").test().also(subscriptions::add)
+        }
+        others.forEach {
+          assertEquals("/api/v2/pipeline/other/workflow", server.takeRequest(5, SECONDS)?.target)
+        }
+
+        repeat(3) {
+          val burst = List(20) { client.getMe().test().also(subscriptions::add) }
+          burst.forEach { it.dispose() }
+          burst.forEach { it.assertEmpty() }
+          assertEquals(dispatcher.maxRequestsPerHost, dispatcher.runningCallsCount())
+          assertTrue(dispatcher.queuedCalls().isEmpty())
+        }
+
+        val live = client.getMe().test().also(subscriptions::add)
+        live.assertEmpty()
+        releaseFirst.countDown()
+        first.awaitDone(5, SECONDS).assertComplete().assertNoErrors()
+        assertEquals("/api/v2/me", server.takeRequest(5, SECONDS)?.target)
+        live.awaitDone(5, SECONDS).assertResult(User("user-id", "octocat", "Octocat"))
+        assertEquals(dispatcher.maxRequestsPerHost + 1, startedCalls.get())
+
+        others.first().dispose()
+        assertTrue(canceledInFlight.await(5, SECONDS))
+        others.first().assertEmpty()
+      } finally {
+        releaseFirst.countDown()
+        releaseOthers.countDown()
+        subscriptions.dispose()
+      }
     }
   }
 
