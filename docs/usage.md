@@ -107,8 +107,8 @@ section for its polling and concurrency behavior.
 ## Coroutines
 
 [`Coroutines.kt`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/Coroutines.kt) adds
-`suspend fun <T : Any> Observable<T>.await(): T` and `suspend fun Completable.await()`
-extension functions, additive to the RxJava3 API returned by every client method. See the
+`suspend fun <T : Any> Observable<T>.await(): T` to await a single response value and
+`suspend fun Completable.await()` to await completion without a response value. See the
 README's "Coroutines on master" section for an example and cancellation semantics.
 
 ## CircleCI Server
