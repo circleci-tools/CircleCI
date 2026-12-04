@@ -6,23 +6,7 @@ import io.reactivex.rxjava3.core.Completable
 import io.reactivex.rxjava3.core.Observable
 import retrofit2.http.*
 
-interface CircleCIAPIClientV1 {
-  /**
-   * GET: /me
-   *
-   * Provides information about the signed in user.
-   */
-  @GET("me")
-  fun getMe(): Observable<User>
-
-  /**
-   * GET: /projects
-   *
-   * Lists the projects you follow on CircleCI. See [Project.branches] for Cloud branch data availability.
-   */
-  @GET("projects")
-  fun getProjects(): Observable<List<Project>>
-
+interface CircleCIAPIClientV1 : LegacyRequests {
   /**
    * GET: /project/:username/:project
    *
@@ -53,13 +37,14 @@ interface CircleCIAPIClientV1 {
   ): Observable<List<Build>>
 
   /**
-   * GET: /recent-builds
-   *
-   * Returns build summaries ordered by `build_num`. Calling `getRecentBuilds()` sends `limit=20`,
-   * requesting up to 20 builds. Call `getRecentBuilds(limit = 30)` to request up to 30 builds.
+   * Returns build summaries ordered by `build_num`. Calling `getRecentBuilds()` requests up to 20 builds.
+   * Call `getRecentBuilds(limit = 30)` to request up to 30 builds.
    */
-  @GET("recent-builds")
-  fun getRecentBuilds(@Query("offset") offset: Int = 0, @Query("limit") limit: Int = 20): Observable<List<Build>>
+  @GET(LEGACY_RECENT_BUILDS_ROUTE)
+  fun getRecentBuilds(
+    @Query(LEGACY_RECENT_BUILDS_OFFSET_QUERY) offset: Int = LEGACY_RECENT_BUILDS_OFFSET,
+    @Query(LEGACY_RECENT_BUILDS_LIMIT_QUERY) limit: Int = LEGACY_RECENT_BUILDS_LIMIT
+  ): Observable<List<Build>>
 
   /**
    * GET: /project/:username/:project/:build_num
