@@ -343,15 +343,15 @@
       "has_output" : true
     } ]
   }, {
-    "name" : "bash <(curl -s https://codecov.io/bash) -t c6baed7c-74c0-4042-8d37-dc0196b1374b",
+    "name" : "bash <(curl -s https://codecov.io/bash) -t example-codecov-upload-token",
     "actions" : [ {
       "truncated" : false,
       "index" : 0,
       "parallel" : false,
       "failed" : null,
       "infrastructure_fail" : null,
-      "name" : "bash <(curl -s https://codecov.io/bash) -t c6baed7c-74c0-4042-8d37-dc0196b1374b",
-      "bash_command" : "bash <(curl -s https://codecov.io/bash) -t c6baed7c-74c0-4042-8d37-dc0196b1374b",
+      "name" : "bash <(curl -s https://codecov.io/bash) -t example-codecov-upload-token",
+      "bash_command" : "bash <(curl -s https://codecov.io/bash) -t example-codecov-upload-token",
       "status" : "success",
       "timedout" : null,
       "continue" : null,
@@ -481,7 +481,7 @@
   "ssh_disabled" : false,
   "build_time_millis" : 480379,
   "circle_yml" : {
-    "string" : "machine:\n  java:\n    version: openjdk7\ndependencies:\n  pre:\n    - echo y | android update sdk --no-ui --all --filter tools,platform-tools,build-tools-23.0.3\n  cache_directories:\n    - ~/.android\n    - ~/android\ntest:\n  override:\n    - ./gradlew test\n    - ./gradlew jacocoTestReport\n  post:\n    - bash <(curl -s https://codecov.io/bash) -t c6baed7c-74c0-4042-8d37-dc0196b1374b\n"
+    "string" : "machine:\n  java:\n    version: openjdk7\ndependencies:\n  pre:\n    - echo y | android update sdk --no-ui --all --filter tools,platform-tools,build-tools-23.0.3\n  cache_directories:\n    - ~/.android\n    - ~/android\ntest:\n  override:\n    - ./gradlew test\n    - ./gradlew jacocoTestReport\n  post:\n    - bash <(curl -s https://codecov.io/bash) -t example-codecov-upload-token\n"
   },
   "messages" : [ {
     "type" : "warning",
