@@ -8,6 +8,7 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit.SECONDS
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
@@ -56,6 +57,46 @@ object AsyncRequestEncodingSpec : Spek({
             }
         }
     }
+
+    test("disposing an async subscription returns while request body encoding is paused") {
+        withPausedEncoding(expectRequest = false) { client, encoding ->
+            val subscriber = client.continuePipeline(encoding.request).test()
+            val executor = Executors.newSingleThreadExecutor()
+            try {
+                encoding.awaitStart()
+                executor.submit { subscriber.dispose() }.get(5, SECONDS)
+                assertTrue(subscriber.isDisposed)
+                subscriber.assertEmpty()
+            } finally {
+                encoding.release()
+                subscriber.dispose()
+                executor.shutdownNow()
+            }
+        }
+    }
+
+    test("cancelling an awaiting coroutine returns while request body encoding is paused") {
+        withPausedEncoding(expectRequest = false) { client, encoding ->
+            val executor = Executors.newSingleThreadExecutor()
+            try {
+                runBlocking {
+                    val response = async(start = CoroutineStart.UNDISPATCHED) {
+                        client.continuePipeline(encoding.request).await()
+                    }
+                    try {
+                        encoding.awaitStart()
+                        executor.submit { response.cancel() }.get(5, SECONDS)
+                        withTimeout(5_000) { response.join() }
+                        assertTrue(response.isCancelled)
+                    } finally {
+                        encoding.release()
+                    }
+                }
+            } finally {
+                executor.shutdownNow()
+            }
+        }
+    }
 })
 
 private class PausedEncoding {
@@ -78,7 +119,10 @@ private class PausedEncoding {
     }
 }
 
-private fun withPausedEncoding(block: (CircleCIAPIClientV2, PausedEncoding) -> Unit) {
+private fun withPausedEncoding(
+    expectRequest: Boolean = true,
+    block: (CircleCIAPIClientV2, PausedEncoding) -> Unit,
+) {
     val encoding = PausedEncoding()
     MockWebServer().use { server ->
         server.start()
@@ -86,6 +130,8 @@ private fun withPausedEncoding(block: (CircleCIAPIClientV2, PausedEncoding) -> U
         val client = CircleCIAPIClient.async("test-token", server.url("/api/").toString()).clientV2()
         try {
             block(client, encoding)
+            if (!expectRequest) return
+
             val received = requireNotNull(server.takeRequest(5, SECONDS))
             val expected = """{"continuation-key":"test-key","configuration":"version: 2.1","parameters":{"deploy":true}}"""
             assertEquals("/api/v2/pipeline/continue", received.url.encodedPath)

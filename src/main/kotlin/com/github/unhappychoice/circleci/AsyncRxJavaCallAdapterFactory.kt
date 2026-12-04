@@ -23,9 +23,14 @@ internal class AsyncRxJavaCallAdapterFactory : CallAdapter.Factory() {
 
       override fun adapt(call: Call<T>): Any {
         val scheduler = Schedulers.io()
+        // Retrofit cancellation can wait for request body encoding to release the call lock.
         return when (val source = adapter.adapt(call)) {
-          is Observable<*> -> AsyncObservable(source.subscribeOn(scheduler).observeOn(scheduler, true))
-          is Completable -> AsyncCompletable(source.subscribeOn(scheduler).observeOn(scheduler))
+          is Observable<*> -> AsyncObservable(
+            source.unsubscribeOn(scheduler).subscribeOn(scheduler).observeOn(scheduler, true),
+          )
+          is Completable -> AsyncCompletable(
+            source.unsubscribeOn(scheduler).subscribeOn(scheduler).observeOn(scheduler),
+          )
           else -> error("Unsupported async RxJava return type")
         }
       }
