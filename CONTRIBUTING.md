@@ -45,7 +45,7 @@ With Python 3.12, install MkDocs in a virtual environment and build the site
 from the repository root.
 
 ```sh
-python -m pip install mkdocs==1.6.1
+python -m pip install -r requirements.txt
 python -m mkdocs build --strict
 ```
 
