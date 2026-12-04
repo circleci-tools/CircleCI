@@ -142,10 +142,21 @@ object CircleCIAPIClientV2HttpSpec : Spek({
     test("continues a pipeline with its configuration and parameters") {
         val request = ContinuePipelineRequest("test-key", "version: 2.1", mapOf("deploy" to true))
         val body = withResponse("""{"message":"Pipeline continued"}""", "POST", "/pipeline/continue") { client ->
-            client.continuePipeline(request).blockingSingle()
+            assertEquals("Pipeline continued", client.continuePipeline(request).blockingSingle().message)
         }
         val expected = """{"continuation-key":"test-key","configuration":"version: 2.1","parameters":{"deploy":true}}"""
         assertEquals(JsonParser.parseString(expected), JsonParser.parseString(body))
+    }
+
+    test("continuePipeline exposes the status and body when CircleCI rejects the configuration") {
+        val request = ContinuePipelineRequest("test-key", "version: [", parameters = null)
+        val body = """{"message":"Invalid configuration"}"""
+        withResponse(body, "POST", "/pipeline/continue", 400) { client ->
+            client.continuePipeline(request).test()
+                .assertNoValues().assertNotComplete().assertError { error ->
+                    error is HttpException && error.code() == 400 && error.response()?.errorBody()?.string() == body
+                }
+        }
     }
 
     test("creates a schedule with its timetable and pipeline parameters") {

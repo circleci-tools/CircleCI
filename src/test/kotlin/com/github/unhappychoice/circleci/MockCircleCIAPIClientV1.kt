@@ -55,8 +55,8 @@ class MockCircleCIAPIClientV1: CircleCIAPIClientV1 {
     return legacyFixtureResponse("json/build.json", Build::class.java)
   }
 
-  override fun deleteCache(userName: String, project: String): Observable<Unit> {
-    return Observable.just(Unit)
+  override fun deleteCache(userName: String, project: String): Completable {
+    return Completable.complete()
   }
 
   override fun addSshKey(userName: String, project: String, request: AddSshKeyRequest): Completable {
@@ -83,8 +83,8 @@ class MockCircleCIAPIClientV1: CircleCIAPIClientV1 {
     public_key = "ssh-rsa AAAA..."
   )
 
-  override fun deleteCheckoutKey(userName: String, project: String, fingerprint: String): Observable<Unit> {
-    return Observable.just(Unit)
+  override fun deleteCheckoutKey(userName: String, project: String, fingerprint: String): Completable {
+    return Completable.complete()
   }
 
   override fun addUserSshKey(request: AddSshKeyRequest): Observable<Unit> {
@@ -135,7 +135,7 @@ class MockCircleCIAPIClientV1: CircleCIAPIClientV1 {
     return Completable.complete()
   }
 
-  override fun deleteEnvironmentVariable(userName: String, project: String, name: String): Observable<Unit> {
-    return Observable.just(Unit)
+  override fun deleteEnvironmentVariable(userName: String, project: String, name: String): Completable {
+    return Completable.complete()
   }
 }
