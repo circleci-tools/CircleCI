@@ -1,0 +1,78 @@
+package com.github.unhappychoice.circleci
+
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.spekframework.spek2.Spek
+import retrofit2.HttpException
+import java.util.concurrent.TimeUnit.SECONDS
+
+object JobResultPaginationHttpSpec : Spek({
+    val slug = "gh/example/project"
+    val jobNumber = "123"
+    val jobPath = "/api/v2/project/gh%2Fexample%2Fproject/123"
+
+    test("streams workflow jobs through empty pages and restarts for each subscription") {
+        MockWebServer().use { server ->
+            server.start()
+            val jobs = server.client().workflowJobs("workflow-id").map { it.name }
+            assertEquals(0, server.requestCount)
+
+            repeat(2) {
+                server.enqueue(page("""{"name":"build"}""", "page + token"))
+                server.enqueue(page("", "last"))
+                server.enqueue(page("""{"name":"test"}"""))
+                jobs.test().awaitDone(5, SECONDS).assertResult("build", "test")
+
+                val path = "/api/v2/workflow/workflow-id/job"
+                assertEquals(path, server.takeRequest(1, SECONDS)?.target)
+                assertEquals("$path?page-token=page%20%2B%20token", server.takeRequest(1, SECONDS)?.target)
+                assertEquals("$path?page-token=last", server.takeRequest(1, SECONDS)?.target)
+            }
+            assertEquals(6, server.requestCount)
+        }
+    }
+
+    test("stops requesting artifact pages when a matching item is found") {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(page("""{"path":"other.txt"}""", "next"))
+            server.enqueue(page("""{"path":"junit.xml"}""", "unused"))
+
+            server.client().jobArtifacts(slug, jobNumber)
+                .map { it.path }.filter { it == "junit.xml" }.take(1)
+                .test().awaitDone(5, SECONDS).assertResult("junit.xml")
+
+            assertEquals("$jobPath/artifacts", server.takeRequest(1, SECONDS)?.target)
+            assertEquals("$jobPath/artifacts?page-token=next", server.takeRequest(1, SECONDS)?.target)
+            assertEquals(null, server.takeRequest(1, SECONDS))
+        }
+    }
+
+    test("honors item demand and reports an HTTP error on a later test results page") {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(page("""{"name":"first"}, {"name":"second"}""", "tests"))
+            server.enqueue(MockResponse(code = 503))
+
+            val results = server.client().jobTests(slug, jobNumber).map { it.name }
+            val subscriber = results.test(1)
+            assertEquals("$jobPath/tests", server.takeRequest(5, SECONDS)?.target)
+            assertEquals(null, server.takeRequest(1, SECONDS))
+            subscriber.assertValue("first").assertNotComplete().assertNoErrors()
+
+            subscriber.requestMore(1).awaitDone(5, SECONDS)
+                .assertValues("first", "second")
+                .assertError { it is HttpException && it.code() == 503 }
+            assertEquals("$jobPath/tests?page-token=tests", server.takeRequest(1, SECONDS)?.target)
+        }
+    }
+})
+
+private fun MockWebServer.client(): CircleCIAPIClientV2 =
+    CircleCIAPIClient("test-token", url("/api/").toString()).clientV2()
+
+private fun page(items: String, next: String? = null): MockResponse {
+    val token = next?.let { "\"$it\"" }
+    return MockResponse(body = """{"items":[$items],"next_page_token":$token}""")
+}

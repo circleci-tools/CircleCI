@@ -199,3 +199,46 @@ at the call site.
 [`CircleCIAPIClient.downloadArtifact`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/ArtifactDownloader.kt)
 streams a V2 `Artifact` to a callback. See the README's "Download a V2 job
 artifact" section for pagination and the redirect and authentication rules it follows.
+
+## Streaming V2 job results
+
+The `workflowJobs`, `jobTests`, and `jobArtifacts` extensions work with V2 clients
+for CircleCI Cloud and Server. Each subscription starts at the first page and
+emits individual items in API order through a backpressure-aware `Flowable`.
+The listing fetches pages sequentially and cancellation stops the scan.
+
+Use `firstElement()` after filtering to stop at the first matching artifact.
+
+```kotlin
+import com.github.unhappychoice.circleci.jobArtifacts
+
+val artifact = client.jobArtifacts("gh/my-org/my-project", "123")
+    .filter { it.path == "reports/junit.xml" }
+    .firstElement()
+    .blockingGet()
+    ?: error("Artifact not found")
+```
+
+Use `concatMap` with a prefetch of one to scan each job's test results in
+workflow order. Jobs without a project slug or job number, such as approval
+jobs, have no job test listing.
+
+```kotlin
+import com.github.unhappychoice.circleci.jobTests
+import com.github.unhappychoice.circleci.workflowJobs
+import io.reactivex.rxjava3.core.Flowable
+
+client.workflowJobs(workflowId)
+    .concatMap({ job ->
+        val slug = job.projectSlug
+        val number = job.jobNumber
+        if (slug != null && number != null) {
+            client.jobTests(slug, number.toString())
+        } else {
+            Flowable.empty()
+        }
+    }, 1)
+    .blockingForEach { test ->
+        println("${test.classname}.${test.name}: ${test.result}")
+    }
+```
