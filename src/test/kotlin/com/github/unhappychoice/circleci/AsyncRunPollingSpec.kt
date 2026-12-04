@@ -15,6 +15,8 @@ import okhttp3.Request
 import okhttp3.Response
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.spekframework.spek2.Spek
@@ -30,6 +32,24 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 
 object AsyncRunPollingSpec : Spek({
+    test("nested async poll scopes restore the outer stop condition after an error") {
+        val outerStopped = { false }
+        val innerStopped = { true }
+        val failure = IOException("Poll request failed")
+
+        withPollStopCondition(outerStopped) {
+            val error = assertThrows(IOException::class.java) {
+                withPollStopCondition(innerStopped) {
+                    assertSame(innerStopped, pollStopCondition.get())
+                    throw failure
+                }
+            }
+            assertSame(failure, error)
+            assertSame(outerStopped, pollStopCondition.get())
+        }
+        assertNull(pollStopCondition.get())
+    }
+
     listOf("global", "per-host").forEach { limit ->
         test("expired and disposed async polls stay out of the dispatcher at its $limit limit") {
             verifySaturatedDispatcher(globalLimit = limit == "global")
@@ -266,11 +286,7 @@ private fun verifySaturatedDispatcher(globalLimit: Boolean) {
     }
 }
 
-private fun queuedPoll(client: CircleCIAPIClientV3, id: String, pollingStopped: () -> Boolean) = try {
-    pollStopCondition.set(pollingStopped)
-    client.getRun(id)
-} finally {
-    pollStopCondition.remove()
-}
+private fun queuedPoll(client: CircleCIAPIClientV3, id: String, pollingStopped: () -> Boolean) =
+    RunPollContext.wrap(id, pollingStopped, client::getRun)
 
 private fun endedAsyncRun() = MockResponse(body = """{"data":{"id":"run-id","attributes":{"phase":"ended"}}}""")

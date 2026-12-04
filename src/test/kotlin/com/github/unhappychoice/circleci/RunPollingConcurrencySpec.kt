@@ -2,6 +2,8 @@ package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v3.response.RunResponse
 import io.reactivex.rxjava3.core.Observable
+import io.reactivex.rxjava3.core.Scheduler
+import io.reactivex.rxjava3.plugins.RxJavaPlugins
 import io.reactivex.rxjava3.schedulers.Schedulers
 import io.reactivex.rxjava3.schedulers.TestScheduler
 import mockwebserver3.Dispatcher
@@ -57,75 +59,109 @@ object RunPollingConcurrencySpec : Spek({
         }
     }
 
-    test("direct and decorated synchronous polls share eight slots and skip expired and disposed waits") {
-        val releaseFirst = CountDownLatch(1)
-        val releaseOthers = CountDownLatch(1)
-        val heldTargets = (0 until SYNCHRONOUS_POLL_LIMIT).map { "/api/v3/runs/held-$it" }
-        MockWebServer().use { server ->
-            server.dispatcher = object : Dispatcher() {
-                override fun dispatch(request: RecordedRequest): MockResponse {
-                    when (request.target) {
-                        heldTargets.first() -> releaseFirst.await(15, SECONDS)
-                        in heldTargets -> releaseOthers.await(15, SECONDS)
+    test("direct, scheduler-switching, and ID-copying synchronous polls share eight slots") {
+        withLockedRxJavaPlugins {
+            val releaseFirst = CountDownLatch(1)
+            val releaseOthers = CountDownLatch(1)
+            val heldTargets = (0 until SYNCHRONOUS_POLL_LIMIT).map { "/api/v3/runs/held-$it" }
+            MockWebServer().use { server ->
+                server.dispatcher = object : Dispatcher() {
+                    override fun dispatch(request: RecordedRequest): MockResponse {
+                        when (request.target) {
+                            heldTargets.first() -> releaseFirst.await(15, SECONDS)
+                            in heldTargets -> releaseOthers.await(15, SECONDS)
+                        }
+                        return endedRun()
                     }
-                    return endedRun()
                 }
-            }
-            server.start()
-            val baseUrl = server.url("/api/").toString()
-            val client = CircleCIAPIClient("test-token", baseUrl).clientV3()
-            val asynchronous = CircleCIAPIClient.async("test-token", baseUrl).clientV3()
-            val delegate = CircleCIAPIClient("test-token", baseUrl).clientV3()
-            val decorated = object : CircleCIAPIClientV3 by delegate {
-                override fun getRun(id: String): Observable<RunResponse> = Observable.defer { delegate.getRun(id) }
-            }
-            val clients = listOf(client, decorated)
-            val held = (0 until SYNCHRONOUS_POLL_LIMIT).map {
-                clients[it % clients.size].waitForRun("held-$it", 1.minutes, 1.minutes).test()
-            }
-            try {
-                val targets = held.map { server.takeRequest(5, SECONDS)?.target }.toSet()
-                assertEquals(heldTargets.toSet(), targets)
-
-                val requests = Schedulers.trampoline()
-                val timers = TestScheduler()
-                val now = AtomicLong()
-                val expired = decorated.waitForRun(
-                    "expired", 1.minutes, 1.seconds, requests, timers, nanoTime = now::get
-                ).test()
-                val disposed = decorated.waitForRun("disposed", 1.minutes, 1.minutes, requests, timers).test()
-                val active = decorated.waitForRun("active", 1.minutes, 1.minutes, requests, timers).test()
+                server.start()
+                val baseUrl = server.url("/api/").toString()
+                val client = CircleCIAPIClient("test-token", baseUrl).clientV3()
+                val asynchronous = CircleCIAPIClient.async("test-token", baseUrl).clientV3()
+                val delegate = CircleCIAPIClient("test-token", baseUrl).clientV3()
+                val decorated = switchSubscriptionThread(delegate, Schedulers.io())
+                val clients = listOf(client, decorated)
+                val held = (0 until SYNCHRONOUS_POLL_LIMIT).map {
+                    clients[it % clients.size].waitForRun("held-$it", 1.minutes, 1.minutes).test()
+                }
                 try {
-                    disposed.dispose()
-                    now.set(1.seconds.inWholeNanoseconds)
-                    assertNull(server.takeRequest(200, MILLISECONDS))
+                    val targets = held.map { server.takeRequest(5, SECONDS)?.target }.toSet()
+                    assertEquals(heldTargets.toSet(), targets)
 
-                    decorated.getRun("standalone").test().assertComplete().assertNoErrors().assertValueCount(1)
-                    assertEquals("/api/v3/runs/standalone", server.takeRequest(5, SECONDS)?.target)
+                    val requests = Schedulers.trampoline()
+                    val subscriptions = Schedulers.single()
+                    val queuedClient = switchSubscriptionThread(delegate, subscriptions)
+                    val copyingClient = object : CircleCIAPIClientV3 by delegate {
+                        override fun getRun(id: String): Observable<RunResponse> =
+                            forwardRunPoll(id) { delegate.getRun(String(id.toCharArray())) }.subscribeOn(subscriptions)
+                    }
+                    val queued = CountDownLatch(1)
+                    val timers = TestScheduler()
+                    val now = AtomicLong()
+                    val expired = copyingClient.waitForRun(
+                        "expired", 1.minutes, 1.seconds, requests, timers, nanoTime = now::get
+                    ).test()
+                    val disposed = queuedClient.waitForRun("disposed", 1.minutes, 1.minutes, requests, timers).test()
+                    val activeId = "active"
+                    val active = copyingClient.waitForRun(activeId, 1.minutes, 1.minutes, requests, timers).test()
+                    try {
+                        subscriptions.scheduleDirect { queued.countDown() }
+                        assertTrue(queued.await(5, SECONDS))
+                        disposed.dispose()
+                        now.set(1.seconds.inWholeNanoseconds)
+                        assertNull(server.takeRequest(200, MILLISECONDS))
 
-                    asynchronous.waitForRun("async", 1.minutes, 5.seconds).test()
-                        .awaitDone(5, SECONDS)
-                        .assertComplete().assertNoErrors().assertValueCount(1)
-                    assertEquals("/api/v3/runs/async", server.takeRequest(5, SECONDS)?.target)
+                        copyingClient.getRun(activeId).test().awaitDone(5, SECONDS)
+                            .assertComplete().assertNoErrors().assertValueCount(1)
+                        assertEquals("/api/v3/runs/active", server.takeRequest(5, SECONDS)?.target)
 
-                    releaseFirst.countDown()
-                    assertEquals("/api/v3/runs/active", server.takeRequest(5, SECONDS)?.target)
-                    active.awaitDone(5, SECONDS).assertComplete().assertNoErrors().assertValueCount(1)
-                    expired.assertEmpty()
-                    timers.advanceTimeBy(1, SECONDS)
-                    expired.assertFailure(TimeoutException::class.java)
-                    disposed.assertEmpty()
-                    assertNull(server.takeRequest(200, MILLISECONDS))
+                        delegate.getRun(activeId).test().assertComplete().assertNoErrors().assertValueCount(1)
+                        assertEquals("/api/v3/runs/active", server.takeRequest(5, SECONDS)?.target)
+
+                        asynchronous.waitForRun("async", 1.minutes, 5.seconds).test()
+                            .awaitDone(5, SECONDS)
+                            .assertComplete().assertNoErrors().assertValueCount(1)
+                        assertEquals("/api/v3/runs/async", server.takeRequest(5, SECONDS)?.target)
+
+                        releaseFirst.countDown()
+                        assertEquals("/api/v3/runs/active", server.takeRequest(5, SECONDS)?.target)
+                        active.awaitDone(5, SECONDS).assertComplete().assertNoErrors().assertValueCount(1)
+                        expired.assertEmpty()
+                        timers.advanceTimeBy(1, SECONDS)
+                        expired.assertFailure(TimeoutException::class.java)
+                        disposed.assertEmpty()
+                        assertNull(server.takeRequest(200, MILLISECONDS))
+                    } finally {
+                        expired.dispose()
+                        disposed.dispose()
+                        active.dispose()
+                    }
                 } finally {
-                    expired.dispose()
-                    disposed.dispose()
-                    active.dispose()
+                    releaseFirst.countDown()
+                    releaseOthers.countDown()
+                    held.forEach { it.dispose() }
                 }
-            } finally {
-                releaseFirst.countDown()
-                releaseOthers.countDown()
-                held.forEach { it.dispose() }
             }
+        }
+    }
+
+    test("an unrelated getRun stays synchronous inside a poll decorator") {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(endedRun())
+            server.enqueue(endedRun())
+            val delegate = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV3()
+            val decorated = object : CircleCIAPIClientV3 by delegate {
+                override fun getRun(id: String): Observable<RunResponse> {
+                    delegate.getRun("snapshot").test().assertComplete().assertNoErrors().assertValueCount(1)
+                    return delegate.getRun(id)
+                }
+            }
+
+            decorated.waitForRun("polled", 1.minutes, 5.seconds).test()
+                .awaitDone(5, SECONDS).assertComplete().assertNoErrors().assertValueCount(1)
+            assertEquals("/api/v3/runs/snapshot", server.takeRequest(5, SECONDS)?.target)
+            assertEquals("/api/v3/runs/polled", server.takeRequest(5, SECONDS)?.target)
         }
     }
 
@@ -291,6 +327,22 @@ object RunPollingConcurrencySpec : Spek({
         }
     }
 })
+
+private fun withLockedRxJavaPlugins(action: () -> Unit) {
+    val unlock = RxJavaPlugins::class.java.getDeclaredMethod("unlock").apply { isAccessible = true }
+    RxJavaPlugins.lockdown()
+    try {
+        action()
+    } finally {
+        unlock.invoke(null)
+    }
+}
+
+private fun switchSubscriptionThread(delegate: CircleCIAPIClientV3, scheduler: Scheduler): CircleCIAPIClientV3 =
+    object : CircleCIAPIClientV3 by delegate {
+        override fun getRun(id: String): Observable<RunResponse> =
+            Observable.defer { delegate.getRun(id) }.subscribeOn(scheduler)
+    }
 
 private fun queuedRun() = MockResponse(body = """{"data":{"id":"run-id","attributes":{"phase":"queued"}}}""")
 

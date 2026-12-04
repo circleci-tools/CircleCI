@@ -123,6 +123,23 @@ they arrive before the deadline.
 Dispose the subscription to stop polling. The CircleCI run itself continues
 independently.
 
+When a custom V3 client decorator defers its delegate call to another scheduler
+and reconstructs the run ID, use `forwardRunPoll` to carry the current poll's
+deadline and admission limits. Capture the poll before switching schedulers:
+
+```kotlin
+import com.github.unhappychoice.circleci.CircleCIAPIClientV3
+import com.github.unhappychoice.circleci.forwardRunPoll
+import io.reactivex.rxjava3.schedulers.Schedulers
+
+fun decorate(delegate: CircleCIAPIClientV3): CircleCIAPIClientV3 =
+    object : CircleCIAPIClientV3 by delegate {
+        override fun getRun(id: String) =
+            forwardRunPoll(id) { delegate.getRun(String(id.toCharArray())) }
+                .subscribeOn(Schedulers.io())
+    }
+```
+
 Read the owning project UUID from `created.data.references?.project?.id` in the
 creation response. List recent runs for a project using its UUID, or call
 `listMyRuns()` for runs triggered by the authenticated user across projects.
