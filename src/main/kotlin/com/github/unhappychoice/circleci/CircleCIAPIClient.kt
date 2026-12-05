@@ -238,8 +238,7 @@ class CircleCIAPIClient private constructor(
         .addHeader("Accept", "application/json")
         .addHeader(header, value)
         .build()
-      val response = it.proceed(request)
-      if (header == CIRCLE_TOKEN_HEADER) response.withoutCircleToken() else response
+      it.proceed(request).withoutRequestHeader(header)
     }
     .addInterceptor(SameOriginRedirectInterceptor)
     .build()
@@ -307,11 +306,11 @@ class CircleCIAPIClient private constructor(
 
 private const val CIRCLE_TOKEN_HEADER = "Circle-Token"
 
-private fun Response.withoutCircleToken(): Response = newBuilder()
-  .request(request.newBuilder().removeHeader(CIRCLE_TOKEN_HEADER).build())
-  .networkResponse(networkResponse?.withoutCircleToken())
-  .cacheResponse(cacheResponse?.withoutCircleToken())
-  .priorResponse(priorResponse?.withoutCircleToken())
+private fun Response.withoutRequestHeader(header: String): Response = newBuilder()
+  .request(request.newBuilder().removeHeader(header).build())
+  .networkResponse(networkResponse?.withoutRequestHeader(header))
+  .cacheResponse(cacheResponse?.withoutRequestHeader(header))
+  .priorResponse(priorResponse?.withoutRequestHeader(header))
   .build()
 
 private val DEFAULT_ARTIFACT_DOWNLOAD_TIMEOUT = Duration.ofMinutes(5)
