@@ -219,9 +219,16 @@ at the call site.
 
 ## Downloading artifacts
 
-[`CircleCIAPIClient.downloadArtifact`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/ArtifactDownloader.kt)
-streams a V2 `Artifact` to a callback. See the README's "Download a V2 job
-artifact" section for pagination and the redirect and authentication rules it follows.
+On master, list artifact metadata with the V2 client, then pass an `Artifact`
+to [`CircleCIAPIClient.downloadArtifact`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/CircleCIAPIClient.kt)
+for CircleCI Cloud. For CircleCI Server, use the
+[`CircleCIServerClient`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/CircleCIServerClient.kt)
+returned by `server()` or `serverAsync()` for both listing and downloading.
+
+`downloadArtifact` returns a `Single` that emits the callback's result. Read or
+copy the stream inside the callback because the client closes it when the
+callback exits. See the [README download example](https://github.com/circleci-tools/CircleCI/blob/master/README.md#download-a-v2-job-artifact)
+for timeout, redirect, and authentication rules.
 
 ## Streaming V2 job results
 
