@@ -17,7 +17,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal class AsyncRunPolls(private val dispatcher: Dispatcher, private val host: String) {
     // Serialize admission and enqueue for Retrofit calls sharing this transport.
     private val enqueueLock = Any()
-    private val pending = linkedMapOf<() -> Unit, String>()
+    // Compare only the heads of eligible host queues to preserve arrival order.
+    private val pendingByHost = linkedMapOf<String, LinkedHashMap<() -> Unit, Long>>()
+    private var nextSequence = 0L
     private var retryScheduled = false
 
     fun callFactory(delegate: Call.Factory): Call.Factory = Call.Factory { request ->
@@ -48,7 +50,7 @@ internal class AsyncRunPolls(private val dispatcher: Dispatcher, private val hos
             }
         }
         emitter.setDisposable(CompositeDisposable(observer, Disposable.fromRunnable {
-            synchronized(enqueueLock) { pending.remove(start) }
+            synchronized(enqueueLock) { removePending(host, start) }
         }))
         synchronized(enqueueLock) {
             if (!emitter.isDisposed) {
@@ -58,26 +60,32 @@ internal class AsyncRunPolls(private val dispatcher: Dispatcher, private val hos
     }
 
     private fun enqueuePending(host: String, start: () -> Unit) {
-        pending[start] = host
+        pendingByHost.getOrPut(host) { linkedMapOf() }[start] = nextSequence++
         if (!retryScheduled) {
             retryScheduled = true
             admitPending()
         }
     }
 
+    private fun removePending(host: String, start: () -> Unit) {
+        val calls = pendingByHost[host] ?: return
+        calls.remove(start)
+        if (calls.isEmpty()) pendingByHost.remove(host)
+    }
+
     private fun admitPending() {
-        while (pending.isNotEmpty()) {
+        while (pendingByHost.isNotEmpty()) {
             val running = dispatcher.runningCalls()
             if (running.size >= dispatcher.maxRequests) break
             val runningByHost = running.groupingBy { it.request().url.host }.eachCount()
-            val next = pending.entries.firstOrNull { (_, host) ->
-                (runningByHost[host] ?: 0) < dispatcher.maxRequestsPerHost
-            } ?: break
-            val start = next.key
-            pending.remove(start)
+            val (host, calls) = pendingByHost.entries.asSequence()
+                .filter { (host, _) -> (runningByHost[host] ?: 0) < dispatcher.maxRequestsPerHost }
+                .minByOrNull { (_, calls) -> calls.entries.first().value } ?: break
+            val start = calls.keys.first()
+            removePending(host, start)
             start()
         }
-        retryScheduled = pending.isNotEmpty()
+        retryScheduled = pendingByHost.isNotEmpty()
         if (retryScheduled) {
             // Dispatcher has no callback for each newly available slot. Share one retry across all waiters.
             Schedulers.computation().scheduleDirect({
@@ -91,6 +99,7 @@ internal class AsyncRunPolls(private val dispatcher: Dispatcher, private val hos
         private val pollingStopped: (() -> Boolean)?
     ) : Call by call {
         private val executed = AtomicBoolean()
+        private val requestHost = call.request().url.host
         private var pendingStart: (() -> Unit)? = null
 
         override fun isExecuted(): Boolean = executed.get()
@@ -116,7 +125,7 @@ internal class AsyncRunPolls(private val dispatcher: Dispatcher, private val hos
                     }
                 }
                 pendingStart = start
-                enqueuePending(call.request().url.host, start)
+                enqueuePending(requestHost, start)
             }
         }
 
@@ -124,7 +133,7 @@ internal class AsyncRunPolls(private val dispatcher: Dispatcher, private val hos
             synchronized(enqueueLock) {
                 call.cancel()
                 pendingStart?.let { start ->
-                    pending.remove(start)
+                    removePending(requestHost, start)
                     start()
                 }
             }
