@@ -215,9 +215,12 @@ object CircleCIAPIClientV2HttpSpec : Spek({
             events = listOf("workflow-completed"),
             isEnabled = false
         )
-        val response = """{"id":"webhook-id","is_enabled":false,"verify_tls":true,"auto_disabled_at":null}"""
+        val response = """
+            {"id":"webhook-id","signing_secret":"********","is_enabled":false,"verify_tls":true,"auto_disabled_at":null}
+        """.trimIndent()
         val body = withResponse(response, "POST", "/webhook", 201) { client ->
             val webhook = client.createWebhook(request).blockingSingle()
+            assertEquals("********", webhook.signingSecret)
             assertEquals(false, webhook.isEnabled)
             assertEquals(true, webhook.verifyTls)
             assertNull(webhook.autoDisabledAt)
