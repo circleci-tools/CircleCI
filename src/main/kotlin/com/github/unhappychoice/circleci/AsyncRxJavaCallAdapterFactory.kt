@@ -25,15 +25,13 @@ internal class AsyncRxJavaCallAdapterFactory : CallAdapter.Factory() {
         val scheduler = Schedulers.io()
         // Retrofit cancellation can wait for request body encoding to release the call lock.
         return when (val source = adapter.adapt(call)) {
-          is Observable<*> -> AsyncObservable(
-            Observable.defer {
-              val pollingStopped = pollStopCondition.get()
-              val request = if (pollingStopped == null) source else Observable.unsafeCreate { observer ->
-                withPollStopCondition(pollingStopped) { source.subscribe(observer) }
-              }
-              request.unsubscribeOn(scheduler).subscribeOn(scheduler)
-            }.observeOn(scheduler, true),
-          )
+          is Observable<*> -> {
+            val pollingStopped = pollStopCondition.get()
+            val request = if (pollingStopped == null) source else Observable.unsafeCreate { observer ->
+              withPollStopCondition(pollingStopped) { source.subscribe(observer) }
+            }
+            AsyncObservable(request.unsubscribeOn(scheduler).subscribeOn(scheduler).observeOn(scheduler, true))
+          }
           is Completable -> AsyncCompletable(
             source.unsubscribeOn(scheduler).subscribeOn(scheduler).observeOn(scheduler),
           )
