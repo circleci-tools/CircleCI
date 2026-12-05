@@ -32,7 +32,9 @@ import com.github.unhappychoice.circleci.v2.response.PipelineListResponse
 import com.github.unhappychoice.circleci.v2.response.RestrictionCreated
 import com.github.unhappychoice.circleci.v2.response.TestsResponse
 import com.github.unhappychoice.circleci.v2.response.Trigger
+import com.github.unhappychoice.circleci.v2.response.URLOrbAllowListEntry
 import com.github.unhappychoice.circleci.v2.response.URLOrbAllowListEntryAcknowledgment
+import com.github.unhappychoice.circleci.v2.response.URLOrbAllowListEntryList
 import com.github.unhappychoice.circleci.v2.response.User
 import com.google.gson.JsonNull
 import com.google.gson.JsonParser
@@ -614,6 +616,37 @@ object CircleCIAPIClientV2HttpSpec : Spek({
             client.getMe().test().assertNoValues().assertNotComplete().assertError { error ->
                 error is HttpException && error.code() == 401 &&
                     error.response()?.errorBody()?.string() == response
+            }
+        }
+    }
+
+    test("lists URL Orb allow-list entries and sends the returned page token") {
+        val path = "/api/v2/organization/org-id/url-orb-allow-list"
+        val firstPage = """
+            {
+              "items": [{"id":"entry-id","name":"Example","prefix":"https://example.com/","auth":"none"}],
+              "next_page_token": "page + token"
+            }
+        """.trimIndent()
+        val expected = URLOrbAllowListEntryList(
+            listOf(URLOrbAllowListEntry("entry-id", "Example", "https://example.com/", "none")),
+            nextPageToken = "page + token"
+        )
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse(body = firstPage))
+            server.enqueue(MockResponse(body = """{"items":[],"next_page_token":null}"""))
+            val client = CircleCIAPIClient("test-token").clientV2(server.url("/api/v2/").toString())
+
+            val result = client.listUrlOrbAllowListEntries("org-id").blockingSingle()
+            assertEquals(expected, result)
+            client.listUrlOrbAllowListEntries("org-id", result.nextPageToken).test()
+                .assertResult(URLOrbAllowListEntryList(emptyList(), nextPageToken = null))
+
+            listOf(path, "$path?page-token=page%20%2B%20token").forEach { expectedPath ->
+                val request = requireNotNull(server.takeRequest(5, SECONDS))
+                assertEquals("GET", request.method)
+                assertEquals(expectedPath, request.target)
             }
         }
     }
