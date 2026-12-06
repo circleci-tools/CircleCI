@@ -19,6 +19,9 @@ private val v1Digest = Regex("[0-9a-fA-F]{64}")
  * Returns false if [signingSecret] is empty or if the header is null, blank, malformed,
  * or missing a `v1` entry.
  * [payload] must be the exact bytes CircleCI sent; re-encoding a parsed body can shift the digest.
+ * A valid signature authenticates the body on every delivery. The receiver handles replay
+ * protection by using the verified payload's top-level `id` as a durable idempotency key
+ * before applying side effects.
  */
 fun isValidSignature(payload: ByteArray, signatureHeader: String?, signingSecret: String): Boolean {
     if (signingSecret.isEmpty()) return false

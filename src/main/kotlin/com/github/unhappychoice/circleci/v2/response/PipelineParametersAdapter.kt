@@ -11,8 +11,8 @@ import com.google.gson.stream.JsonWriter
 import com.google.gson.stream.MalformedJsonException
 import java.io.EOFException
 
-internal class PipelineParametersAdapter : TypeAdapter<Map<String, Any>>() {
-    override fun read(reader: JsonReader): Map<String, Any> = try {
+internal class PipelineParametersAdapter : TypeAdapter<Map<String, Any?>>() {
+    override fun read(reader: JsonReader): Map<String, Any?> = try {
         delegate.read(reader)
     } catch (error: EOFException) {
         throw JsonSyntaxException(error)
@@ -22,13 +22,13 @@ internal class PipelineParametersAdapter : TypeAdapter<Map<String, Any>>() {
         throw JsonSyntaxException(error)
     }
 
-    override fun write(writer: JsonWriter, value: Map<String, Any>) = delegate.write(writer, value)
+    override fun write(writer: JsonWriter, value: Map<String, Any?>) = delegate.write(writer, value)
 
     private companion object {
         val delegate = GsonBuilder()
             .setObjectToNumberStrategy(ToNumberPolicy.LAZILY_PARSED_NUMBER)
             .registerTypeAdapterFactory(StringMapAdapterFactory(checkNestedObjects = true))
             .create()
-            .getAdapter(object : TypeToken<@JvmSuppressWildcards Map<String, Any>>() {})
+            .getAdapter(object : TypeToken<@JvmSuppressWildcards Map<String, Any?>>() {})
     }
 }

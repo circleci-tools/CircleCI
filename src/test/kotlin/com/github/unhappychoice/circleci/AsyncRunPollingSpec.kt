@@ -1,6 +1,8 @@
 package com.github.unhappychoice.circleci
 
+import io.reactivex.rxjava3.core.Scheduler
 import io.reactivex.rxjava3.disposables.CompositeDisposable
+import io.reactivex.rxjava3.plugins.RxJavaPlugins
 import io.reactivex.rxjava3.schedulers.Schedulers
 import io.reactivex.rxjava3.schedulers.TestScheduler
 import mockwebserver3.Dispatcher
@@ -24,12 +26,12 @@ import retrofit2.HttpException
 import java.io.IOException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit.SECONDS
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TimeSource
 
 object AsyncRunPollingSpec : Spek({
     test("nested async poll scopes restore the outer stop condition after an error") {
@@ -56,47 +58,43 @@ object AsyncRunPollingSpec : Spek({
         }
     }
 
-    test("a regular request can take the slot before a queued poll reaches its final deadline check") {
-        val elapsed = AtomicLong()
-        val timers = TestScheduler()
-        val releaseFirst = CountDownLatch(1)
-        val subscriptions = CompositeDisposable()
-        val transport = OkHttpClient.Builder()
-            .dispatcher(okhttp3.Dispatcher().apply { maxRequests = 1 })
-            .eventListener(object : EventListener() {
-                override fun callStart(call: Call) {
-                    if (call.request().url.encodedPath == "/api/v2/pipeline/next/workflow") {
-                        elapsed.set(1.seconds.inWholeNanoseconds)
+    test("a poll waiting for HTTP admission starts before a later request to the same host") {
+        withSerialIo { io ->
+            val releaseFirst = CountDownLatch(1)
+            val subscriptions = CompositeDisposable()
+            val transport = OkHttpClient.Builder()
+                .dispatcher(okhttp3.Dispatcher().apply { maxRequests = 1 })
+                .build()
+            MockWebServer().use { server ->
+                server.dispatcher = object : Dispatcher() {
+                    override fun dispatch(request: RecordedRequest): MockResponse {
+                        if (request.target == "/api/v2/pipeline/held/workflow") releaseFirst.await(10, SECONDS)
+                        return if (request.target == "/api/v3/runs/first") endedAsyncRun()
+                        else MockResponse(body = """{"items":[],"next_page_token":null}""")
                     }
                 }
-            }).build()
-        MockWebServer().use { server ->
-            server.dispatcher = object : Dispatcher() {
-                override fun dispatch(request: RecordedRequest): MockResponse {
-                    if (request.target == "/api/v2/pipeline/held/workflow") releaseFirst.await(10, SECONDS)
-                    return MockResponse(body = """{"items":[],"next_page_token":null}""")
-                }
-            }
-            server.start()
-            val api = CircleCIAPIClient.async("test-token", server.url("/api/").toString(), transport)
-            val v2 = api.clientV2()
-            try {
-                v2.getPipelineWorkflows("held").test().also(subscriptions::add)
-                assertEquals("/api/v2/pipeline/held/workflow", server.takeRequest(5, SECONDS)?.target)
-                val poll = api.clientV3().waitForRun(
-                    "expired", 1.minutes, 1.seconds, Schedulers.trampoline(), timers, nanoTime = elapsed::get
-                ).test().also(subscriptions::add)
-                val next = v2.getPipelineWorkflows("next").test().also(subscriptions::add)
-                releaseFirst.countDown()
+                server.start()
+                val api = CircleCIAPIClient.async("test-token", server.url("/api/").toString(), transport)
+                val v2 = api.clientV2()
+                try {
+                    v2.getPipelineWorkflows("held").test().also(subscriptions::add)
+                    assertEquals("/api/v2/pipeline/held/workflow", server.takeRequest(5, SECONDS)?.target)
+                    val poll = api.clientV3().waitForRun(
+                        "first", 1.minutes, 1.minutes, Schedulers.trampoline(), TestScheduler()
+                    ).test().also(subscriptions::add)
+                    awaitIo(io)
+                    val next = v2.getPipelineWorkflows("next").test().also(subscriptions::add)
+                    awaitIo(io)
+                    releaseFirst.countDown()
 
-                assertEquals("/api/v2/pipeline/next/workflow", server.takeRequest(5, SECONDS)?.target)
-                next.awaitDone(5, SECONDS).assertComplete().assertValueCount(1)
-                poll.awaitDone(5, SECONDS).assertFailure(TimeoutException::class.java)
-                assertEquals(0L, timers.now(SECONDS))
-                assertEquals(2, server.requestCount)
-            } finally {
-                releaseFirst.countDown()
-                subscriptions.dispose()
+                    assertEquals("/api/v3/runs/first", server.takeRequest(5, SECONDS)?.target)
+                    assertEquals("/api/v2/pipeline/next/workflow", server.takeRequest(5, SECONDS)?.target)
+                    poll.awaitDone(5, SECONDS).assertComplete().assertValueCount(1)
+                    next.awaitDone(5, SECONDS).assertComplete().assertValueCount(1)
+                } finally {
+                    releaseFirst.countDown()
+                    subscriptions.dispose()
+                }
             }
         }
     }
@@ -132,7 +130,7 @@ object AsyncRunPollingSpec : Spek({
             server.start()
             val transport = OkHttpClient()
             val url = server.url("/api/v3/runs/cloned")
-            val calls = AsyncRunPolls(transport.dispatcher, url.host).callFactory(transport)
+            val calls = AsyncCallQueue(transport.dispatcher).callFactory(transport)
             val original = calls.newCall(Request.Builder().url(url).build())
             val clone = original.clone()
             original.cancel()
@@ -190,7 +188,7 @@ object AsyncRunPollingSpec : Spek({
     }
 })
 
-private fun verifySaturatedDispatcher(globalLimit: Boolean) {
+private fun verifySaturatedDispatcher(globalLimit: Boolean) = withSerialIo { io ->
     val heldWorkflowPath = "/api/v2/pipeline/held-first/workflow"
     val heldRunPath = "/api/v3/runs/held-other"
     val releaseFirst = CountDownLatch(1)
@@ -227,22 +225,17 @@ private fun verifySaturatedDispatcher(globalLimit: Boolean) {
             val expired = List(20) {
                 client.waitForRun("expired-$it", 1.minutes, 1.seconds, requests, timers).test()
             }
-            val disposed = client.waitForRun("disposed", 1.minutes, 1.minutes, requests, timers).test()
+            val cancellation = TestScheduler()
+            val disposed = client.waitForRun(
+                "disposed", 1.minutes, 1.minutes, requests, timers, timeoutScheduler = cancellation
+            ).test()
             val elapsed = AtomicLong()
             val elapsedDeadline = client.waitForRun(
                 "elapsed", 1.minutes, 2.seconds, requests, timers, nanoTime = elapsed::get
             ).test()
-            val admissionStarted = CountDownLatch(1)
-            val resumeAdmission = CountDownLatch(1)
-            val gate = queuedPoll(client, "gate") {
-                admissionStarted.countDown()
-                resumeAdmission.await(10, SECONDS)
-                true
-            }.test()
-            val canceledDuringAdmission = queuedPoll(client, "canceled-during-admission") { false }.test()
-            val cancel = Thread { canceledDuringAdmission.dispose() }
             val fresh = client.waitForRun("fresh", 1.minutes, 1.minutes, requests, timers).test()
             try {
+                awaitIo(io)
                 disposed.dispose()
                 timers.advanceTimeBy(1, SECONDS)
                 expired.forEach { it.assertFailure(TimeoutException::class.java) }
@@ -254,13 +247,6 @@ private fun verifySaturatedDispatcher(globalLimit: Boolean) {
                 elapsed.set(2.seconds.inWholeNanoseconds)
                 releaseFirst.countDown()
                 workflow.awaitDone(5, SECONDS).assertComplete().assertNoErrors().assertValue { it.items.isEmpty() }
-                assertTrue(admissionStarted.await(5, SECONDS))
-                cancel.start()
-                // Disposal marks the emitter before waiting for the admission lock to remove it.
-                val started = TimeSource.Monotonic.markNow()
-                while (cancel.state != Thread.State.BLOCKED && started.elapsedNow() < 5.seconds) Thread.yield()
-                assertEquals(Thread.State.BLOCKED, cancel.state)
-                resumeAdmission.countDown()
                 assertEquals("/api/v3/runs/fresh", server.takeRequest(5, SECONDS)?.target)
                 fresh.awaitDone(5, SECONDS).assertComplete().assertNoErrors().assertValueCount(1)
                 disposed.assertEmpty()
@@ -269,10 +255,7 @@ private fun verifySaturatedDispatcher(globalLimit: Boolean) {
                 elapsedDeadline.assertFailure(TimeoutException::class.java)
                 assertEquals(3, server.requestCount)
             } finally {
-                resumeAdmission.countDown()
-                cancel.join(5000)
-                gate.dispose()
-                canceledDuringAdmission.dispose()
+                cancellation.triggerActions()
                 fresh.dispose()
                 elapsedDeadline.dispose()
                 disposed.dispose()
@@ -284,6 +267,26 @@ private fun verifySaturatedDispatcher(globalLimit: Boolean) {
             held.forEach { it.dispose() }
         }
     }
+}
+
+internal fun withSerialIo(test: (Scheduler) -> Unit) {
+    val executor = Executors.newSingleThreadExecutor()
+    val scheduler = Schedulers.from(executor)
+    val previous = RxJavaPlugins.getIoSchedulerHandler()
+    RxJavaPlugins.setIoSchedulerHandler { scheduler }
+    try {
+        test(scheduler)
+    } finally {
+        RxJavaPlugins.setIoSchedulerHandler(previous)
+        executor.shutdown()
+    }
+}
+
+internal fun awaitIo(io: Scheduler) {
+    // Wait for subscription and cancellation tasks scheduled before this marker.
+    val marker = CountDownLatch(1)
+    io.scheduleDirect { marker.countDown() }
+    assertTrue(marker.await(5, SECONDS))
 }
 
 private fun queuedPoll(client: CircleCIAPIClientV3, id: String, pollingStopped: () -> Boolean) =
