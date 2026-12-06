@@ -32,7 +32,9 @@ import com.github.unhappychoice.circleci.v2.response.PipelineListResponse
 import com.github.unhappychoice.circleci.v2.response.RestrictionCreated
 import com.github.unhappychoice.circleci.v2.response.TestsResponse
 import com.github.unhappychoice.circleci.v2.response.Trigger
+import com.github.unhappychoice.circleci.v2.response.URLOrbAllowListEntry
 import com.github.unhappychoice.circleci.v2.response.URLOrbAllowListEntryAcknowledgment
+import com.github.unhappychoice.circleci.v2.response.URLOrbAllowListEntryList
 import com.github.unhappychoice.circleci.v2.response.User
 import com.google.gson.JsonNull
 import com.google.gson.JsonParser
@@ -215,9 +217,12 @@ object CircleCIAPIClientV2HttpSpec : Spek({
             events = listOf("workflow-completed"),
             isEnabled = false
         )
-        val response = """{"id":"webhook-id","is_enabled":false,"verify_tls":true,"auto_disabled_at":null}"""
+        val response = """
+            {"id":"webhook-id","signing_secret":"********","is_enabled":false,"verify_tls":true,"auto_disabled_at":null}
+        """.trimIndent()
         val body = withResponse(response, "POST", "/webhook", 201) { client ->
             val webhook = client.createWebhook(request).blockingSingle()
+            assertEquals("********", webhook.signingSecret)
             assertEquals(false, webhook.isEnabled)
             assertEquals(true, webhook.verifyTls)
             assertNull(webhook.autoDisabledAt)
@@ -247,7 +252,7 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         assertEquals(JsonParser.parseString("""{"name":"Renamed"}"""), JsonParser.parseString(body))
     }
 
-    test("decodes Insights flaky-test counts and nullable metadata") {
+    test("decodes Insights flaky-test counts, nullable metadata, and time wasted") {
         val workflowId = "123e4567-e89b-12d3-a456-426614174000"
         val firstTest = """
             {
@@ -267,13 +272,17 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         val secondTest = firstTest.replace("\"testWithSource\"", "\"testWithoutSource\"")
             .replace("\"$workflowId\"", "null")
             .replace("\"junit\"", "null").replace("\"src/test/ExampleTest.kt\"", "null")
-            .replace("2147483648", "3")
-        val response = """{"total-flaky-tests":2.0,"flaky-tests":[$firstTest,$secondTest]}"""
+            .replace("2147483648", """3, "time-wasted": 2147483648""")
+        val zeroTimeTest = firstTest.dropLast(1) + """, "time-wasted": 0}"""
+        val response = """{"total-flaky-tests":2.0,"flaky-tests":[$firstTest,$secondTest,$zeroTimeTest]}"""
         withResponse(response, "GET", "/insights/gh%2Forg%2Frepo/flaky-tests") { client ->
             val result = client.getFlakyTests("gh/org/repo").blockingSingle()
             assertEquals(2.0, result.`total-flaky-tests`, 0.0)
-            assertEquals(2, result.`flaky-tests`.size)
-            val (withSource, withoutSource) = result.`flaky-tests`
+            assertEquals(3, result.`flaky-tests`.size)
+            val (withSource, withoutSource, withZeroTime) = result.`flaky-tests`
+            assertNull(withSource.`time-wasted`)
+            assertEquals(0L, withZeroTime.`time-wasted`)
+            assertEquals(2147483648L, withoutSource.`time-wasted`)
             assertEquals(workflowId, withSource.`workflow-id`)
             assertEquals(2147483648L, withSource.`times-flaked`)
             assertEquals("junit", withSource.source)
@@ -614,6 +623,37 @@ object CircleCIAPIClientV2HttpSpec : Spek({
             client.getMe().test().assertNoValues().assertNotComplete().assertError { error ->
                 error is HttpException && error.code() == 401 &&
                     error.response()?.errorBody()?.string() == response
+            }
+        }
+    }
+
+    test("lists URL Orb allow-list entries and sends the returned page token") {
+        val path = "/api/v2/organization/org-id/url-orb-allow-list"
+        val firstPage = """
+            {
+              "items": [{"id":"entry-id","name":"Example","prefix":"https://example.com/","auth":"none"}],
+              "next_page_token": "page + token"
+            }
+        """.trimIndent()
+        val expected = URLOrbAllowListEntryList(
+            listOf(URLOrbAllowListEntry("entry-id", "Example", "https://example.com/", "none")),
+            nextPageToken = "page + token"
+        )
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse(body = firstPage))
+            server.enqueue(MockResponse(body = """{"items":[],"next_page_token":null}"""))
+            val client = CircleCIAPIClient("test-token").clientV2(server.url("/api/v2/").toString())
+
+            val result = client.listUrlOrbAllowListEntries("org-id").blockingSingle()
+            assertEquals(expected, result)
+            client.listUrlOrbAllowListEntries("org-id", result.nextPageToken).test()
+                .assertResult(URLOrbAllowListEntryList(emptyList(), nextPageToken = null))
+
+            listOf(path, "$path?page-token=page%20%2B%20token").forEach { expectedPath ->
+                val request = requireNotNull(server.takeRequest(5, SECONDS))
+                assertEquals("GET", request.method)
+                assertEquals(expectedPath, request.target)
             }
         }
     }

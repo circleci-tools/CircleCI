@@ -189,7 +189,7 @@ class CircleCIAPIClient private constructor(
   }
 
   private val transport by lazy { baseTransport ?: OkHttpClient() }
-  private val asyncPolls by lazy { AsyncRunPolls(transport.dispatcher, baseUrl.toHttpUrl().host) }
+  private val asyncCalls by lazy { AsyncCallQueue(transport.dispatcher) }
   private val callAdapterFactory = if (asynchronous) AsyncRxJavaCallAdapterFactory()
     else RxJava3CallAdapterFactory.createSynchronous()
 
@@ -207,7 +207,7 @@ class CircleCIAPIClient private constructor(
 
   private val serviceV3 by lazy {
     val service = retrofitV3("${baseUrl}v3/").create(CircleCIAPIClientV3::class.java)
-    if (asynchronous) asyncPolls.wrap(service) else SynchronousV3Client(service)
+    if (asynchronous) AsyncV3Client(service) else SynchronousV3Client(service)
   }
 
   internal fun client1_1(baseUrl: String): CircleCIAPIClientV1_1 =
@@ -238,8 +238,7 @@ class CircleCIAPIClient private constructor(
         .addHeader("Accept", "application/json")
         .addHeader(header, value)
         .build()
-      val response = it.proceed(request)
-      if (header == CIRCLE_TOKEN_HEADER) response.withoutCircleToken() else response
+      it.proceed(request).withoutRequestHeader(header)
     }
     .addInterceptor(SameOriginRedirectInterceptor)
     .build()
@@ -268,7 +267,7 @@ class CircleCIAPIClient private constructor(
     .build()
 
   private fun apiCalls(client: OkHttpClient): Call.Factory =
-    if (asynchronous) asyncPolls.callFactory(client) else client
+    if (asynchronous) asyncCalls.callFactory(client) else client
 
   private fun legacyApiCalls(): Call.Factory {
     val delegate = apiCalls(okHttpV1)
@@ -307,11 +306,11 @@ class CircleCIAPIClient private constructor(
 
 private const val CIRCLE_TOKEN_HEADER = "Circle-Token"
 
-private fun Response.withoutCircleToken(): Response = newBuilder()
-  .request(request.newBuilder().removeHeader(CIRCLE_TOKEN_HEADER).build())
-  .networkResponse(networkResponse?.withoutCircleToken())
-  .cacheResponse(cacheResponse?.withoutCircleToken())
-  .priorResponse(priorResponse?.withoutCircleToken())
+private fun Response.withoutRequestHeader(header: String): Response = newBuilder()
+  .request(request.newBuilder().removeHeader(header).build())
+  .networkResponse(networkResponse?.withoutRequestHeader(header))
+  .cacheResponse(cacheResponse?.withoutRequestHeader(header))
+  .priorResponse(priorResponse?.withoutRequestHeader(header))
   .build()
 
 private val DEFAULT_ARTIFACT_DOWNLOAD_TIMEOUT = Duration.ofMinutes(5)

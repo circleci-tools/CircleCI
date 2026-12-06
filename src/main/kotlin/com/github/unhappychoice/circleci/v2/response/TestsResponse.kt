@@ -7,7 +7,7 @@ data class TestsResponse(
     @SerializedName("next_page_token") val nextPageToken: String?
 ) {
     data class Test(
-        val message: String,
+        val message: String?,
         val source: String,
         @SerializedName("run_time") val runTime: Double,
         val file: String,

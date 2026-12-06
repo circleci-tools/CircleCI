@@ -1,10 +1,5 @@
 package com.github.unhappychoice.circleci
 
-import com.github.unhappychoice.circleci.v3.response.RunResponse
-import io.reactivex.rxjava3.core.Observable
-import io.reactivex.rxjava3.disposables.CompositeDisposable
-import io.reactivex.rxjava3.disposables.Disposable
-import io.reactivex.rxjava3.observers.DisposableObserver
 import io.reactivex.rxjava3.schedulers.Schedulers
 import okhttp3.Call
 import okhttp3.Callback
@@ -14,7 +9,7 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit.MILLISECONDS
 import java.util.concurrent.atomic.AtomicBoolean
 
-internal class AsyncRunPolls(private val dispatcher: Dispatcher, private val host: String) {
+internal class AsyncCallQueue(private val dispatcher: Dispatcher) {
     // Serialize admission and enqueue for Retrofit calls sharing this transport.
     private val enqueueLock = Any()
     // Compare only the heads of eligible host queues to preserve arrival order.
@@ -24,39 +19,6 @@ internal class AsyncRunPolls(private val dispatcher: Dispatcher, private val hos
 
     fun callFactory(delegate: Call.Factory): Call.Factory = Call.Factory { request ->
         QueuedCall(delegate.newCall(request), pollStopCondition.get())
-    }
-
-    fun wrap(delegate: CircleCIAPIClientV3): CircleCIAPIClientV3 = object : CircleCIAPIClientV3 by delegate {
-        override fun getRun(id: String): Observable<RunResponse> {
-            val pollingStopped = RunPollContext.stopConditionFor(id) ?: return delegate.getRun(id)
-            return admit(pollingStopped) { delegate.getRun(id) }
-        }
-    }
-
-    private fun admit(
-        pollingStopped: () -> Boolean,
-        request: () -> Observable<RunResponse>
-    ): Observable<RunResponse> = Observable.create { emitter ->
-        val observer = object : DisposableObserver<RunResponse>() {
-            override fun onNext(response: RunResponse) = emitter.onNext(response)
-            override fun onComplete() = emitter.onComplete()
-            override fun onError(error: Throwable) {
-                emitter.tryOnError(error)
-            }
-        }
-        val start: () -> Unit = {
-            if (!emitter.isDisposed && !pollingStopped()) {
-                withPollStopCondition(pollingStopped) { Observable.defer(request).subscribe(observer) }
-            }
-        }
-        emitter.setDisposable(CompositeDisposable(observer, Disposable.fromRunnable {
-            synchronized(enqueueLock) { removePending(host, start) }
-        }))
-        synchronized(enqueueLock) {
-            if (!emitter.isDisposed) {
-                enqueuePending(host, start)
-            }
-        }
     }
 
     private fun enqueuePending(host: String, start: () -> Unit) {
@@ -112,13 +74,13 @@ internal class AsyncRunPolls(private val dispatcher: Dispatcher, private val hos
         override fun enqueue(responseCallback: Callback) {
             check(executed.compareAndSet(false, true)) { "Already Executed" }
             synchronized(enqueueLock) {
-                if (call.isCanceled()) {
+                if (shouldSkip()) {
                     notifyCanceled(responseCallback)
                     return
                 }
                 val start: () -> Unit = {
                     pendingStart = null
-                    if (call.isCanceled() || pollingStopped?.invoke() == true) {
+                    if (shouldSkip()) {
                         notifyCanceled(responseCallback)
                     } else {
                         call.enqueue(responseCallback)
@@ -140,6 +102,14 @@ internal class AsyncRunPolls(private val dispatcher: Dispatcher, private val hos
         }
 
         override fun clone(): Call = QueuedCall(call.clone(), pollingStopped)
+
+        private fun shouldSkip(): Boolean {
+            if (call.isCanceled()) return true
+            if (pollingStopped?.invoke() != true) return false
+            // Retrofit ignores failures for canceled calls. The poll owns the timeout notification.
+            call.cancel()
+            return true
+        }
 
         private fun notifyCanceled(callback: Callback) {
             Schedulers.io().scheduleDirect { callback.onFailure(this, IOException("Canceled")) }

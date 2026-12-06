@@ -14,10 +14,13 @@ import okio.GzipSink
 import okio.buffer
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.spekframework.spek2.Spek
+import retrofit2.HttpException
 import kotlin.io.path.createTempDirectory
 import java.util.concurrent.TimeUnit.SECONDS
 
+@Suppress("DEPRECATION")
 object AuthenticatedTransportSpec : Spek({
     val api = CircleCIAPIClient("test-token")
     val certificate = HeldCertificate.Builder().addSubjectAlternativeName("localhost").build()
@@ -27,6 +30,53 @@ object AuthenticatedTransportSpec : Spek({
     fun OkHttpClient.withTestTls() = newBuilder()
         .sslSocketFactory(clientTls.sslSocketFactory(), clientTls.trustManager)
         .build()
+
+    fun checkErrorResponse(
+        path: String,
+        authorization: String,
+        call: (CircleCIAPIClient) -> Unit,
+    ) {
+        listOf(false, true).forEach { redirect ->
+            val route = if (redirect) "same-origin redirect" else "direct request"
+            test("$path sends authorization on a $route and removes it from HTTP error metadata") {
+                MockWebServer().use { origin ->
+                    origin.useHttps(serverTls.sslSocketFactory())
+                    origin.start()
+                    val errorPath = if (redirect) "/redirected" else path
+                    if (redirect) {
+                        origin.enqueue(MockResponse(code = 302, headers = headersOf("Location", errorPath)))
+                        origin.enqueue(MockResponse(code = 503, headers = headersOf("Retry-After", "0")))
+                    }
+                    origin.enqueue(MockResponse(code = 403))
+                    val client = CircleCIAPIClient("test-token", origin.url("/api/").toString(), OkHttpClient().withTestTls())
+
+                    val error = assertThrows(HttpException::class.java) { call(client) }
+                    assertEquals(403, error.code())
+                    val response = requireNotNull(error.response()).raw()
+                    assertEquals(errorPath, response.request.url.encodedPath)
+                    assertNull(response.request.header("Authorization"))
+                    assertNull(requireNotNull(response.networkResponse).request.header("Authorization"))
+                    if (redirect) {
+                        val prior = requireNotNull(response.priorResponse)
+                        assertEquals(503, prior.code)
+                        assertNull(prior.request.header("Authorization"))
+                    }
+
+                    val paths = if (redirect) listOf(path, errorPath, errorPath) else listOf(path)
+                    assertEquals(paths.size, origin.requestCount)
+                    paths.forEach { expectedPath ->
+                        val request = requireNotNull(origin.takeRequest(5, SECONDS))
+                        assertEquals(expectedPath, request.target)
+                        assertEquals(authorization, request.headers["Authorization"])
+                    }
+                }
+            }
+        }
+    }
+
+    checkErrorResponse("/api/v1/me", "Basic dGVzdC10b2tlbjo=") { it.client().getMe().blockingSingle() }
+    checkErrorResponse("/api/v1.1/me", "Basic dGVzdC10b2tlbjo=") { it.client1_1().getMe().blockingSingle() }
+    checkErrorResponse("/api/v3/runs/run-id", "Bearer test-token") { it.clientV3().getRun("run-id").blockingSingle() }
 
     test("V2 removes the token from cached response requests") {
         val directory = createTempDirectory("circleci-response-cache").toFile()

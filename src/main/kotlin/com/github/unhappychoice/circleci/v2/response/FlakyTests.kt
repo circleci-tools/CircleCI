@@ -5,7 +5,7 @@ data class FlakyTests(
     val `total-flaky-tests`: Double
 ) {
     data class FlakyTest(
-        val `time-wasted`: Long,
+        val `time-wasted`: Long?,
         val `workflow-created-at`: String,
         val `workflow-id`: String?,
         val classname: String?,

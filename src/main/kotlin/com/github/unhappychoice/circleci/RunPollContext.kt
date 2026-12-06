@@ -12,10 +12,8 @@ import java.util.IdentityHashMap
  * The [request] is invoked on subscription and may forward an equal copy of [id].
  * Outside a poll, this behaves like [Observable.defer].
  */
-fun forwardRunPoll(id: String, request: () -> Observable<RunResponse>): Observable<RunResponse> {
-    val pollingStopped = RunPollContext.stopConditionFor(id) ?: return Observable.defer(request)
-    return RunPollContext.withPoll(id, pollingStopped, request)
-}
+fun forwardRunPoll(id: String, request: () -> Observable<RunResponse>): Observable<RunResponse> =
+    RunPollContext.forward(id, request)
 
 internal object RunPollContext {
     fun wrap(
@@ -26,27 +24,33 @@ internal object RunPollContext {
         // Forwarding the original instance also works across scheduler switches.
         val pollId = String(id.toCharArray())
         polls[pollId] = pollingStopped
-        withPoll(pollId, pollingStopped) { source(pollId) }.doFinally { polls.remove(pollId) }
+        withPoll(Poll(pollId, pollingStopped, forwarding = false)) { source(pollId) }
+            .doFinally { polls.remove(pollId) }
     }
 
     fun stopConditionFor(id: String): (() -> Boolean)? =
-        polls[id] ?: currentPoll.get()?.takeIf { it.id == id }?.pollingStopped
+        polls[id] ?: currentPoll.get()?.takeIf { it.forwarding && it.id == id }?.pollingStopped
 
-    fun withPoll(
-        id: String,
-        pollingStopped: () -> Boolean,
+    fun forward(id: String, request: () -> Observable<RunResponse>): Observable<RunResponse> {
+        val pollingStopped = polls[id] ?: currentPoll.get()?.takeIf { it.id == id }?.pollingStopped
+            ?: return Observable.defer(request)
+        return withPoll(Poll(id, pollingStopped, forwarding = true), request)
+    }
+
+    private fun withPoll(
+        poll: Poll,
         request: () -> Observable<RunResponse>
     ): Observable<RunResponse> = Observable.wrap(ObservableSource<RunResponse> { observer ->
         val previous = currentPoll.get()
-        currentPoll.set(Poll(id, pollingStopped))
+        currentPoll.set(poll)
         try {
             Observable.defer(request).subscribe(observer)
         } finally {
-            currentPoll.set(previous)
+            if (previous == null) currentPoll.remove() else currentPoll.set(previous)
         }
     })
 
-    private class Poll(val id: String, val pollingStopped: () -> Boolean)
+    private class Poll(val id: String, val pollingStopped: () -> Boolean, val forwarding: Boolean)
 
     private val currentPoll = ThreadLocal<Poll>()
     private val polls = Collections.synchronizedMap(IdentityHashMap<String, () -> Boolean>())

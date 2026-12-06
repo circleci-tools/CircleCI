@@ -41,29 +41,31 @@ object JobResultsHttpSpec : Spek({
     test("fetches the next job tests page using the response token") {
         MockWebServer().use { server ->
             server.start()
-            server.enqueue(MockResponse(body = testPage("firstTest", "\"$token\"")))
-            server.enqueue(MockResponse(body = testPage("secondTest", "null")))
+            server.enqueue(MockResponse(body = testPage("firstTest", "\"$token\"", "success", "null")))
+            server.enqueue(MockResponse(body = testPage("secondTest", "null", "failure", "\"Expected 1 but was 2\"")))
             val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
             val path = "$jobPath/tests"
 
             val firstPage = client.getTests(projectSlug, jobNumber).blockingSingle()
             assertEquals(path, server.takeRequest(1, SECONDS)?.target)
             assertEquals("firstTest", firstPage.items.single().name)
+            assertNull(firstPage.items.single().message)
             assertEquals(token, firstPage.nextPageToken)
 
             val secondPage = client.getTests(projectSlug, jobNumber, firstPage.nextPageToken).blockingSingle()
             assertEquals("$path?$encodedQuery", server.takeRequest(1, SECONDS)?.target)
             assertEquals("secondTest", secondPage.items.single().name)
+            assertEquals("Expected 1 but was 2", secondPage.items.single().message)
             assertNull(secondPage.nextPageToken)
         }
     }
 })
 
-private fun testPage(name: String, tokenJson: String) = """
+private fun testPage(name: String, tokenJson: String, result: String, messageJson: String) = """
     {
       "items": [{
         "name": "$name", "classname": "ExampleTest", "file": "ExampleTest.kt",
-        "source": "junit", "run_time": 0.1, "result": "success", "message": null
+        "source": "junit", "run_time": 0.1, "result": "$result", "message": $messageJson
       }],
       "next_page_token": $tokenJson
     }
