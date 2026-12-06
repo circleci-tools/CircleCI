@@ -163,51 +163,55 @@ object CircleCIAPIClientAsyncSpec : Spek({
   }
 
   test("each freed host slot starts the oldest live request and skips canceled requests") {
-    val release = listOf("held", "oldest", "newest").associateWith { CountDownLatch(1) }
-    val transport = OkHttpClient.Builder().dispatcher(okhttp3.Dispatcher().apply {
-      maxRequests = 4
-      maxRequestsPerHost = 1
-    }).build()
-    val subscriptions = CompositeDisposable()
-    MockWebServer().use { server ->
-      server.dispatcher = object : Dispatcher() {
-        override fun dispatch(request: RecordedRequest): MockResponse {
-          val id = request.target.substringBeforeLast('/').substringAfterLast('/')
-          release[id]?.await(10, SECONDS)
-          return MockResponse(body = """{"items":[],"next_page_token":null}""")
+    withSerialIo { io ->
+      val release = listOf("held", "oldest", "newest").associateWith { CountDownLatch(1) }
+      val transport = OkHttpClient.Builder().dispatcher(okhttp3.Dispatcher().apply {
+        maxRequests = 4
+        maxRequestsPerHost = 1
+      }).build()
+      val subscriptions = CompositeDisposable()
+      MockWebServer().use { server ->
+        server.dispatcher = object : Dispatcher() {
+          override fun dispatch(request: RecordedRequest): MockResponse {
+            val id = request.target.substringBeforeLast('/').substringAfterLast('/')
+            release[id]?.await(10, SECONDS)
+            return MockResponse(body = """{"items":[],"next_page_token":null}""")
+          }
         }
-      }
-      server.start()
-      val client = CircleCIAPIClient.async("test-token", server.url("/api/").toString(), transport).clientV2()
-      fun subscribe(id: String) = client.getPipelineWorkflows(id).test().also(subscriptions::add)
-      fun assertStarted(id: String) {
-        assertEquals("/api/v2/pipeline/$id/workflow", server.takeRequest(5, SECONDS)?.target)
-      }
-      try {
-        val held = subscribe("held")
-        assertStarted("held")
-        val canceledHead = subscribe("canceled-head")
-        val oldest = subscribe("oldest")
-        val canceledMiddle = subscribe("canceled-middle")
-        val newest = subscribe("newest")
-        canceledHead.dispose()
-        canceledMiddle.dispose()
-        assertTrue(transport.dispatcher.queuedCalls().isEmpty())
+        server.start()
+        val client = CircleCIAPIClient.async("test-token", server.url("/api/").toString(), transport).clientV2()
+        fun subscribe(id: String) = client.getPipelineWorkflows(id).test().also(subscriptions::add)
+        fun assertStarted(id: String) {
+          assertEquals("/api/v2/pipeline/$id/workflow", server.takeRequest(5, SECONDS)?.target)
+        }
+        try {
+          val held = subscribe("held")
+          assertStarted("held")
+          val canceledHead = subscribe("canceled-head")
+          val oldest = subscribe("oldest")
+          val canceledMiddle = subscribe("canceled-middle")
+          val newest = subscribe("newest")
+          awaitIo(io)
+          canceledHead.dispose()
+          canceledMiddle.dispose()
+          awaitIo(io)
+          assertTrue(transport.dispatcher.queuedCalls().isEmpty())
 
-        release.getValue("held").countDown()
-        held.awaitDone(5, SECONDS).assertComplete().assertNoErrors()
-        assertStarted("oldest")
-        release.getValue("oldest").countDown()
-        oldest.awaitDone(5, SECONDS).assertComplete().assertNoErrors()
-        assertStarted("newest")
-        release.getValue("newest").countDown()
-        newest.awaitDone(5, SECONDS).assertComplete().assertNoErrors()
-        canceledHead.assertEmpty()
-        canceledMiddle.assertEmpty()
-        assertEquals(3, server.requestCount)
-      } finally {
-        subscriptions.dispose()
-        release.values.forEach { it.countDown() }
+          release.getValue("held").countDown()
+          held.awaitDone(5, SECONDS).assertComplete().assertNoErrors()
+          assertStarted("oldest")
+          release.getValue("oldest").countDown()
+          oldest.awaitDone(5, SECONDS).assertComplete().assertNoErrors()
+          assertStarted("newest")
+          release.getValue("newest").countDown()
+          newest.awaitDone(5, SECONDS).assertComplete().assertNoErrors()
+          canceledHead.assertEmpty()
+          canceledMiddle.assertEmpty()
+          assertEquals(3, server.requestCount)
+        } finally {
+          subscriptions.dispose()
+          release.values.forEach { it.countDown() }
+        }
       }
     }
   }

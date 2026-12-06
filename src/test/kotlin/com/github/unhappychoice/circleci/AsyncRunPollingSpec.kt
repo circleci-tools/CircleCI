@@ -269,7 +269,7 @@ private fun verifySaturatedDispatcher(globalLimit: Boolean) = withSerialIo { io 
     }
 }
 
-private fun withSerialIo(test: (Scheduler) -> Unit) {
+internal fun withSerialIo(test: (Scheduler) -> Unit) {
     val executor = Executors.newSingleThreadExecutor()
     val scheduler = Schedulers.from(executor)
     val previous = RxJavaPlugins.getIoSchedulerHandler()
@@ -282,8 +282,8 @@ private fun withSerialIo(test: (Scheduler) -> Unit) {
     }
 }
 
-private fun awaitIo(io: Scheduler) {
-    // Subscription tasks ahead of this marker have reached the HTTP queue.
+internal fun awaitIo(io: Scheduler) {
+    // Wait for subscription and cancellation tasks scheduled before this marker.
     val marker = CountDownLatch(1)
     io.scheduleDirect { marker.countDown() }
     assertTrue(marker.await(5, SECONDS))
