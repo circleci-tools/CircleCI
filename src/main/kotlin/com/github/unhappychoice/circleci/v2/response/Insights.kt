@@ -247,7 +247,7 @@ data class TestMetricsResponse(
                 testName == other.testName &&
                 className == other.className &&
                 file == other.file &&
-                Objects.equals(p95Duration, other.p95Duration) &&
+                Objects.equals(p95DurationDouble, other.p95DurationDouble) &&
                 jobName == other.jobName &&
                 failedRuns == other.failedRuns &&
                 totalRuns == other.totalRuns &&
@@ -258,7 +258,7 @@ data class TestMetricsResponse(
             var result = testName.hashCode()
             result = 31 * result + className.hashCode()
             result = 31 * result + file.hashCode()
-            result = 31 * result + p95Duration.hashCode()
+            result = 31 * result + p95DurationDouble.hashCode()
             result = 31 * result + jobName.hashCode()
             result = 31 * result + failedRuns.hashCode()
             result = 31 * result + totalRuns.hashCode()
