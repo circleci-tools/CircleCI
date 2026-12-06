@@ -4,6 +4,10 @@ import com.github.unhappychoice.circleci.Redacted
 import com.github.unhappychoice.circleci.redactedToString
 import com.google.gson.annotations.SerializedName
 
+/**
+ * @property signingSecret The masked `signing_secret` returned by CircleCI (for example, `********`).
+ * Use the original configured secret to verify webhook signatures.
+ */
 data class Webhook(
     val id: String,
     val name: String,

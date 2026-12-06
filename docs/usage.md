@@ -81,9 +81,11 @@ To keep using the project-scoped endpoint, switch to
 ### Verifying webhook signatures
 
 [`isValidSignature`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/WebhookSignatureVerifier.kt)
-checks a CircleCI outbound webhook delivery against the `signing-secret` used when the
-webhook was created with `CreateWebhookRequest` or `UpdateWebhookRequest`. Pass the raw
-request body bytes and the `circleci-signature` header CircleCI sends with each delivery:
+checks a CircleCI outbound webhook delivery. Pass the raw request body bytes, the
+`circleci-signature` header, and the original `signing-secret` configured when you
+created or updated the webhook. CircleCI returns a masked `signing_secret` such as
+`********` in webhook API responses, and `Webhook.signingSecret` contains that mask.
+See the [CircleCI API v2 webhook response](https://circleci.com/docs/api/v2/#operation/getWebhookById).
 
 ```kotlin
 import com.github.unhappychoice.circleci.isValidSignature
