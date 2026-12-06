@@ -41,13 +41,18 @@ you ran. See the [Code of Conduct](CODE_OF_CONDUCT.md) for community guidelines.
 
 ## Build the documentation site
 
-With Python 3.12, install MkDocs in a virtual environment and build the site
+With Python 3.12, install MkDocs NG in a virtual environment and build the site
 from the repository root.
 
 ```sh
 python -m pip install -r requirements.txt
 python -m mkdocs build --strict
 ```
+
+To refresh `requirements-lock.txt`, use a clean Python 3.12 virtual
+environment with the pip version pinned in the Documentation workflow. Install
+the `mkdocs-ng` version from `requirements.txt` directly, then run
+`python -m pip freeze --exclude mkdocs-ng > requirements-lock.txt`.
 
 The workflow builds the site for pull requests against `master` and deploys
 from `master`. For the first deployment, select **GitHub Actions** as the

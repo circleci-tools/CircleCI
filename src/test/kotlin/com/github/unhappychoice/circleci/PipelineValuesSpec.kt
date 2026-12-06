@@ -9,6 +9,8 @@ import mockwebserver3.MockWebServer
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.spekframework.spek2.Spek
 import retrofit2.HttpException
 import java.net.InetSocketAddress
@@ -70,6 +72,19 @@ object PipelineValuesSpec : Spek({
             val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
 
             client.getPipelineValuesById("pipeline-id").test().assertFailure(JsonSyntaxException::class.java)
+        }
+    }
+
+    test("getPipelineValuesById retains explicit null values") {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse(body = """{"marker":null}"""))
+            val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
+
+            val values = client.getPipelineValuesById("pipeline-id").blockingFirst().values
+            assertTrue(values.containsKey("marker"))
+            assertNull(values["marker"])
+            assertEquals(listOf<String?>(null), values.values.map { it?.javaClass?.name })
         }
     }
 
