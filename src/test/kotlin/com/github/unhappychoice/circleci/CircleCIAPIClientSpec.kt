@@ -39,7 +39,9 @@ object CircleCIAPIClientSpec : Spek({
 
         test("$client rejects artifact download timeouts above the maximum and reports the supported range") {
             listOf(maxTimeout.plusMillis(1), Duration.ofSeconds(Long.MAX_VALUE)).forEach { timeout ->
-                val error = assertThrows(IllegalArgumentException::class.java) { create(timeout) }
+                val error = assertThrows(IllegalArgumentException::class.java) {
+                    val _ = create(timeout)
+                }
                 assertEquals(
                     "Artifact download timeout must be between 1 and 2147483647 ms after truncation to whole milliseconds",
                     error.message,

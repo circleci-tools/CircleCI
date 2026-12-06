@@ -74,7 +74,9 @@ object ArtifactDownloadSpec : Spek({
                 { CircleCIAPIClient.server("test-token", instanceUrl, origins, timeout) },
                 { CircleCIAPIClient.serverAsync("test-token", instanceUrl, origins, timeout) },
             ).forEach { createClient ->
-                val error = assertThrows(IllegalArgumentException::class.java) { createClient() }
+                val error = assertThrows(IllegalArgumentException::class.java) {
+                    val _ = createClient()
+                }
                 assertEquals("Private artifact destination must be an HTTPS origin", error.message)
             }
         }

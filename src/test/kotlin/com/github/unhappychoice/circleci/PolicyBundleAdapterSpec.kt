@@ -25,7 +25,7 @@ object PolicyBundleAdapterSpec : Spek({
 
     test("rejects null policy names in entry arrays") {
         val error = assertThrows(NullPointerException::class.java) {
-            adapter.fromJson("""[[null,[]]]""")
+            val _ = adapter.fromJson("""[[null,[]]]""")
         }
 
         assertEquals("key == null", error.message)
