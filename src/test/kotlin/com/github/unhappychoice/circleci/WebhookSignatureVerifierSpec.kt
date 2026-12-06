@@ -17,6 +17,12 @@ object WebhookSignatureVerifierSpec : Spek({
         assertTrue(isValidSignature(payload, "v1=$signature", signingSecret))
     }
 
+    test("accepts repeated deliveries of the same signed event") {
+        repeat(2) {
+            assertTrue(isValidSignature(payload, "v1=$signature", signingSecret))
+        }
+    }
+
     test("accepts a signature header with extra comma-separated entries alongside v1") {
         assertTrue(isValidSignature(payload, "t=1700000000,v1=$signature", signingSecret))
         assertTrue(isValidSignature(payload, "v2=abc, v1 = ${signature.uppercase()}", signingSecret))
