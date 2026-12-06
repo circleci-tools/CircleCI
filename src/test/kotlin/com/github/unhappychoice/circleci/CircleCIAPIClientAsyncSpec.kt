@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.spekframework.spek2.Spek
 import retrofit2.HttpException
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
@@ -162,7 +163,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
     }
   }
 
-  test("each freed host slot starts the oldest live request and skips canceled requests") {
+  test("an eligible host bypasses a saturated host and eligible requests start in arrival order") {
     withSerialIo { io ->
       val release = listOf("held", "oldest", "newest").associateWith { CountDownLatch(1) }
       val transport = OkHttpClient.Builder().dispatcher(okhttp3.Dispatcher().apply {
@@ -178,8 +179,11 @@ object CircleCIAPIClientAsyncSpec : Spek({
             return MockResponse(body = """{"items":[],"next_page_token":null}""")
           }
         }
-        server.start()
-        val client = CircleCIAPIClient.async("test-token", server.url("/api/").toString(), transport).clientV2()
+        server.start(InetAddress.getByName("127.0.0.1"), 0)
+        val baseUrl = server.url("/api/").newBuilder().host("127.0.0.1").build()
+        val api = CircleCIAPIClient.async("test-token", baseUrl.toString(), transport)
+        val client = api.clientV2()
+        val otherHost = api.clientV2(server.url("/api/v2/").newBuilder().host("localhost").build().toString())
         fun subscribe(id: String) = client.getPipelineWorkflows(id).test().also(subscriptions::add)
         fun assertStarted(id: String) {
           assertEquals("/api/v2/pipeline/$id/workflow", server.takeRequest(5, SECONDS)?.target)
@@ -197,6 +201,16 @@ object CircleCIAPIClientAsyncSpec : Spek({
           awaitIo(io)
           assertTrue(transport.dispatcher.queuedCalls().isEmpty())
 
+          val bypass = otherHost.getPipelineWorkflows("bypass").test().also(subscriptions::add)
+          assertStarted("bypass")
+          bypass.awaitDone(5, SECONDS).assertComplete().assertNoErrors()
+          held.assertEmpty()
+          oldest.assertEmpty()
+          newest.assertEmpty()
+
+          transport.dispatcher.maxRequests = 1
+          val laterOtherHost = otherHost.getPipelineWorkflows("later-other-host").test().also(subscriptions::add)
+          awaitIo(io)
           release.getValue("held").countDown()
           held.awaitDone(5, SECONDS).assertComplete().assertNoErrors()
           assertStarted("oldest")
@@ -205,9 +219,11 @@ object CircleCIAPIClientAsyncSpec : Spek({
           assertStarted("newest")
           release.getValue("newest").countDown()
           newest.awaitDone(5, SECONDS).assertComplete().assertNoErrors()
+          assertStarted("later-other-host")
+          laterOtherHost.awaitDone(5, SECONDS).assertComplete().assertNoErrors()
           canceledHead.assertEmpty()
           canceledMiddle.assertEmpty()
-          assertEquals(3, server.requestCount)
+          assertEquals(5, server.requestCount)
         } finally {
           subscriptions.dispose()
           release.values.forEach { it.countDown() }

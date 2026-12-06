@@ -30,7 +30,7 @@ internal class AsyncCallQueue(private val dispatcher: Dispatcher) {
     }
 
     private fun removePending(host: String, start: () -> Unit) {
-        val calls = pendingByHost[host] ?: return
+        val calls = pendingByHost.getValue(host)
         calls.remove(start)
         if (calls.isEmpty()) pendingByHost.remove(host)
     }
