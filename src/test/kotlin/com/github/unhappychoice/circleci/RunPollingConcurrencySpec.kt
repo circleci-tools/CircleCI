@@ -90,7 +90,6 @@ object RunPollingConcurrencySpec : Spek({
 
                     val requests = Schedulers.trampoline()
                     val subscriptions = Schedulers.single()
-                    val queuedClient = switchSubscriptionThread(delegate, subscriptions)
                     val copyingClient = object : CircleCIAPIClientV3 by delegate {
                         override fun getRun(id: String): Observable<RunResponse> =
                             forwardRunPoll(id) { delegate.getRun(String(id.toCharArray())) }.subscribeOn(subscriptions)
@@ -101,7 +100,7 @@ object RunPollingConcurrencySpec : Spek({
                     val expired = copyingClient.waitForRun(
                         "expired", 1.minutes, 1.seconds, requests, timers, nanoTime = now::get
                     ).test()
-                    val disposed = queuedClient.waitForRun("disposed", 1.minutes, 1.minutes, requests, timers).test()
+                    val disposed = copyingClient.waitForRun("disposed", 1.minutes, 1.minutes, requests, timers).test()
                     val activeId = "active"
                     val active = copyingClient.waitForRun(activeId, 1.minutes, 1.minutes, requests, timers).test()
                     try {
@@ -145,23 +144,55 @@ object RunPollingConcurrencySpec : Spek({
         }
     }
 
-    test("an unrelated getRun stays synchronous inside a poll decorator") {
+    test("an independent getRun with an equal ID stays synchronous while all poll slots are occupied") {
+        val releasePolls = CountDownLatch(1)
+        val heldTargets = (0 until SYNCHRONOUS_POLL_LIMIT).map { "/api/v3/runs/held-$it" }
         MockWebServer().use { server ->
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    if (request.target in heldTargets) releasePolls.await(15, SECONDS)
+                    return endedRun()
+                }
+            }
             server.start()
-            server.enqueue(endedRun())
-            server.enqueue(endedRun())
             val delegate = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV3()
+            val snapshotId = String("polled".toCharArray())
             val decorated = object : CircleCIAPIClientV3 by delegate {
                 override fun getRun(id: String): Observable<RunResponse> {
-                    delegate.getRun("snapshot").test().assertComplete().assertNoErrors().assertValueCount(1)
-                    return delegate.getRun(id)
+                    assertEquals(id, snapshotId)
+                    assertTrue(id !== snapshotId)
+                    delegate.getRun(snapshotId).test().assertComplete().assertNoErrors().assertValueCount(1)
+                    val otherId = "other"
+                    forwardRunPoll(otherId) { delegate.getRun(otherId) }
+                        .test().assertComplete().assertNoErrors().assertValueCount(1)
+                    return forwardRunPoll(snapshotId) {
+                        delegate.getRun(otherId).test().assertComplete().assertNoErrors().assertValueCount(1)
+                        delegate.getRun(snapshotId)
+                    }
                 }
             }
 
-            decorated.waitForRun("polled", 1.minutes, 5.seconds).test()
-                .awaitDone(5, SECONDS).assertComplete().assertNoErrors().assertValueCount(1)
-            assertEquals("/api/v3/runs/snapshot", server.takeRequest(5, SECONDS)?.target)
-            assertEquals("/api/v3/runs/polled", server.takeRequest(5, SECONDS)?.target)
+            val held = heldTargets.map { delegate.waitForRun(it.substringAfterLast('/'), 1.minutes, 1.minutes).test() }
+            try {
+                assertEquals(heldTargets.toSet(), held.map { server.takeRequest(5, SECONDS)?.target }.toSet())
+
+                val polled = decorated.waitForRun("polled", 1.minutes, 1.minutes).test()
+                try {
+                    assertEquals("/api/v3/runs/polled", server.takeRequest(5, SECONDS)?.target)
+                    repeat(2) {
+                        assertEquals("/api/v3/runs/other", server.takeRequest(5, SECONDS)?.target)
+                    }
+                    assertNull(server.takeRequest(200, MILLISECONDS))
+                    releasePolls.countDown()
+                    polled.awaitDone(5, SECONDS).assertComplete().assertNoErrors().assertValueCount(1)
+                    assertEquals("/api/v3/runs/polled", server.takeRequest(5, SECONDS)?.target)
+                } finally {
+                    polled.dispose()
+                }
+            } finally {
+                releasePolls.countDown()
+                held.forEach { it.awaitDone(5, SECONDS).dispose() }
+            }
         }
     }
 
