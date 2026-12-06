@@ -7,18 +7,23 @@ import com.sun.net.httpserver.HttpServer
 import io.reactivex.rxjava3.disposables.CompositeDisposable
 import io.reactivex.rxjava3.disposables.Disposable
 import io.reactivex.rxjava3.observers.TestObserver
+import io.reactivex.rxjava3.schedulers.Schedulers
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
 import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.EventListener
 import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.spekframework.spek2.Spek
 import retrofit2.HttpException
+import java.io.IOException
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.util.concurrent.CompletableFuture
@@ -152,6 +157,73 @@ object CircleCIAPIClientAsyncSpec : Spek({
       } finally {
         releaseFirst.countDown()
         releaseOthers.countDown()
+        subscriptions.dispose()
+      }
+    }
+  }
+
+  test("queued API calls advance while computation workers are occupied") {
+    val availableProcessors = Runtime.getRuntime().availableProcessors()
+    val workerCount = Integer.getInteger("rx3.computation-threads", availableProcessors)
+      .takeIf { it in 1..availableProcessors } ?: availableProcessors
+    val workersStarted = CountDownLatch(workerCount)
+    val releaseWorkers = CountDownLatch(1)
+    val releaseResponse = CountDownLatch(1)
+    val subscriptions = CompositeDisposable()
+    val transport = OkHttpClient.Builder()
+      .dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 1 })
+      .build()
+
+    MockWebServer().use { server ->
+      server.dispatcher = object : Dispatcher() {
+        override fun dispatch(request: RecordedRequest): MockResponse {
+          releaseResponse.await()
+          return MockResponse(body = USER_JSON)
+        }
+      }
+      server.start()
+      val api = CircleCIAPIClient.async("test-token", server.url("/api/").toString(), transport)
+      val client = api.clientV2()
+      try {
+        repeat(workerCount) {
+          subscriptions.add(Schedulers.computation().scheduleDirect {
+            workersStarted.countDown()
+            releaseWorkers.await()
+          })
+        }
+        assertTrue(workersStarted.await(5, SECONDS), "All computation workers should be occupied")
+
+        val active = client.getMe().test().also(subscriptions::add)
+        assertEquals("/api/v2/me", server.takeRequest(5, SECONDS)?.target)
+        // Enqueue synchronously to establish a pending retry before releasing the response.
+        val canceled = api.retrofitV2(server.url("/api/v2/").toString()).callFactory()
+          .newCall(Request.Builder().url(server.url("/api/v2/canceled")).build())
+        val canceledFailure = CompletableFuture<IOException>()
+        canceled.enqueue(object : Callback {
+          override fun onFailure(call: Call, e: IOException) {
+            canceledFailure.complete(e)
+          }
+
+          override fun onResponse(call: Call, response: Response) {
+            response.close()
+            canceledFailure.completeExceptionally(AssertionError("Canceled call received a response"))
+          }
+        })
+        canceled.cancel()
+        assertEquals("Canceled", canceledFailure.get(5, SECONDS).message)
+
+        val queued = client.getMe().test().also(subscriptions::add)
+        queued.assertEmpty()
+        assertTrue(transport.dispatcher.queuedCalls().isEmpty())
+
+        releaseResponse.countDown()
+        assertEquals("/api/v2/me", server.takeRequest(5, SECONDS)?.target)
+        queued.awaitDone(5, SECONDS).assertResult(User("user-id", "octocat", "Octocat"))
+        active.awaitDone(5, SECONDS).assertComplete().assertNoErrors()
+        assertEquals(2, server.requestCount)
+      } finally {
+        releaseWorkers.countDown()
+        releaseResponse.countDown()
         subscriptions.dispose()
       }
     }
