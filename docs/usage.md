@@ -83,16 +83,19 @@ To keep using the project-scoped endpoint, switch to
 [`isValidSignature`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/WebhookSignatureVerifier.kt)
 checks a CircleCI outbound webhook delivery against the `signing-secret` used when the
 webhook was created with `CreateWebhookRequest` or `UpdateWebhookRequest`. A valid signature
-authenticates the raw request body. The verifier accepts the same valid delivery on
-every call, so the receiver must handle replay protection.
+authenticates the raw request body. Pass the original secret and the
+`circleci-signature` header. CircleCI masks `signing_secret` in webhook API
+responses (for example, `********`), and `Webhook.signingSecret` contains that mask.
+See the [CircleCI API v2 webhook response](https://circleci.com/docs/api/v2/#operation/getWebhookById).
 
 The verifier computes the HMAC-SHA256 digest of `payload` using `signingSecret`.
 It parses the header's comma-separated `key=value` pairs and compares the `v1`
 entry in constant time. A null, blank, or malformed header, or one with no `v1`
 entry, returns `false`. Pass the exact bytes CircleCI sent, before any re-encoding.
 
-CircleCI can deliver an event more than once. Use the top-level JSON `id` from the
-verified body as a durable idempotency key. See the
+The verifier accepts the same valid delivery on every call, so the receiver must
+handle replay protection. CircleCI can deliver an event more than once. Use the
+top-level JSON `id` from the verified body as a durable idempotency key. See the
 [CircleCI outbound webhooks documentation](https://circleci.com/docs/guides/integration/outbound-webhooks/#communication-protocol-for-outbound-webhooks).
 
 This receiver example uses application-provided request, JSON, and database helpers.
@@ -251,9 +254,16 @@ at the call site.
 
 ## Downloading artifacts
 
-[`CircleCIAPIClient.downloadArtifact`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/ArtifactDownloader.kt)
-streams a V2 `Artifact` to a callback. See the README's "Download a V2 job
-artifact" section for pagination and the redirect and authentication rules it follows.
+On master, list artifact metadata with the V2 client, then pass an `Artifact`
+to [`CircleCIAPIClient.downloadArtifact`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/CircleCIAPIClient.kt)
+for CircleCI Cloud. For CircleCI Server, use the
+[`CircleCIServerClient`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/CircleCIServerClient.kt)
+returned by `server()` or `serverAsync()` for both listing and downloading.
+
+`downloadArtifact` returns a `Single` that emits the callback's result. Read or
+copy the stream inside the callback because the client closes it when the
+callback exits. See the [README download example](https://github.com/circleci-tools/CircleCI/blob/master/README.md#download-a-v2-job-artifact)
+for timeout, redirect, and authentication rules.
 
 ## Streaming V2 job results
 

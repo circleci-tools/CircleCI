@@ -9,7 +9,7 @@ import com.google.gson.stream.JsonToken
 import com.google.gson.stream.JsonWriter
 
 data class PipelineValues(
-    @Redacted val values: Map<String, Any>
+    @Redacted val values: Map<String, Any?>
 ) {
     override fun toString() = redactedToString(this)
 }

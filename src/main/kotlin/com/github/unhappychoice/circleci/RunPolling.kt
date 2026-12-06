@@ -88,6 +88,13 @@ internal fun <T> withPollStopCondition(pollingStopped: () -> Boolean, action: ()
     }
 }
 
+internal class AsyncV3Client(private val delegate: CircleCIAPIClientV3) : CircleCIAPIClientV3 by delegate {
+    override fun getRun(id: String): Observable<RunResponse> {
+        val pollingStopped = RunPollContext.stopConditionFor(id) ?: return delegate.getRun(id)
+        return withPollStopCondition(pollingStopped) { delegate.getRun(id) }
+    }
+}
+
 internal class SynchronousV3Client(private val delegate: CircleCIAPIClientV3) : CircleCIAPIClientV3 by delegate {
     override fun getRun(id: String): Observable<RunResponse> {
         val pollingStopped = RunPollContext.stopConditionFor(id) ?: return delegate.getRun(id)
