@@ -162,7 +162,13 @@ object RunPollingConcurrencySpec : Spek({
                     assertEquals(id, snapshotId)
                     assertTrue(id !== snapshotId)
                     delegate.getRun(snapshotId).test().assertComplete().assertNoErrors().assertValueCount(1)
-                    return delegate.getRun(id)
+                    val otherId = "other"
+                    forwardRunPoll(otherId) { delegate.getRun(otherId) }
+                        .test().assertComplete().assertNoErrors().assertValueCount(1)
+                    return forwardRunPoll(snapshotId) {
+                        delegate.getRun(otherId).test().assertComplete().assertNoErrors().assertValueCount(1)
+                        delegate.getRun(snapshotId)
+                    }
                 }
             }
 
@@ -173,6 +179,9 @@ object RunPollingConcurrencySpec : Spek({
                 val polled = decorated.waitForRun("polled", 1.minutes, 1.minutes).test()
                 try {
                     assertEquals("/api/v3/runs/polled", server.takeRequest(5, SECONDS)?.target)
+                    repeat(2) {
+                        assertEquals("/api/v3/runs/other", server.takeRequest(5, SECONDS)?.target)
+                    }
                     assertNull(server.takeRequest(200, MILLISECONDS))
                     releasePolls.countDown()
                     polled.awaitDone(5, SECONDS).assertComplete().assertNoErrors().assertValueCount(1)
