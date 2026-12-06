@@ -5,8 +5,10 @@ import com.github.unhappychoice.circleci.v2.response.Job
 import com.github.unhappychoice.circleci.v2.response.TestsResponse
 import io.reactivex.rxjava3.core.Flowable
 import io.reactivex.rxjava3.core.Observable
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.rx3.rxFlowable
+import java.util.concurrent.atomic.AtomicLong
 
 /** Streams a workflow's jobs in API order, starting from the first page on each subscription. */
 fun CircleCIAPIClientV2.workflowJobs(workflowId: String): Flowable<Job> =
@@ -23,16 +25,29 @@ fun CircleCIAPIClientV2.jobArtifacts(projectSlug: String, jobNumber: String): Fl
 private fun <Page : Any, Item : Any> paginate(
     fetch: (String?) -> Observable<Page>,
     unpack: (Page) -> Pair<List<Item>, String?>
-): Flowable<Item> = rxFlowable {
-    val usedTokens = mutableSetOf<String>()
-    var pageToken: String? = null
-    do {
-        ensureActive()
-        check(pageToken == null || usedTokens.add(pageToken)) {
-            "Repeated continuation token during job result pagination"
+): Flowable<Item> = Flowable.defer {
+    val demand = AtomicLong()
+    val demandChanged = Channel<Unit>(Channel.CONFLATED)
+    rxFlowable<Item> {
+        val usedTokens = mutableSetOf<String>()
+        var pageToken: String? = null
+        do {
+            while (demand.get() == 0L) demandChanged.receive()
+            ensureActive()
+            check(pageToken == null || usedTokens.add(pageToken)) {
+                "Repeated continuation token during job result pagination"
+            }
+            val (items, nextPageToken) = unpack(fetch(pageToken).await())
+            items.forEach { item ->
+                send(item)
+                demand.updateAndGet { if (it == Long.MAX_VALUE) it else it - 1 }
+            }
+            pageToken = nextPageToken
+        } while (pageToken != null)
+    }.doOnRequest { count ->
+        if (count > 0) {
+            demand.getAndUpdate { it.coerceAtMost(Long.MAX_VALUE - count) + count }
+            demandChanged.trySend(Unit)
         }
-        val (items, nextPageToken) = unpack(fetch(pageToken).await())
-        items.forEach { send(it) }
-        pageToken = nextPageToken
-    } while (pageToken != null)
+    }
 }

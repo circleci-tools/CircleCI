@@ -71,10 +71,53 @@ object JobResultPaginationHttpSpec : Spek({
         }
     }
 
-    test("honors item demand and reports an HTTP error on a later test results page") {
+    test("waits for the first item request and completes after the final item") {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(page("""{"path":"junit.xml"}"""))
+
+            val subscriber = server.client().jobArtifacts(slug, jobNumber).map { it.path }.test(0)
+            assertEquals(null, server.takeRequest(1, SECONDS))
+            subscriber.assertEmpty()
+
+            subscriber.requestMore(1).awaitDone(5, SECONDS).assertResult("junit.xml")
+            assertEquals("$jobPath/artifacts", server.takeRequest(1, SECONDS)?.target)
+            assertEquals(1, server.requestCount)
+        }
+    }
+
+    test("rejects non-positive demand without fetching a page") {
+        MockWebServer().use { server ->
+            server.start()
+            val subscriber = server.client().jobArtifacts(slug, jobNumber).test(0)
+
+            subscriber.requestMore(-1).awaitDone(5, SECONDS)
+                .assertFailure(IllegalArgumentException::class.java)
+            assertEquals(0, server.requestCount)
+        }
+    }
+
+    test("cancels at a page boundary without fetching the next page") {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(page("""{"name":"first"}""", "next"))
+            server.enqueue(page("", "unused"))
+
+            val subscriber = server.client().jobTests(slug, jobNumber).map { it.name }.test(1)
+            assertEquals("$jobPath/tests", server.takeRequest(5, SECONDS)?.target)
+            subscriber.awaitCount(1).assertValue("first").assertNotComplete().assertNoErrors()
+            assertEquals(null, server.takeRequest(1, SECONDS))
+
+            subscriber.cancel()
+            assertEquals(null, server.takeRequest(1, SECONDS))
+        }
+    }
+
+    test("waits at a page boundary and uses further demand across an empty page to an HTTP error") {
         MockWebServer().use { server ->
             server.start()
             server.enqueue(page("""{"name":"first"}, {"name":"second"}""", "tests"))
+            server.enqueue(page("", "error"))
             server.enqueue(MockResponse(code = 503))
 
             val results = server.client().jobTests(slug, jobNumber).map { it.name }
@@ -83,10 +126,15 @@ object JobResultPaginationHttpSpec : Spek({
             assertEquals(null, server.takeRequest(1, SECONDS))
             subscriber.assertValue("first").assertNotComplete().assertNoErrors()
 
+            subscriber.requestMore(1).awaitCount(2)
+                .assertValues("first", "second").assertNotComplete().assertNoErrors()
+            assertEquals(null, server.takeRequest(1, SECONDS))
+
             subscriber.requestMore(1).awaitDone(5, SECONDS)
                 .assertValues("first", "second")
                 .assertError { it is HttpException && it.code() == 503 }
             assertEquals("$jobPath/tests?page-token=tests", server.takeRequest(1, SECONDS)?.target)
+            assertEquals("$jobPath/tests?page-token=error", server.takeRequest(1, SECONDS)?.target)
         }
     }
 })
