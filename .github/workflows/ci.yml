@@ -57,6 +57,16 @@ jobs:
           artifact="$maven_repo/com/github/circleci-tools/circleci/$VERSION/circleci-$VERSION"
           test -s "$artifact.jar"
           test -s "$artifact.pom"
+          python3 - "$artifact.pom" "$VERSION" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+
+          pom_path, expected_version = sys.argv[1:]
+          pom = ET.parse(pom_path)
+          version = pom.findtext('{http://maven.apache.org/POM/4.0.0}version')
+          if version != expected_version:
+              sys.exit(f'Expected POM version {expected_version}, found {version!r}')
+          PY
 
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
