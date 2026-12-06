@@ -33,6 +33,28 @@ object JobResultPaginationHttpSpec : Spek({
         }
     }
 
+    listOf(listOf("again"), listOf("a", "b")).forEach { tokens ->
+        val returnedTokens = tokens + tokens.first()
+        test("rejects repeated continuation tokens (${returnedTokens.joinToString(" -> ")})") {
+            MockWebServer().use { server ->
+                server.start()
+                returnedTokens.forEach { server.enqueue(page("", it)) }
+                server.enqueue(MockResponse(code = 503))
+
+                server.client().workflowJobs("workflow-id")
+                    .test().awaitDone(5, SECONDS)
+                    .assertFailure(IllegalStateException::class.java)
+
+                val path = "/api/v2/workflow/workflow-id/job"
+                assertEquals(path, server.takeRequest(1, SECONDS)?.target)
+                tokens.forEach {
+                    assertEquals("$path?page-token=$it", server.takeRequest(1, SECONDS)?.target)
+                }
+                assertEquals(returnedTokens.size, server.requestCount)
+            }
+        }
+    }
+
     test("stops requesting artifact pages when a matching item is found") {
         MockWebServer().use { server ->
             server.start()

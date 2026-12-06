@@ -1,1 +1,2 @@
-mkdocs==1.6.1
+-c requirements-lock.txt
+mkdocs-ng==1.11.4

@@ -29,10 +29,14 @@ private fun <Page : Any, Item : Any> paginate(
     val demand = AtomicLong()
     val demandChanged = Channel<Unit>(Channel.CONFLATED)
     rxFlowable<Item> {
+        val usedTokens = mutableSetOf<String>()
         var pageToken: String? = null
         do {
             while (demand.get() == 0L) demandChanged.receive()
             ensureActive()
+            check(pageToken == null || usedTokens.add(pageToken)) {
+                "Repeated continuation token during job result pagination"
+            }
             val (items, nextPageToken) = unpack(fetch(pageToken).await())
             items.forEach { item ->
                 send(item)

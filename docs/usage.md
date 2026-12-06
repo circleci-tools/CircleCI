@@ -81,9 +81,11 @@ To keep using the project-scoped endpoint, switch to
 ### Verifying webhook signatures
 
 [`isValidSignature`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/WebhookSignatureVerifier.kt)
-checks a CircleCI outbound webhook delivery against the `signing-secret` used when the
-webhook was created with `CreateWebhookRequest` or `UpdateWebhookRequest`. Pass the raw
-request body bytes and the `circleci-signature` header CircleCI sends with each delivery:
+checks a CircleCI outbound webhook delivery. Pass the raw request body bytes, the
+`circleci-signature` header, and the original `signing-secret` configured when you
+created or updated the webhook. CircleCI returns a masked `signing_secret` such as
+`********` in webhook API responses, and `Webhook.signingSecret` contains that mask.
+See the [CircleCI API v2 webhook response](https://circleci.com/docs/api/v2/#operation/getWebhookById).
 
 ```kotlin
 import com.github.unhappychoice.circleci.isValidSignature
@@ -219,9 +221,16 @@ at the call site.
 
 ## Downloading artifacts
 
-[`CircleCIAPIClient.downloadArtifact`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/ArtifactDownloader.kt)
-streams a V2 `Artifact` to a callback. See the README's "Download a V2 job
-artifact" section for pagination and the redirect and authentication rules it follows.
+On master, list artifact metadata with the V2 client, then pass an `Artifact`
+to [`CircleCIAPIClient.downloadArtifact`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/CircleCIAPIClient.kt)
+for CircleCI Cloud. For CircleCI Server, use the
+[`CircleCIServerClient`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/CircleCIServerClient.kt)
+returned by `server()` or `serverAsync()` for both listing and downloading.
+
+`downloadArtifact` returns a `Single` that emits the callback's result. Read or
+copy the stream inside the callback because the client closes it when the
+callback exits. See the [README download example](https://github.com/circleci-tools/CircleCI/blob/master/README.md#download-a-v2-job-artifact)
+for timeout, redirect, and authentication rules.
 
 ## Streaming V2 job results
 

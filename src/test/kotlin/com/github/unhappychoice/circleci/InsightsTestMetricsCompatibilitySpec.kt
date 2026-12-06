@@ -2,6 +2,7 @@ package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v2.response.TestMetricsResponse.FailedTest
 import com.github.unhappychoice.circleci.v2.response.TestMetricsResponse.SlowTest
+import com.google.gson.Gson
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNull
@@ -12,6 +13,20 @@ object InsightsTestMetricsCompatibilitySpec : Spek({
     val string = String::class.java
     val long = Long::class.javaPrimitiveType!!
     val int = Int::class.javaPrimitiveType!!
+
+    test("uses the full decoded slow test duration for equality and hashing") {
+        val gson = Gson()
+        val (first, second, duplicate) = listOf("0.123456789", "0.123456790", "0.123456789").map { duration ->
+            gson.fromJson("""{"test_name":"generatesReport","p95_duration":$duration}""", SlowTest::class.java)
+        }
+
+        assertEquals(first.p95Duration, second.p95Duration)
+        assertNotEquals(first, second)
+        assertNotEquals(first.hashCode(), second.hashCode())
+        assertEquals(listOf(first, second), listOf(first, second, duplicate).distinct())
+        assertEquals(first, duplicate)
+        assertEquals(first.hashCode(), duplicate.hashCode())
+    }
 
     test("retains the legacy failed test constructor with a default job name") {
         val constructor = FailedTest::class.java.getConstructor(string, string, string, long, long, string, int, defaultConstructorMarker)
