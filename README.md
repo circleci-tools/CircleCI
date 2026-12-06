@@ -80,6 +80,19 @@ for it to finish before starting a dependent step. Use `getRun(id)` for a single
 status snapshot. For projects using the GitHub App integration, you can omit
 `projectId` as shown below.
 
+Use a CircleCI build from master and add Retrofit from Maven Central to your
+application's Gradle dependencies. The example imports `retrofit2.HttpException`,
+which the CircleCI library does not expose on the consumer's compile classpath.
+Exclude Retrofit's OkHttp dependency to use the OkHttp version supplied by CircleCI.
+
+```groovy
+dependencies {
+    implementation('com.squareup.retrofit2:retrofit:3.0.0') {
+        exclude group: 'com.squareup.okhttp3', module: 'okhttp'
+    }
+}
+```
+
 ```kotlin
 import com.github.unhappychoice.circleci.CircleCIAPIClient
 import com.github.unhappychoice.circleci.CircleCIAPIClientV3
