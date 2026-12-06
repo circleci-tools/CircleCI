@@ -9,7 +9,7 @@ from textwrap import indent
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT_CACHE = ROOT / ".gradle"
-KOTLIN_VERSION = "2.4.21"
+KOTLIN_VERSION = "2.5.0"
 
 
 def code_block(document, heading, language):
