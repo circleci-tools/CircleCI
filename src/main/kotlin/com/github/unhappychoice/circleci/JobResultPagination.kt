@@ -24,9 +24,13 @@ private fun <Page : Any, Item : Any> paginate(
     fetch: (String?) -> Observable<Page>,
     unpack: (Page) -> Pair<List<Item>, String?>
 ): Flowable<Item> = rxFlowable {
+    val usedTokens = mutableSetOf<String>()
     var pageToken: String? = null
     do {
         ensureActive()
+        check(pageToken == null || usedTokens.add(pageToken)) {
+            "Repeated continuation token during job result pagination"
+        }
         val (items, nextPageToken) = unpack(fetch(pageToken).await())
         items.forEach { send(it) }
         pageToken = nextPageToken
