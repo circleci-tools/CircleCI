@@ -55,6 +55,30 @@ object CircleCIAPIClientV3HttpSpec : Spek({
         }
     }
 
+    test("triggerRun exposes the HTTP status and body when the pipeline is not found") {
+        MockWebServer().use { server ->
+            server.start()
+            val body = """{"message":"Pipeline not found"}"""
+            server.enqueue(MockResponse(code = 404, body = body))
+
+            server.client().triggerRun(TriggerRunRequest(pipelineId)).test()
+                .assertNoValues().assertNotComplete().assertError { error ->
+                    error is HttpException && error.code() == 404 && error.response()?.errorBody()?.string() == body
+                }
+            assertRequest(server.takeRequest(5, SECONDS)!!, "POST", "/api/v3/runs")
+        }
+    }
+
+    test("triggerRun rejects a success response with non-object run data") {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse(code = 201, body = """{"data":[]}"""))
+
+            server.client().triggerRun(TriggerRunRequest(pipelineId)).test()
+                .assertFailure(JsonSyntaxException::class.java)
+        }
+    }
+
     test("rejects refs with both branch and tag or neither") {
         assertThrows(IllegalArgumentException::class.java) { TriggerRunRequest.Ref(branch = "main", tag = "v1") }
         assertThrows(IllegalArgumentException::class.java) { TriggerRunRequest.Ref() }
