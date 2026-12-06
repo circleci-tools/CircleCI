@@ -81,22 +81,55 @@ To keep using the project-scoped endpoint, switch to
 ### Verifying webhook signatures
 
 [`isValidSignature`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/WebhookSignatureVerifier.kt)
-checks a CircleCI outbound webhook delivery. Pass the raw request body bytes, the
-`circleci-signature` header, and the original `signing-secret` configured when you
-created or updated the webhook. CircleCI returns a masked `signing_secret` such as
-`********` in webhook API responses, and `Webhook.signingSecret` contains that mask.
+checks a CircleCI outbound webhook delivery against the `signing-secret` used when the
+webhook was created with `CreateWebhookRequest` or `UpdateWebhookRequest`. A valid signature
+authenticates the raw request body. Pass the original secret and the
+`circleci-signature` header. CircleCI masks `signing_secret` in webhook API
+responses (for example, `********`), and `Webhook.signingSecret` contains that mask.
 See the [CircleCI API v2 webhook response](https://circleci.com/docs/api/v2/#operation/getWebhookById).
+
+The verifier computes the HMAC-SHA256 digest of `payload` using `signingSecret`.
+It parses the header's comma-separated `key=value` pairs and compares the `v1`
+entry in constant time. A null, blank, or malformed header, or one with no `v1`
+entry, returns `false`. Pass the exact bytes CircleCI sent, before any re-encoding.
+
+The verifier accepts the same valid delivery on every call, so the receiver must
+handle replay protection. CircleCI can deliver an event more than once. Use the
+top-level JSON `id` from the verified body as a durable idempotency key. See the
+[CircleCI outbound webhooks documentation](https://circleci.com/docs/guides/integration/outbound-webhooks/#communication-protocol-for-outbound-webhooks).
+
+This receiver example uses application-provided request, JSON, and database helpers.
+`parseWebhookEventOrNull` reads the top-level `id` and returns null for invalid JSON
+or a missing, blank, or non-string ID.
 
 ```kotlin
 import com.github.unhappychoice.circleci.isValidSignature
 
-val valid = isValidSignature(requestBody, request.getHeader("circleci-signature"), signingSecret)
+fun receiveWebhook(request: Request): Int {
+    val body = request.readRawBody()
+    if (!isValidSignature(body, request.getHeader("circleci-signature"), signingSecret)) return 401
+    val event = parseWebhookEventOrNull(body) ?: return 400
+
+    database.transaction {
+        if (insertEventIdIfAbsent(event.id)) {
+            applyDatabaseSideEffects(event)
+        }
+    }
+    return 204
+}
 ```
 
-It recomputes the HMAC-SHA256 digest of `payload` keyed by `signingSecret`, parses the
-header's comma-separated `key=value` pairs, and compares the `v1` entry in constant time.
-A null, blank, or malformed header, or one with no `v1` entry, returns `false` rather than
-throwing. `payload` must be the exact bytes CircleCI sent, before any re-encoding.
+Back `insertEventIdIfAbsent` with a unique constraint on the event ID in a durable
+database shared by all receiver instances. Use an atomic insert that reports whether
+it inserted the row. Run the insert and the database side effects in the same
+transaction. Only the delivery that inserts the ID applies the effects. Concurrent
+or later deliveries return success once the ID has committed, skipping the effects.
+If the transaction fails, both the insert and the effects roll back. Return a
+failure so CircleCI can retry.
+
+For effects outside the database, record the work in a transactional outbox in
+the same transaction and pass the event ID as an idempotency key to a downstream
+service that deduplicates retries.
 
 ## V3 (`clientV3()`)
 
