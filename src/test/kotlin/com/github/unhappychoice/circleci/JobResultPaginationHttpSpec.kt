@@ -64,6 +64,17 @@ object JobResultPaginationHttpSpec : Spek({
         }
     }
 
+    test("rejects non-positive demand without fetching a page") {
+        MockWebServer().use { server ->
+            server.start()
+            val subscriber = server.client().jobArtifacts(slug, jobNumber).test(0)
+
+            subscriber.requestMore(-1).awaitDone(5, SECONDS)
+                .assertFailure(IllegalArgumentException::class.java)
+            assertEquals(0, server.requestCount)
+        }
+    }
+
     test("cancels at a page boundary without fetching the next page") {
         MockWebServer().use { server ->
             server.start()
