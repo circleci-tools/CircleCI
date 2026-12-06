@@ -249,7 +249,7 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         assertEquals(JsonParser.parseString("""{"name":"Renamed"}"""), JsonParser.parseString(body))
     }
 
-    test("decodes Insights flaky-test counts and nullable metadata") {
+    test("decodes Insights flaky-test counts, nullable metadata, and time wasted") {
         val workflowId = "123e4567-e89b-12d3-a456-426614174000"
         val firstTest = """
             {
@@ -269,13 +269,17 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         val secondTest = firstTest.replace("\"testWithSource\"", "\"testWithoutSource\"")
             .replace("\"$workflowId\"", "null")
             .replace("\"junit\"", "null").replace("\"src/test/ExampleTest.kt\"", "null")
-            .replace("2147483648", "3")
-        val response = """{"total-flaky-tests":2.0,"flaky-tests":[$firstTest,$secondTest]}"""
+            .replace("2147483648", """3, "time-wasted": 2147483648""")
+        val zeroTimeTest = firstTest.dropLast(1) + """, "time-wasted": 0}"""
+        val response = """{"total-flaky-tests":2.0,"flaky-tests":[$firstTest,$secondTest,$zeroTimeTest]}"""
         withResponse(response, "GET", "/insights/gh%2Forg%2Frepo/flaky-tests") { client ->
             val result = client.getFlakyTests("gh/org/repo").blockingSingle()
             assertEquals(2.0, result.`total-flaky-tests`, 0.0)
-            assertEquals(2, result.`flaky-tests`.size)
-            val (withSource, withoutSource) = result.`flaky-tests`
+            assertEquals(3, result.`flaky-tests`.size)
+            val (withSource, withoutSource, withZeroTime) = result.`flaky-tests`
+            assertNull(withSource.`time-wasted`)
+            assertEquals(0L, withZeroTime.`time-wasted`)
+            assertEquals(2147483648L, withoutSource.`time-wasted`)
             assertEquals(workflowId, withSource.`workflow-id`)
             assertEquals(2147483648L, withSource.`times-flaked`)
             assertEquals("junit", withSource.source)
