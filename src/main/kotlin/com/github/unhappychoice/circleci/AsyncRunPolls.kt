@@ -80,7 +80,7 @@ internal class AsyncRunPolls(private val dispatcher: Dispatcher, private val hos
         retryScheduled = pending.isNotEmpty()
         if (retryScheduled) {
             // Dispatcher has no callback for each newly available slot. Share one retry across all waiters.
-            Schedulers.computation().scheduleDirect({
+            Schedulers.io().scheduleDirect({
                 synchronized(enqueueLock) { admitPending() }
             }, 25, MILLISECONDS)
         }
