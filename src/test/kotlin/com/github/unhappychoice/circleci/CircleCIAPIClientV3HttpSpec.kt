@@ -18,10 +18,54 @@ import org.junit.jupiter.api.Assertions.assertThrows
 import org.spekframework.spek2.Spek
 import retrofit2.HttpException
 import java.util.concurrent.TimeUnit.SECONDS
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 object CircleCIAPIClientV3HttpSpec : Spek({
+    test("the README trigger flow reaches a terminal outcome after an initial 404") {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(createdRun())
+            server.enqueue(MockResponse(code = 404))
+            server.enqueue(run("queued", "null"))
+            server.enqueue(run("ended", "\"succeeded\""))
+            val client = server.client()
+            val created = client.triggerRun(TriggerRunRequest(pipelineId)).blockingSingle()
+            val id = created.data.id
+
+            awaitRunVisibility(client, id, retryDelay = Duration.ZERO)
+            val result = client.waitForRun(id, pollInterval = 5.seconds, timeout = 20.seconds).blockingGet()
+
+            assertEquals("ended", result.data.attributes.phase)
+            assertEquals("succeeded", result.data.attributes.currentOutcome)
+            assertRequest(server.takeRequest(5, SECONDS)!!, "POST", "/api/v3/runs")
+            repeat(3) {
+                assertRequest(server.takeRequest(5, SECONDS)!!, "GET", "/api/v3/runs/$runId")
+            }
+            assertEquals(4, server.requestCount)
+        }
+    }
+
+    mapOf(404 to 5, 429 to 1).forEach { (status, attempts) ->
+        test("the README visibility check propagates HTTP $status after $attempts lookups") {
+            MockWebServer().use { server ->
+                server.start()
+                server.enqueue(createdRun())
+                repeat(5) { server.enqueue(MockResponse(code = status)) }
+                val client = server.client()
+                val created = client.triggerRun(TriggerRunRequest(pipelineId)).blockingSingle()
+
+                val error = assertThrows(HttpException::class.java) {
+                    awaitRunVisibility(client, created.data.id, retryDelay = Duration.ZERO)
+                }
+
+                assertEquals(status, error.code())
+                assertEquals(1 + attempts, server.requestCount)
+            }
+        }
+    }
+
     test("rejects an invalid bearer token without revealing it") {
         val error = assertThrows(IllegalArgumentException::class.java) {
             CircleCIAPIClient("secret-test-token\n").clientV3()
@@ -461,6 +505,20 @@ private fun projectPage(isFollowed: Boolean, page: String) = MockResponse(
 )
 
 private fun MockWebServer.client() = CircleCIAPIClient("test-token", url("/api/").toString()).clientV3()
+
+// Mirrors the README trigger example. Tests use a zero delay.
+private fun awaitRunVisibility(client: CircleCIAPIClientV3, runId: String, retryDelay: Duration) {
+    val attempts = 5
+    repeat(attempts) { attempt ->
+        try {
+            client.getRun(runId).blockingSingle()
+            return
+        } catch (error: HttpException) {
+            if (error.code() != 404 || attempt == attempts - 1) throw error
+            Thread.sleep(retryDelay.inWholeMilliseconds)
+        }
+    }
+}
 
 private fun createdRun() = MockResponse(
     code = 201,

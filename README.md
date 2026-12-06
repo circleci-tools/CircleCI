@@ -82,19 +82,43 @@ status snapshot. For projects using the GitHub App integration, you can omit
 
 ```kotlin
 import com.github.unhappychoice.circleci.CircleCIAPIClient
+import com.github.unhappychoice.circleci.CircleCIAPIClientV3
 import com.github.unhappychoice.circleci.v3.request.TriggerRunRequest
 import com.github.unhappychoice.circleci.waitForRun
+import retrofit2.HttpException
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
+fun awaitRunVisibility(client: CircleCIAPIClientV3, runId: String, retryDelay: Duration = 2.seconds) {
+    val attempts = 5
+    repeat(attempts) { attempt ->
+        try {
+            client.getRun(runId).blockingSingle()
+            return
+        } catch (error: HttpException) {
+            if (error.code() != 404 || attempt == attempts - 1) throw error
+            Thread.sleep(retryDelay.inWholeMilliseconds)
+        }
+    }
+}
+
 val v3 = CircleCIAPIClient("your-api-token").clientV3()
 val created = v3.triggerRun(TriggerRunRequest(pipelineId = "your-pipeline-definition-id")).blockingSingle()
-val run = v3.waitForRun(created.data.id, pollInterval = 5.seconds, timeout = 20.minutes)
+val runId = created.data.id
+awaitRunVisibility(v3, runId)
+val run = v3.waitForRun(runId, pollInterval = 5.seconds, timeout = 20.minutes)
     .blockingGet().data
 check(run.attributes.currentOutcome == "succeeded") {
     "Run ${run.id} ended with outcome ${run.attributes.currentOutcome}"
 }
 ```
+
+CircleCI can return HTTP 404 while a newly triggered run becomes visible. The
+example makes up to five lookups, waiting two seconds after each retryable 404.
+If all five lookups return 404, the last error is propagated. Other errors are
+propagated immediately. The `waitForRun` timeout starts after the visibility
+check succeeds. See the [CircleCI migration guide](https://circleci.com/docs/guides/toolkit/api-v1-migration-guide/#get-the-build-number-url-and-status-with-api-v3).
 
 For GitHub OAuth and Bitbucket OAuth projects, replace the `val created` line
 with the call below. Pass the UUID of the CircleCI project that owns the
