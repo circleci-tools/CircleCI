@@ -209,7 +209,10 @@ The listing follows continuation tokens and stops when the path matches.
 ```kotlin
 import com.github.unhappychoice.circleci.CircleCIAPIClient
 import com.github.unhappychoice.circleci.jobArtifacts
-import java.io.File
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardOpenOption.CREATE_NEW
+import java.nio.file.StandardOpenOption.WRITE
 
 val api = CircleCIAPIClient(token)
 val artifact = api.clientV2().jobArtifacts("gh/my-org/my-project", "123")
@@ -219,9 +222,13 @@ val artifact = api.clientV2().jobArtifacts("gh/my-org/my-project", "123")
     ?: error("reports/junit.xml not found in any artifact page")
 
 api.downloadArtifact(artifact) { input ->
-    File("junit.xml").outputStream().use { output -> input.copyTo(output) }
+    Files.newOutputStream(Path.of("junit.xml"), CREATE_NEW, WRITE).use { output ->
+        input.copyTo(output)
+    }
 }.blockingGet()
 ```
+
+The download fails if `junit.xml` already exists, including when it is a symbolic link.
 
 The download starts on subscription and runs the callback on a scheduler shared by all
 `downloadArtifact` calls, limited to eight concurrent downloads. Downloads beyond the
@@ -385,12 +392,21 @@ within the same HTTPS origin, and `downloadArtifact` sends the instance token on
 to that origin, dropping it on redirects elsewhere.
 
 ```kotlin
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardOpenOption.CREATE_NEW
+import java.nio.file.StandardOpenOption.WRITE
+
 val page = client.getJobArtifacts("gh/my-org/my-project", "123").blockingSingle()
 val artifact = page.items.first { it.path == "reports/junit.xml" }
 client.downloadArtifact(artifact) { input ->
-    File("junit.xml").outputStream().use { output -> input.copyTo(output) }
+    Files.newOutputStream(Path.of("junit.xml"), CREATE_NEW, WRITE).use { output ->
+        input.copyTo(output)
+    }
 }.blockingGet()
 ```
+
+The download fails if `junit.xml` already exists, including when it is a symbolic link.
 
 The [CircleCI Server automation guide](https://circleci.com/docs/guides/server/orchestrate/analyze-pipelines-during-an-incident/)
 documents listing workflow jobs and getting job details. This library tests those
