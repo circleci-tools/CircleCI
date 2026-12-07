@@ -8,9 +8,10 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.spekframework.spek2.Spek
 
 object WorkflowSummaryResponseSpec : Spek({
-    listOf(null to 0L, 0L to null).forEach { (firstMetric, secondMetric) ->
+    listOf(Triple(null, 0L, null), Triple(0L, null, 0.0f)).forEach { (firstMetric, secondMetric, successfulRunsTrend) ->
         test("decodes workflow summary fields with mttr $firstMetric and credits $secondMetric") {
             val standardDeviation = secondMetric?.toFloat()
+            val successfulRunsField = successfulRunsTrend?.let { "\"successful_runs\": $it," }.orEmpty()
             val windowStart = "2025-01-01T00:00:00Z"
             val windowEnd = "2025-01-03T00:00:00Z"
 
@@ -42,6 +43,7 @@ object WorkflowSummaryResponseSpec : Spek({
                         }
                       },
                       "trends": {
+                        $successfulRunsField
                         "total_runs": 0.5,
                         "failed_runs": 0.0,
                         "success_rate": 0.0,
@@ -69,6 +71,7 @@ object WorkflowSummaryResponseSpec : Spek({
                 assertEquals(4L, summary.metrics.completedRuns)
                 assertEquals(windowStart, summary.metrics.windowStart)
                 assertEquals(windowEnd, summary.metrics.windowEnd)
+                assertEquals(successfulRunsTrend, summary.trends.successfulRuns)
                 assertEquals(0.25f, summary.trends.p95DurationSecs)
                 assertEquals(-0.5f, summary.trends.medianDurationSecs)
                 assertEquals(listOf("build", "deploy"), summary.workflowNames)
