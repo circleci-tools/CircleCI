@@ -58,3 +58,16 @@ The workflow builds the site for pull requests against `master` and deploys
 from `master`. For the first deployment, select **GitHub Actions** as the
 source under **Settings → Pages**, then run the **Documentation** workflow
 on `master`.
+
+## Check Python scripts
+
+Use the Python 3.12 virtual environment to run the script checks from the
+Documentation workflow:
+
+```sh
+python -m pip install -r requirements-lint.txt
+python -m ruff check scripts
+python -m ruff format --check scripts
+```
+
+Run `python -m ruff format scripts` to apply formatting fixes.
