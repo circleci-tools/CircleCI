@@ -229,6 +229,30 @@ object CircleCIAPIClientV3HttpSpec : Spek({
         }
     }
 
+    test("decodes the same run attributes in details and listings") {
+        val createdAt = "2026-11-30T00:00:00Z"
+        val attributes = """
+            {"phase":"ended","current_outcome":"errored","created_at":"$createdAt","number":2147483648,
+             "errors":$diagnosticErrorsJson,"warnings":$diagnosticWarningsJson}
+        """.trimIndent()
+        MockWebServer().use { server ->
+            server.start()
+            val run = """{"id":"$runId","attributes":$attributes}"""
+            server.enqueue(MockResponse(body = """{"data":$run}"""))
+            server.enqueue(MockResponse(body = """{"data":[$run],"page":{}}"""))
+            val client = server.client()
+
+            assertEquals(
+                RunResponse.Attributes("ended", "errored", diagnosticErrors, diagnosticWarnings, createdAt, 2147483648L),
+                client.getRun(runId).blockingSingle().data.attributes
+            )
+            assertEquals(
+                RunListResponse.Attributes("ended", "errored", createdAt, 2147483648L, diagnosticErrors, diagnosticWarnings),
+                client.listProjectRuns(projectId).blockingSingle().data.single().attributes
+            )
+        }
+    }
+
     test("decodes diagnostic errors for an errored run") {
         MockWebServer().use { server ->
             server.start()

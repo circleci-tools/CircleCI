@@ -1,6 +1,6 @@
 package com.github.unhappychoice.circleci.v3.response
 
-import com.google.gson.annotations.SerializedName
+import com.google.gson.annotations.JsonAdapter
 
 data class RunListResponse(val data: List<RunSummary>, val page: Page) {
     data class RunSummary(val id: String, val attributes: Attributes, val references: References) {
@@ -9,10 +9,11 @@ data class RunListResponse(val data: List<RunSummary>, val page: Page) {
         val revision: String? get() = references.event.attributes.vcs?.revision
     }
 
+    @JsonAdapter(RunAttributesAdapterFactory::class)
     data class Attributes(
         val phase: String,
-        @SerializedName("current_outcome") val currentOutcome: String?,
-        @SerializedName("created_at") val createdAt: String,
+        val currentOutcome: String?,
+        val createdAt: String,
         val number: Long,
         val errors: List<RunError>? = null,
         val warnings: List<RunWarning>? = null
