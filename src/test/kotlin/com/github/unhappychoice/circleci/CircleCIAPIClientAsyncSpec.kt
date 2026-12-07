@@ -4,9 +4,11 @@ import com.github.unhappychoice.circleci.v1.request.DeleteSshKeyRequest
 import com.github.unhappychoice.circleci.v2.response.User
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
+import io.reactivex.rxjava3.core.Scheduler
 import io.reactivex.rxjava3.disposables.CompositeDisposable
 import io.reactivex.rxjava3.disposables.Disposable
 import io.reactivex.rxjava3.observers.TestObserver
+import io.reactivex.rxjava3.plugins.RxJavaPlugins
 import io.reactivex.rxjava3.schedulers.Schedulers
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
@@ -19,6 +21,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.spekframework.spek2.Spek
@@ -29,6 +32,7 @@ import java.net.InetSocketAddress
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeUnit.SECONDS
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -158,6 +162,60 @@ object CircleCIAPIClientAsyncSpec : Spek({
         releaseFirst.countDown()
         releaseOthers.countDown()
         subscriptions.dispose()
+      }
+    }
+  }
+
+  test("calls awaiting HTTP admission do not reserve notification workers") {
+    withSerialIo { io ->
+      val dedicatedWorkers = AtomicInteger()
+      RxJavaPlugins.setIoSchedulerHandler {
+        object : Scheduler() {
+          override fun createWorker(): Worker {
+            dedicatedWorkers.incrementAndGet()
+            return io.createWorker()
+          }
+
+          override fun scheduleDirect(run: Runnable, delay: Long, unit: TimeUnit): Disposable =
+            io.scheduleDirect(run, delay, unit)
+        }
+      }
+
+      val releaseResponse = CountDownLatch(1)
+      val subscriptions = CompositeDisposable()
+      val transport = OkHttpClient.Builder()
+        .dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 1 })
+        .build()
+      MockWebServer().use { server ->
+        server.dispatcher = object : Dispatcher() {
+          override fun dispatch(request: RecordedRequest): MockResponse {
+            releaseResponse.await()
+            return MockResponse(body = USER_JSON)
+          }
+        }
+        server.start()
+        val client = CircleCIAPIClient.async("test-token", server.url("/api/").toString(), transport).clientV2()
+        try {
+          val active = client.getMe().test().also(subscriptions::add)
+          assertEquals("/api/v2/me", server.takeRequest(5, SECONDS)?.target)
+          val queued = List(20) { client.getMe().test().also(subscriptions::add) }
+          awaitIo(io)
+
+          assertEquals(1, transport.dispatcher.runningCallsCount())
+          assertEquals(1, server.requestCount)
+          assertEquals(0, dedicatedWorkers.get())
+          active.assertEmpty()
+          queued.forEach { it.assertEmpty() }
+
+          releaseResponse.countDown()
+          (listOf(active) + queued).forEach {
+            it.awaitDone(5, SECONDS).assertResult(User("user-id", "octocat", "Octocat"))
+          }
+        } finally {
+          releaseResponse.countDown()
+          subscriptions.dispose()
+          awaitIo(io)
+        }
       }
     }
   }
@@ -334,25 +392,47 @@ private fun assertAsyncRequestProgress(
     server.start()
     repeat(5) { server.enqueue(response) }
     server.enqueue(MockResponse(body = USER_JSON))
+    server.enqueue(MockResponse(code = 503))
     val client = CircleCIAPIClient.async("test-token", server.url("/api/").toString())
     try {
       repeat(5) {
         subscriptions.add(client.subscribe {
+          assertOutsideOkHttpDispatcher()
           blockedCallbacks.countDown()
           releaseCallbacks.join()
         })
       }
       assertTrue(blockedCallbacks.await(5, SECONDS), "The first five callbacks should be blocked")
-      val sixth = client.clientV2().getMe().test()
-      subscriptions.add(sixth)
-      assertTrue(sixth.await(5, SECONDS), "The sixth response should arrive while the callbacks are blocked")
-      sixth.assertResult(User("user-id", "octocat", "Octocat"))
-      assertEquals(6, server.requestCount)
+      val notifications = mutableListOf<String>()
+      val sixth = client.clientV2().getMe()
+        .doOnNext {
+          assertOutsideOkHttpDispatcher()
+          notifications.add("onNext")
+        }
+        .doOnComplete {
+          assertOutsideOkHttpDispatcher()
+          notifications.add("onComplete")
+        }
+        .test().also(subscriptions::add)
+      sixth.awaitDone(5, SECONDS).assertResult(User("user-id", "octocat", "Octocat"))
+      assertEquals(listOf("onNext", "onComplete"), notifications)
+
+      client.clientV2().getMe()
+        .doOnError { assertOutsideOkHttpDispatcher() }
+        .test().also(subscriptions::add)
+        .awaitDone(5, SECONDS)
+        .assertFailure(HttpException::class.java)
+        .assertError { (it as HttpException).code() == 503 }
+      assertEquals(7, server.requestCount)
     } finally {
       releaseCallbacks.complete(Unit)
       subscriptions.dispose()
     }
   }
+}
+
+private fun assertOutsideOkHttpDispatcher() {
+  assertFalse(Thread.currentThread().name.startsWith("OkHttp"), "Notifications should run outside OkHttp")
 }
 
 private fun HttpServer.baseUrl() = "http://127.0.0.1:${address.port}/api/"

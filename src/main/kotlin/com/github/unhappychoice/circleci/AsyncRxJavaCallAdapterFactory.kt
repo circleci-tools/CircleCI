@@ -30,7 +30,11 @@ internal class AsyncRxJavaCallAdapterFactory : CallAdapter.Factory() {
             val request = if (pollingStopped == null) source else Observable.unsafeCreate { observer ->
               withPollStopCondition(pollingStopped) { source.subscribe(observer) }
             }
-            AsyncObservable(request.unsubscribeOn(scheduler).subscribeOn(scheduler).observeOn(scheduler, true))
+            // Retrofit emits at most one value. Schedule the result only once it is ready.
+            AsyncObservable(
+              request.unsubscribeOn(scheduler).subscribeOn(scheduler)
+                .singleElement().observeOn(scheduler).toObservable(),
+            )
           }
           is Completable -> AsyncCompletable(
             source.unsubscribeOn(scheduler).subscribeOn(scheduler).observeOn(scheduler),
