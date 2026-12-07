@@ -99,21 +99,32 @@ object CircleCIServerSpec : Spek({
             }
         }
 
-        test("lists a job's artifacts and streams a same-origin artifact with the instance token in $mode mode") {
+        test("streams a same-origin artifact from the second page with the instance token in $mode mode") {
             MockWebServer().use { origin ->
                 origin.useHttps(serverTls.sslSocketFactory())
                 origin.start()
                 val artifactUrl = origin.url("/artifact")
-                origin.enqueue(MockResponse(body = """{"items":[{"url":"$artifactUrl","path":"report","node_index":0}]}"""))
+                val firstItem = """{"url":"${origin.url("/other")}","path":"other.txt","node_index":0}"""
+                val report = """{"url":"$artifactUrl","path":"reports/junit.xml","node_index":0}"""
+                origin.enqueue(MockResponse(body = """{"items":[$firstItem],"next_page_token":"next"}"""))
+                origin.enqueue(MockResponse(body = """{"items":[$report],"next_page_token":"unused"}"""))
                 origin.enqueue(MockResponse(body = "artifact-body"))
                 val client = CircleCIAPIClient.server(token, origin.url("/").toString(), asynchronous, transport)
 
-                val artifact = client.getJobArtifacts("gh/org/repo", "123").blockingSingle().items.single()
+                val artifact = requireNotNull(client.jobArtifacts("gh/org/repo", "123")
+                    .filter { it.path == "reports/junit.xml" }
+                    .firstElement()
+                    .blockingGet())
                 val body = client.downloadArtifact(artifact) { it.reader().readText() }.blockingGet()
                 assertEquals("artifact-body", body)
 
-                assertEquals(token, origin.takeRequest(5, SECONDS)!!.headers["Circle-Token"])
-                assertEquals(token, origin.takeRequest(5, SECONDS)!!.headers["Circle-Token"])
+                val artifactsPath = "/api/v2/project/gh%2Forg%2Frepo/123/artifacts"
+                listOf(artifactsPath, "$artifactsPath?page-token=next", "/artifact").forEach { target ->
+                    val request = requireNotNull(origin.takeRequest(5, SECONDS))
+                    assertEquals(target, request.target)
+                    assertEquals(token, request.headers["Circle-Token"])
+                }
+                assertEquals(3, origin.requestCount)
             }
         }
 
