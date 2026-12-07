@@ -45,7 +45,9 @@ def compile_example(name, build_file, build_script, source):
         sources = project / "src/main/kotlin"
         sources.mkdir(parents=True)
         (sources / "Main.kt").write_text(source)
-        subprocess.run([ROOT / "gradlew", "--console=plain", "compileKotlin"], cwd=project, check=True)
+        subprocess.run(
+            [ROOT / "gradlew", "--console=plain", "compileKotlin"], cwd=project, check=True
+        )
 
 
 if __name__ == "__main__":
