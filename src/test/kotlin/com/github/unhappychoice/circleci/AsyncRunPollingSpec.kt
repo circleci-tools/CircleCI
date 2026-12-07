@@ -65,6 +65,7 @@ object AsyncRunPollingSpec : Spek({
         val retries = TestScheduler()
         withSerialIo(retries) { io ->
             val releaseFirst = CountDownLatch(1)
+            val completedCalls = CountDownLatch(3)
             val subscriptions = CompositeDisposable()
             MockWebServer().use { server ->
                 server.dispatcher = object : Dispatcher() {
@@ -76,7 +77,10 @@ object AsyncRunPollingSpec : Spek({
                 }
                 server.start()
                 val api = CircleCIAPIClient.async("test-token", server.url("/api/").toString())
-                val dispatcher = api.okHttpV2.dispatcher.apply { maxRequestsPerHost = 1 }
+                val dispatcher = api.okHttpV2.dispatcher.apply {
+                    maxRequestsPerHost = 1
+                    idleCallback = Runnable { completedCalls.countDown() }
+                }
                 val v2 = api.clientV2()
                 try {
                     v2.getPipelineWorkflows("held").test().also(subscriptions::add)
@@ -96,6 +100,12 @@ object AsyncRunPollingSpec : Spek({
                     assertEquals("/api/v2/pipeline/next/workflow", server.takeRequest(5, SECONDS)?.target)
                     poll.awaitDone(5, SECONDS).assertComplete().assertValueCount(1)
                     next.awaitDone(5, SECONDS).assertComplete().assertValueCount(1)
+
+                    // The dispatcher is idle while the retry timer is still pending.
+                    assertTrue(completedCalls.await(5, SECONDS))
+                    val fresh = v2.getPipelineWorkflows("fresh").test().also(subscriptions::add)
+                    assertEquals("/api/v2/pipeline/fresh/workflow", server.takeRequest(5, SECONDS)?.target)
+                    fresh.awaitDone(5, SECONDS).assertComplete().assertValueCount(1)
                 } finally {
                     releaseFirst.countDown()
                     subscriptions.dispose()

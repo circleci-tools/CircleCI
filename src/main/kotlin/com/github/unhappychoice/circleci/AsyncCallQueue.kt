@@ -29,7 +29,7 @@ internal class AsyncCallQueue(dispatcher: Dispatcher? = null) {
     private fun enqueuePending(host: String, start: () -> Unit) {
         val wasEmpty = pendingByHost.isEmpty()
         pendingByHost.getOrPut(host) { linkedMapOf() }[start] = nextSequence++
-        if (wasEmpty || !retryScheduled) admitPending()
+        if (wasEmpty) admitPending()
     }
 
     private fun onCapacityAvailable() = synchronized(enqueueLock) { admitPending() }
