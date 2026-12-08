@@ -201,8 +201,7 @@ of SSH key operations.
 ### Trigger and rerun sunset
 
 The routes below return HTTP 410 Gone starting **February 1, 2027**, on
-CircleCI Cloud and CircleCI Server. On Cloud, use API v3. The Server API v2
-replacements also work on Cloud.
+CircleCI Cloud and CircleCI Server. Use API v3 on Cloud and API v2 on Server.
 
 The sunset applies to the listed POST routes. The GET methods
 `getProjectBuilds` and `getBranchBuilds` use the same paths as the build
@@ -210,13 +209,23 @@ triggers and are outside the sunset.
 
 | Retiring operation | Legacy client methods | Cloud replacement | Server replacement |
 | --- | --- | --- | --- |
-| Trigger a build (project route or `/tree/{branch}`) | `triggerNewBuild`, `triggerNewBuildWithBranch` on both clients | `clientV3().triggerRun()` (`POST /api/v3/runs`) | `triggerPipelineRun()` on the Server client (`POST /api/v2/project/{provider}/{organization}/{project}/pipeline/run`) |
-| Trigger a pipeline (`/build`) | `CircleCIAPIClientV1_1.triggerPipeline` | `clientV3().triggerRun()` | `triggerPipelineRun()` on the Server client |
+| Trigger a build (project route or `/tree/{branch}`) | `triggerNewBuild`, `triggerNewBuildWithBranch` on both clients | `clientV3().triggerRun()` (`POST /api/v3/runs`) | `triggerNewPipeline(projectSlug, request)` on the Server client (`POST /api/v2/project/{project-slug}/pipeline`) |
+| Trigger a pipeline (`/build`) | `CircleCIAPIClientV1_1.triggerPipeline` | `clientV3().triggerRun()` | `triggerNewPipeline(projectSlug, request)` on the Server client |
 | Retry a build (`/{build-num}/retry`) | `retryBuild` on both clients | `POST /api/v3/workflows/{workflow-id}/rerun` | `rerunWorkflow()` on the Server client (`POST /api/v2/workflow/{workflow-id}/rerun`) |
 | Rerun with SSH (`/{build-num}/ssh` on V1 and V1.1) | No client method for these paths | Same v3 rerun endpoint with `is_ssh_enabled: true` and job IDs in `jobs` | `rerunWorkflow()` with `RerunWorkflowRequest(enableSsh = true, jobs = listOf(jobId))` |
 
-For a trigger, provide a pipeline definition ID and use matching branch or tag
-references for the config and checkout. For a rerun, use the workflow ID.
+On Cloud, pass the pipeline definition ID as the `pipelineId` argument to
+`TriggerRunRequest` when calling `triggerRun()`. Use matching branch or tag
+refs for config and checkout when they use the same repository. GitHub OAuth
+and Bitbucket OAuth projects also require the project UUID as the `projectId`
+argument to `triggerRun()`.
+
+On Server, pass the project slug and a `TriggerNewPipelineRequest` to
+`triggerNewPipeline()`. To select a ref, set the top-level `branch` or `tag`
+field. Pass any pipeline parameters in the top-level `parameters` field. See the
+[CircleCI Server trigger endpoint](https://circleci.com/docs/api/v2/#operation/triggerPipeline).
+
+For a rerun, use the workflow ID.
 For an SSH rerun, also supply the IDs of the jobs to rerun. When present in a
 legacy build summary, these IDs are available as `build.workflows?.workflowId`
 and `build.workflows?.jobId`. The legacy

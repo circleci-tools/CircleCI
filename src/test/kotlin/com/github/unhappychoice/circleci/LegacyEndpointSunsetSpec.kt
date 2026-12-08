@@ -29,9 +29,16 @@ object LegacyEndpointSunsetSpec : Spek({
             warnings.forEach { (route, message) ->
                 assertTrue("February 1, 2027" in message && "HTTP 410 Gone" in message, route)
                 val cloud = if (route == retry) "/api/v3/workflows/{workflow-id}/rerun" else "triggerRun()"
-                val server = if (route == retry) "rerunWorkflow" else "triggerPipelineRun"
+                val server = if (route == retry) "rerunWorkflow" else "triggerNewPipeline(projectSlug, request)"
                 assertTrue("CircleCI Cloud" in message && cloud in message, route)
                 assertTrue("CircleCI Server" in message && server in message, route)
+                if (route in triggers) {
+                    val cloudGuidance = message.substringBefore("For CircleCI Server")
+                    val serverGuidance = message.substringAfter("For CircleCI Server")
+                    assertTrue("pipeline definition ID" in cloudGuidance, route)
+                    assertTrue("TriggerNewPipelineRequest" in serverGuidance, route)
+                    assertTrue("top-level branch or tag and parameters" in serverGuidance, route)
+                }
             }
         }
     }
