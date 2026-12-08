@@ -18,6 +18,15 @@ Changes on `master` that have not shipped in a tagged release yet:
 - V1 and V1.1 `deleteCache`, `deleteCheckoutKey`, and `deleteEnvironmentVariable`
   now return `Completable` instead of `Observable<Unit>`, allowing empty successful
   responses to complete. Replace `blockingSingle()` with `blockingAwait()`.
+- V1 and V1.1 `addSshKey`, `addHerokuKey`, and `deleteSshKey` now return
+  `Completable` instead of `Observable`. Replace `blockingSingle()` with
+  `blockingAwait()` and item callbacks with completion callbacks. See the README
+  migration guidance for [SSH keys](README.md#legacy-ssh-key-creation-and-deletion)
+  and [Heroku keys](README.md#legacy-heroku-key-creation).
+- V1.1 `followProject` now returns `Observable<FollowProjectResponse>` instead
+  of `Observable<Unit>`. Update explicit return types and custom client overrides,
+  and read `followed` and `firstBuild?.buildNum` from the response. See the
+  [API reference example](docs/usage.md#follow-a-project-with-v11).
 
 ### Added
 - `CircleCIAPIClient.server(token, instanceUrl)` and `.serverAsync(token, instanceUrl)` to
