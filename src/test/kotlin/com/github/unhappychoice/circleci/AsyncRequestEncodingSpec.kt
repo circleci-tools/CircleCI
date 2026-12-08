@@ -4,6 +4,7 @@ import com.github.unhappychoice.circleci.v2.request.ContinuePipelineRequest
 import com.github.unhappychoice.circleci.v2.response.MessageResponse
 import com.google.gson.JsonParser
 import io.reactivex.rxjava3.observers.TestObserver
+import java.io.IOException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -17,13 +18,57 @@ import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody
+import okio.BufferedSink
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.spekframework.spek2.Spek
 
 object AsyncRequestEncodingSpec : Spek({
+    test("the async V2 transport skips encoding an already canceled call") {
+        val body = object : RequestBody() {
+            override fun contentType() = "application/json".toMediaType()
+
+            override fun writeTo(sink: BufferedSink) {
+                throw AssertionError("A canceled call must not write its request body")
+            }
+        }
+        MockWebServer().use { server ->
+            server.start()
+            val api = CircleCIAPIClient.async("test-token", server.url("/api/").toString())
+            val request = Request.Builder().url(server.url("/api/v2/pipeline/continue")).post(body).build()
+            val call = api.okHttpV2.newCall(request)
+            call.cancel()
+
+            val error = assertThrows(IOException::class.java) { call.execute().close() }
+            assertEquals("Canceled", error.message)
+            assertEquals(0, server.requestCount)
+        }
+    }
+
+    test("a V2 JSON encoding failure reaches the subscriber as an IOException") {
+        val failure = IllegalStateException("Cannot read pipeline parameters")
+        val parameters = object : Map<String, Any> by mapOf("deploy" to true) {
+            override val entries: Set<Map.Entry<String, Any>> get() = throw failure
+        }
+        val request = ContinuePipelineRequest("test-key", "version: 2.1", parameters)
+        MockWebServer().use { server ->
+            server.start()
+            val client = CircleCIAPIClient.async("test-token", server.url("/api/").toString()).clientV2()
+
+            client.continuePipeline(request).test().awaitDone(5, SECONDS)
+                .assertError { it is IOException && it.message == "Failed to encode JSON request body" && it.cause === failure }
+                .assertNoValues()
+                .assertNotComplete()
+            assertEquals(0, server.requestCount)
+        }
+    }
+
     test("V2 bodies encode only after admission and queued cancellation skips encoding") {
         withSerialIo { io ->
             val releaseSlot = CountDownLatch(1)
