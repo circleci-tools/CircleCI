@@ -11,20 +11,24 @@ import kotlinx.coroutines.rx3.awaitSingle
  * Suspends until this [Observable] emits its single item, matching the semantics of
  * [Observable.blockingSingle]. Direct asynchronous client calls schedule request creation and
  * enqueue on the RxJava I/O scheduler. Other subscriptions share a pool of eight workers.
- * Cancelling the calling coroutine disposes the subscription, stopping the in-flight HTTP call.
+ * Cancelling the calling coroutine removes queued subscriptions and schedules upstream
+ * disposal on the RxJava I/O scheduler to stop in-flight HTTP calls.
  */
 suspend fun <T : Any> Observable<T>.await(): T =
-    (if (this is AsyncCallSource) this else subscribeOn(awaitScheduler)).awaitSingle()
+    if (this is AsyncCallSource) awaitSingle()
+    else unsubscribeOn(Schedulers.io()).subscribeOn(awaitScheduler).awaitSingle()
 
 /**
  * Suspends until this [Completable] completes, matching the semantics of
  * [Completable.blockingAwait], without returning a response value. Direct asynchronous client
  * calls schedule request creation and enqueue on the RxJava I/O scheduler. Other subscriptions
  * share a pool of eight workers.
- * Cancelling the calling coroutine disposes the subscription, stopping the in-flight HTTP call.
+ * Cancelling the calling coroutine removes queued subscriptions and schedules upstream
+ * disposal on the RxJava I/O scheduler to stop in-flight HTTP calls.
  */
 suspend fun Completable.await() =
-    (if (this is AsyncCallSource) this else subscribeOn(awaitScheduler)).awaitCompletion()
+    if (this is AsyncCallSource) awaitCompletion()
+    else unsubscribeOn(Schedulers.io()).subscribeOn(awaitScheduler).awaitCompletion()
 
 internal val awaitExecutor = ScheduledThreadPoolExecutor(8) { task ->
     Thread(task, "CircleCI-await").apply { isDaemon = true }
