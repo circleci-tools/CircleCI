@@ -22,7 +22,8 @@ that uses RxJava 3, update your imports and reactive integrations to RxJava 3.
   and job metrics through Insights.
 - On master, trigger and list CircleCI Cloud API v3 runs and poll for completion.
 - On master, connect to an HTTPS CircleCI Server instance with the API v2 client.
-- On master, call any client method from Kotlin coroutines with `await()` extensions, alongside the RxJava3 API.
+- On master, use the library's `await()` extensions for `Observable` and `Completable`,
+  and [`kotlinx-coroutines-rx3` for `Single`](#awaiting-single-results).
 
 ## Quick start
 
@@ -223,6 +224,9 @@ api.downloadArtifact(artifact) { input ->
 }.blockingGet()
 ```
 
+For suspend code, see [Awaiting Single results](#awaiting-single-results) for the
+dependency, import, and download examples for Cloud and Server.
+
 The download starts on subscription and runs the callback on a scheduler shared by all
 `downloadArtifact` calls, limited to eight concurrent downloads. Downloads beyond the
 limit queue until a slot becomes available. A download subscribed to directly on a
@@ -290,8 +294,12 @@ suspend fun printLogin(token: String) {
 }
 ```
 
-`waitForRun` returns a `Single`. To await it, add `kotlinx-coroutines-rx3` to your
-application's Gradle dependencies alongside a CircleCI build from master.
+#### Awaiting Single results
+
+`downloadArtifact` (Cloud and Server) and `waitForRun` return an RxJava 3
+`Single<T>`. To await a `Single<T>`, add `kotlinx-coroutines-rx3` to your
+application's Gradle dependencies alongside a CircleCI build from master and
+import `kotlinx.coroutines.rx3.await`.
 Resolve CircleCI from JitPack and the coroutine dependency from Maven Central.
 
 ```groovy
@@ -299,6 +307,24 @@ dependencies {
     implementation 'com.github.circleci-tools:circleci:master-SNAPSHOT'
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-rx3:1.11.0'
 }
+```
+
+```kotlin
+import com.github.unhappychoice.circleci.CircleCIAPIClient
+import com.github.unhappychoice.circleci.CircleCIServerClient
+import com.github.unhappychoice.circleci.v2.response.Artifact
+import java.io.File
+import kotlinx.coroutines.rx3.await
+
+suspend fun downloadCloudArtifact(client: CircleCIAPIClient, artifact: Artifact, destination: File): Long =
+    client.downloadArtifact(artifact) { input ->
+        destination.outputStream().use { output -> input.copyTo(output) }
+    }.await()
+
+suspend fun downloadServerArtifact(client: CircleCIServerClient, artifact: Artifact, destination: File): Long =
+    client.downloadArtifact(artifact) { input ->
+        destination.outputStream().use { output -> input.copyTo(output) }
+    }.await()
 ```
 
 ```kotlin
@@ -391,6 +417,8 @@ client.downloadArtifact(artifact) { input ->
     File("junit.xml").outputStream().use { output -> input.copyTo(output) }
 }.blockingGet()
 ```
+
+For a suspend download, use the same [`Single.await()` dependency and import](#awaiting-single-results).
 
 The [CircleCI Server automation guide](https://circleci.com/docs/guides/server/orchestrate/analyze-pipelines-during-an-incident/)
 documents listing workflow jobs and getting job details. This library tests those
