@@ -15,7 +15,7 @@ object JobResultPaginationHttpSpec : Spek({
     test("streams workflow jobs through empty pages and restarts for each subscription") {
         MockWebServer().use { server ->
             server.start()
-            val jobs = server.client().workflowJobs("workflow-id").map { it.name }
+            val jobs = server.client().workflowJobs("workflow-id", maxPages = 3).map { it.name }
             assertEquals(0, server.requestCount)
 
             repeat(2) {
@@ -30,6 +30,33 @@ object JobResultPaginationHttpSpec : Spek({
                 assertEquals("$path?page-token=last", server.takeRequest(1, SECONDS)?.target)
             }
             assertEquals(6, server.requestCount)
+        }
+    }
+
+    test("bounds requests for one item when empty pages return fresh continuation tokens") {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(page("", "first"))
+            server.enqueue(page("", "second"))
+            server.enqueue(page("", "third"))
+
+            server.client().workflowJobs("workflow-id", maxPages = 2)
+                .test(1).awaitDone(5, SECONDS)
+                .assertFailure(IllegalStateException::class.java)
+                .assertError { it.message == "Job result pagination exceeded the page budget of 2" }
+
+            assertEquals(2, server.requestCount)
+        }
+    }
+
+    test("rejects a non-positive page budget without fetching a page") {
+        MockWebServer().use { server ->
+            server.start()
+            server.client().jobTests(slug, jobNumber, maxPages = 0)
+                .test().awaitDone(5, SECONDS)
+                .assertFailure(IllegalArgumentException::class.java)
+
+            assertEquals(0, server.requestCount)
         }
     }
 
@@ -76,7 +103,7 @@ object JobResultPaginationHttpSpec : Spek({
             server.start()
             server.enqueue(page("""{"path":"junit.xml"}"""))
 
-            val subscriber = server.client().jobArtifacts(slug, jobNumber).map { it.path }.test(0)
+            val subscriber = server.client().jobArtifacts(slug, jobNumber, maxPages = 1).map { it.path }.test(0)
             assertEquals(null, server.takeRequest(1, SECONDS))
             subscriber.assertEmpty()
 

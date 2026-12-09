@@ -280,6 +280,11 @@ The `workflowJobs`, `jobTests`, and `jobArtifacts` extensions work with V2 clien
 for CircleCI Cloud and Server. Each subscription starts at the first page and
 emits individual items in API order through a backpressure-aware `Flowable`.
 The listing fetches pages sequentially and cancellation stops the scan.
+Each subscription allows up to 1,000 pages by default, including the first page
+and any empty pages. Pass a positive `maxPages` to override the limit. If demand
+requires another page after the limit is reached, the stream signals an
+`IllegalStateException` before fetching it. A final page at the limit completes
+normally.
 
 Use `firstElement()` after filtering to stop at the first matching artifact.
 
