@@ -136,7 +136,8 @@ object PipelineHttpSpec : Spek({
             assertEquals("9007199254740993", (parameters.getValue("marker") as Number).toString())
             assertEquals("/api/v2/pipeline/pipeline-id", server.takeRequest(1, SECONDS)?.target)
 
-            val triggered = client.triggerNewPipeline(pipeline.projectSlug, TriggerNewPipelineRequest(parameters = parameters))
+            val requestParameters = parameters.mapValues { requireNotNull(it.value) }
+            val triggered = client.triggerNewPipeline(pipeline.projectSlug, TriggerNewPipelineRequest(parameters = requestParameters))
                 .blockingSingle()
             assertEquals(2147483648L, triggered.number)
             val request = requireNotNull(server.takeRequest(1, SECONDS))
@@ -158,6 +159,16 @@ object PipelineHttpSpec : Spek({
         }
 
         assertNull(pipeline.triggerParameters)
+    }
+
+    test("getPipelineById preserves explicit null entries in trigger parameters") {
+        val pipeline = getPipeline(additionalFields = """"trigger_parameters":{"marker":null},""") {
+            it.getPipelineById("pipeline-id").blockingSingle()
+        }
+
+        val parameters = requireNotNull(pipeline.triggerParameters)
+        assertEquals(setOf("marker"), parameters.keys)
+        assertEquals(listOf(null), parameters.values.map { it?.javaClass?.name })
     }
 
     test("getPipelineByNumber preserves 64-bit numbers in the request path and response") {
