@@ -25,8 +25,10 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 object RunPollingConcurrencySpec : Spek({
-    listOf("synchronous", "asynchronous").forEach { mode ->
-        test("a memoized cold $mode request uses each wait's deadline") {
+    val modes = listOf("synchronous", "asynchronous")
+    modes.flatMap { mode -> listOf(false, true).map { forwarded -> mode to forwarded } }.forEach { (mode, forwarded) ->
+        val decorator = if (forwarded) "forwarded" else "direct"
+        test("a memoized cold $decorator $mode request uses each wait's deadline") {
             MockWebServer().use { server ->
                 server.enqueue(queuedRun())
                 server.enqueue(endedRun())
@@ -40,7 +42,13 @@ object RunPollingConcurrencySpec : Spek({
                     private val requests = mutableMapOf<String, Observable<RunResponse>>()
 
                     override fun getRun(id: String): Observable<RunResponse> =
-                        requests.getOrPut(id) { delegate.getRun(id) }
+                        requests.getOrPut(id) {
+                            if (forwarded) {
+                                forwardRunPoll(id, Schedulers.single()) { delegate.getRun(String(id.toCharArray())) }
+                            } else {
+                                delegate.getRun(id)
+                            }
+                        }
                 }
                 val id = "run-id"
                 val timers = TestScheduler()
@@ -65,6 +73,22 @@ object RunPollingConcurrencySpec : Spek({
                 assertEquals("/api/v3/runs/$id", server.takeRequest(5, SECONDS)?.target)
             }
         }
+    }
+
+    test("forwarding can resolve a poll by ID identity after a scheduler switch") {
+        val id = "run-id"
+        val subscriptions = TestScheduler()
+        val pollingStopped = { false }
+        val poll = RunPollContext.wrap(id, pollingStopped) { pollId ->
+            Observable.defer {
+                forwardRunPoll(pollId, subscriptions) {
+                    assertTrue(RunPollContext.stopConditionFor(id) === pollingStopped)
+                    Observable.empty()
+                }
+            }.subscribeOn(subscriptions)
+        }.test()
+        subscriptions.triggerActions()
+        poll.assertResult()
     }
 
     test("concurrent waits repeat and time out while the application single scheduler is blocked") {
@@ -134,7 +158,7 @@ object RunPollingConcurrencySpec : Spek({
                     val subscriptions = Schedulers.single()
                     val copyingClient = object : CircleCIAPIClientV3 by delegate {
                         override fun getRun(id: String): Observable<RunResponse> =
-                            forwardRunPoll(id) { delegate.getRun(String(id.toCharArray())) }.subscribeOn(subscriptions)
+                            forwardRunPoll(id, subscriptions) { delegate.getRun(String(id.toCharArray())) }
                     }
                     val queued = CountDownLatch(1)
                     val timers = TestScheduler()

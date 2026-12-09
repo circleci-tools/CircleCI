@@ -3,17 +3,26 @@ package com.github.unhappychoice.circleci
 import com.github.unhappychoice.circleci.v3.response.RunResponse
 import io.reactivex.rxjava3.core.Observable
 import io.reactivex.rxjava3.core.ObservableSource
+import io.reactivex.rxjava3.core.Scheduler
 import java.util.Collections
 import java.util.IdentityHashMap
 
 /**
  * Captures the current poll for a decorator forwarding a [CircleCIAPIClientV3.getRun] call.
  * Call this before switching schedulers, then apply scheduling operators to the returned source.
+ * Use the overload accepting a [Scheduler] when reusing the returned source across waits.
  * The [request] is invoked on subscription and may forward an equal copy of [id].
  * Outside a poll, this behaves like [Observable.defer].
  */
 fun forwardRunPoll(id: String, request: () -> Observable<RunResponse>): Observable<RunResponse> =
     RunPollContext.forward(id, request)
+
+/**
+ * Resolves the poll on subscription, then forwards [request] on [scheduler].
+ * A decorator can retain this cold source across waits for the same [id].
+ */
+fun forwardRunPoll(id: String, scheduler: Scheduler, request: () -> Observable<RunResponse>): Observable<RunResponse> =
+    Observable.defer { RunPollContext.forward(id, request).subscribeOn(scheduler) }
 
 internal object RunPollContext {
     fun wrap(
