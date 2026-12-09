@@ -8,5 +8,10 @@ data class CreateContextRequest(
         val id: String? = null,
         val slug: String? = null,
         val type: String? = null
-    )
+    ) {
+        init {
+            require((id != null) xor (slug != null)) { "Specify exactly one context owner identifier: id or slug." }
+            require(type != "account" || id != null) { "Account context owners require an id." }
+        }
+    }
 }
