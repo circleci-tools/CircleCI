@@ -36,6 +36,8 @@ import com.github.unhappychoice.circleci.v2.response.URLOrbAllowListEntry
 import com.github.unhappychoice.circleci.v2.response.URLOrbAllowListEntryAcknowledgment
 import com.github.unhappychoice.circleci.v2.response.URLOrbAllowListEntryList
 import com.github.unhappychoice.circleci.v2.response.User
+import com.github.unhappychoice.circleci.v2.response.Webhook
+import com.github.unhappychoice.circleci.v2.response.WebhookScope
 import com.google.gson.JsonNull
 import com.google.gson.JsonParser
 import com.google.gson.JsonSyntaxException
@@ -1057,6 +1059,57 @@ object CircleCIAPIClientV2HttpSpec : Spek({
                 UpdateTriggerRequest(eventPreset = "all-pushes", disabled = false),
                 """{"event_preset":"all-pushes","disabled":false}"""
             )
+        }
+    }
+
+    test("retrieves a webhook by ID and decodes its settings") {
+        val response = """
+            {
+              "id": "webhook-id",
+              "name": "Build notifications",
+              "url": "https://example.com/webhook",
+              "created_at": "2026-01-01T00:00:00Z",
+              "updated_at": "2026-01-02T00:00:00Z",
+              "signing_secret": "********",
+              "scope": {"type": "project", "id": "project-id"},
+              "events": ["workflow-completed", "job-completed"],
+              "is_enabled": false,
+              "verify_tls": true,
+              "auto_disabled_at": "2026-01-02T00:00:00Z"
+            }
+        """.trimIndent()
+        val expected = Webhook(
+            id = "webhook-id",
+            name = "Build notifications",
+            url = "https://example.com/webhook",
+            createdAt = "2026-01-01T00:00:00Z",
+            updatedAt = "2026-01-02T00:00:00Z",
+            signingSecret = "********",
+            scope = WebhookScope("project", "project-id"),
+            events = listOf("workflow-completed", "job-completed"),
+            isEnabled = false,
+            verifyTls = true,
+            autoDisabledAt = "2026-01-02T00:00:00Z"
+        )
+        withResponse(response, "GET", "/webhook/webhook-id") { client ->
+            client.getWebhookById("webhook-id").test().assertResult(expected)
+        }
+    }
+
+    test("rejects a webhook response with an invalid events field") {
+        val response = """{"id":"webhook-id","events":"workflow-completed"}"""
+        withResponse(response, "GET", "/webhook/webhook-id") { client ->
+            client.getWebhookById("webhook-id").test().assertFailure(JsonSyntaxException::class.java)
+        }
+    }
+
+    test("exposes the status and response body when a webhook is not found") {
+        val response = """{"message":"Webhook not found"}"""
+        withResponse(response, "GET", "/webhook/missing-id", 404) { client ->
+            client.getWebhookById("missing-id").test().assertNoValues().assertNotComplete().assertError { error ->
+                error is HttpException && error.code() == 404 &&
+                    error.response()?.errorBody()?.string() == response
+            }
         }
     }
 
