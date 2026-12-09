@@ -97,31 +97,46 @@ dependencies {
 import com.github.unhappychoice.circleci.CircleCIAPIClient
 import com.github.unhappychoice.circleci.CircleCIAPIClientV3
 import com.github.unhappychoice.circleci.v3.request.TriggerRunRequest
+import com.github.unhappychoice.circleci.v3.response.RunResponse
 import com.github.unhappychoice.circleci.waitForRun
 import retrofit2.HttpException
+import java.util.concurrent.TimeUnit.NANOSECONDS
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
-fun awaitRunVisibility(client: CircleCIAPIClientV3, runId: String, retryDelay: Duration = 2.seconds) {
-    val attempts = 5
-    repeat(attempts) { attempt ->
+fun awaitRunVisibility(
+    client: CircleCIAPIClientV3,
+    runId: String,
+    retryDelay: Duration = 2.seconds,
+): RunResponse {
+    repeat(4) {
         try {
-            client.getRun(runId).blockingSingle()
-            return
+            return client.getRun(runId).blockingSingle()
         } catch (error: HttpException) {
-            if (error.code() != 404 || attempt == attempts - 1) throw error
+            if (error.code() != 404) throw error
             Thread.sleep(retryDelay.inWholeMilliseconds)
         }
     }
+    return client.getRun(runId).blockingSingle()
+}
+
+fun awaitRunCompletion(
+    client: CircleCIAPIClientV3,
+    firstStatus: RunResponse,
+    pollInterval: Duration,
+    timeout: Duration,
+): RunResponse {
+    if (firstStatus.data.attributes.phase == "ended") return firstStatus
+    return client.waitForRun(firstStatus.data.id, pollInterval, timeout)
+        .delaySubscription(pollInterval.inWholeNanoseconds, NANOSECONDS)
+        .blockingGet()
 }
 
 val v3 = CircleCIAPIClient("your-api-token").clientV3()
 val created = v3.triggerRun(TriggerRunRequest(pipelineId = "your-pipeline-definition-id")).blockingSingle()
-val runId = created.data.id
-awaitRunVisibility(v3, runId)
-val run = v3.waitForRun(runId, pollInterval = 5.seconds, timeout = 20.minutes)
-    .blockingGet().data
+val firstStatus = awaitRunVisibility(v3, created.data.id)
+val run = awaitRunCompletion(v3, firstStatus, pollInterval = 5.seconds, timeout = 20.minutes).data
 check(run.attributes.currentOutcome == "succeeded") {
     "Run ${run.id} ended with outcome ${run.attributes.currentOutcome}"
 }
@@ -130,8 +145,10 @@ check(run.attributes.currentOutcome == "succeeded") {
 CircleCI can return HTTP 404 while a newly triggered run becomes visible. The
 example makes up to five lookups, waiting two seconds after each retryable 404.
 If all five lookups return 404, the last error is propagated. Other errors are
-propagated immediately. The `waitForRun` timeout starts after the visibility
-check succeeds. See the [CircleCI migration guide](https://circleci.com/docs/guides/toolkit/api-v1-migration-guide/#get-the-build-number-url-and-status-with-api-v3).
+propagated immediately. The first successful lookup counts as the first status
+observation. If its phase is `ended`, the example uses it immediately. Otherwise,
+it waits one polling interval before subscribing to `waitForRun` and starting
+its timeout. See the [CircleCI migration guide](https://circleci.com/docs/guides/toolkit/api-v1-migration-guide/#get-the-build-number-url-and-status-with-api-v3).
 
 For GitHub OAuth and Bitbucket OAuth projects, replace the `val created` line
 with the call below. Pass the UUID of the CircleCI project that owns the
