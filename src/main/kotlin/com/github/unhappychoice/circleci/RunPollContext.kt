@@ -24,15 +24,18 @@ internal object RunPollContext {
         // Forwarding the original instance also works across scheduler switches.
         val pollId = String(id.toCharArray())
         polls[pollId] = pollingStopped
-        withPoll(Poll(pollId, pollingStopped, forwarding = false)) { source(pollId) }
-            .doFinally { polls.remove(pollId) }
+        withPoll(Poll(pollId, pollingStopped, forwarding = false)) {
+            val request = source(pollId)
+            // A reused cold source can hold an equal ID from a previous wait.
+            withPoll(Poll(pollId, pollingStopped, forwarding = true)) { request }
+        }.doFinally { polls.remove(pollId) }
     }
 
     fun stopConditionFor(id: String): (() -> Boolean)? =
-        polls[id] ?: currentPoll.get()?.takeIf { it.forwarding && it.id == id }?.pollingStopped
+        currentPoll.get()?.takeIf { it.forwarding && it.id == id }?.pollingStopped ?: polls[id]
 
     fun forward(id: String, request: () -> Observable<RunResponse>): Observable<RunResponse> {
-        val pollingStopped = polls[id] ?: currentPoll.get()?.takeIf { it.id == id }?.pollingStopped
+        val pollingStopped = currentPoll.get()?.takeIf { it.id == id }?.pollingStopped ?: polls[id]
             ?: return Observable.defer(request)
         return withPoll(Poll(id, pollingStopped, forwarding = true), request)
     }

@@ -25,6 +25,48 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 object RunPollingConcurrencySpec : Spek({
+    listOf("synchronous", "asynchronous").forEach { mode ->
+        test("a memoized cold $mode request uses each wait's deadline") {
+            MockWebServer().use { server ->
+                server.enqueue(queuedRun())
+                server.enqueue(endedRun())
+                server.enqueue(endedRun())
+                server.start()
+                val baseUrl = server.url("/api/").toString()
+                val api = if (mode == "asynchronous") CircleCIAPIClient.async("test-token", baseUrl)
+                else CircleCIAPIClient("test-token", baseUrl)
+                val delegate = api.clientV3()
+                val client = object : CircleCIAPIClientV3 by delegate {
+                    private val requests = mutableMapOf<String, Observable<RunResponse>>()
+
+                    override fun getRun(id: String): Observable<RunResponse> =
+                        requests.getOrPut(id) { delegate.getRun(id) }
+                }
+                val id = "run-id"
+                val timers = TestScheduler()
+                val first = client.waitForRun(id, 1.minutes, 1.seconds, Schedulers.trampoline(), timers).test()
+                try {
+                    assertEquals("/api/v3/runs/$id", server.takeRequest(5, SECONDS)?.target)
+                    timers.advanceTimeBy(1, SECONDS)
+                    first.assertFailure(TimeoutException::class.java)
+                } finally {
+                    first.dispose()
+                }
+
+                val second = client.waitForRun(id, 1.minutes, 5.seconds).test()
+                try {
+                    second.awaitDone(5, SECONDS).assertComplete().assertValue { it.data.attributes.phase == "ended" }
+                    assertEquals("/api/v3/runs/$id", server.takeRequest(5, SECONDS)?.target)
+                } finally {
+                    second.dispose()
+                }
+
+                client.getRun(id).test().awaitDone(5, SECONDS).assertComplete().assertValueCount(1)
+                assertEquals("/api/v3/runs/$id", server.takeRequest(5, SECONDS)?.target)
+            }
+        }
+    }
+
     test("concurrent waits repeat and time out while the application single scheduler is blocked") {
         val taskStarted = CountDownLatch(1)
         val releaseTask = CountDownLatch(1)
