@@ -3,13 +3,22 @@
 import re
 import subprocess
 from pathlib import Path
+from shutil import copyfile
 from tempfile import TemporaryDirectory
 from textwrap import indent
 
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT_CACHE = ROOT / ".gradle"
-KOTLIN_VERSION = "2.4.21"
+SETTINGS = """\
+pluginManagement {
+    plugins {
+        id 'org.jetbrains.kotlin.jvm' version providers.gradleProperty('kotlin_version').get()
+    }
+}
+
+rootProject.name = 'quick-start'
+"""
 
 
 def code_block(document, heading, language):
@@ -39,8 +48,9 @@ def compile_example(name, build_file, build_script, source):
     PROJECT_CACHE.mkdir(exist_ok=True)
     with TemporaryDirectory(prefix="quick-start-", dir=PROJECT_CACHE) as directory:
         project = Path(directory)
-        (project / "settings.gradle").write_text("rootProject.name = 'quick-start'\n")
-        plugin = f'plugins {{ id("org.jetbrains.kotlin.jvm") version "{KOTLIN_VERSION}" }}'
+        copyfile(ROOT / "gradle.properties", project / "gradle.properties")
+        (project / "settings.gradle").write_text(SETTINGS)
+        plugin = 'plugins { id("org.jetbrains.kotlin.jvm") }'
         (project / build_file).write_text(f"{plugin}\n\n{build_script}")
         sources = project / "src/main/kotlin"
         sources.mkdir(parents=True)
