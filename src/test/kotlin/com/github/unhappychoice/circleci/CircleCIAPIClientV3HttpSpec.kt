@@ -443,6 +443,37 @@ object CircleCIAPIClientV3HttpSpec : Spek({
         }
     }
 
+    test("the README listing flow prints the first run outcome with one request on the last page") {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(runPage("""{"branch":"main"}""", "{}", firstOutcome = "succeeded"))
+            server.enqueue(MockResponse(code = 404))
+            val v3 = server.client()
+            val output = mutableListOf<String>()
+
+            // Mirror the README listing example and capture its output.
+            fun println(line: String) {
+                output.add(line)
+            }
+            val firstPage = v3.listProjectRuns(projectId, pageSize = 10).blockingSingle()
+            firstPage.data.forEach { summary ->
+                println("${summary.id}: ${summary.attributes.phase} (${summary.branch})")
+            }
+            firstPage.data.firstOrNull()?.let { selected ->
+                println("${selected.id}: ${selected.attributes.currentOutcome}")
+            }
+            val nextPage = firstPage.page.next?.let { cursor ->
+                v3.listProjectRuns(projectId, pageSize = 10, cursor = cursor).blockingSingle()
+            }
+
+            assertEquals("$runId: succeeded", output.last())
+            assertNull(nextPage)
+            assertEquals(1, server.requestCount)
+            val path = "/api/v3/runs?filter%5Bproject_id%5D=$projectId&page%5Blimit%5D=10"
+            assertRequest(server.takeRequest(5, SECONDS)!!, "GET", path)
+        }
+    }
+
     test("lists project runs and follows the opaque next cursor") {
         MockWebServer().use { server ->
             server.start()
@@ -639,12 +670,18 @@ private fun run(phase: String, outcome: String, errors: String? = null, warnings
     """.trimIndent()
 )
 
-private fun runPage(vcs: String, page: String, errors: String? = null, warnings: String? = null) = MockResponse(
+private fun runPage(
+    vcs: String,
+    page: String,
+    errors: String? = null,
+    warnings: String? = null,
+    firstOutcome: String? = null,
+) = MockResponse(
     body = """
     {
       "data": [{
         "id": "$runId",
-        "attributes": {"phase":"queued","current_outcome":null,"created_at":"2026-11-18T00:00:00Z","number":2147483648${diagnosticFields(errors, warnings)}},
+        "attributes": {"phase":"queued","current_outcome":${firstOutcome?.let { "\"$it\"" }},"created_at":"2026-11-18T00:00:00Z","number":2147483648${diagnosticFields(errors, warnings)}},
         "references": {
           "event":{"attributes":{"vcs":$vcs}},
           "project":{"id":"$projectId"},
