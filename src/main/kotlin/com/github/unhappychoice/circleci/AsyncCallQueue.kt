@@ -6,10 +6,11 @@ import okhttp3.Callback
 import okhttp3.Dispatcher
 import okhttp3.Response
 import java.io.IOException
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.TimeUnit.MILLISECONDS
 import java.util.concurrent.atomic.AtomicBoolean
 
-internal class AsyncCallQueue(private val dispatcher: Dispatcher) {
+internal class AsyncCallQueue(dispatcher: Dispatcher? = null) {
     // Serialize admission and enqueue for Retrofit calls sharing this transport.
     private val enqueueLock = Any()
     // Compare only the heads of eligible host queues to preserve arrival order.
@@ -17,17 +18,21 @@ internal class AsyncCallQueue(private val dispatcher: Dispatcher) {
     private var nextSequence = 0L
     private var retryScheduled = false
 
+    val dispatcher = dispatcher ?: Dispatcher(
+        CompletionExecutor(Dispatcher().executorService, ::onCapacityAvailable)
+    )
+
     fun callFactory(delegate: Call.Factory): Call.Factory = Call.Factory { request ->
         QueuedCall(delegate.newCall(request), pollStopCondition.get())
     }
 
     private fun enqueuePending(host: String, start: () -> Unit) {
+        val wasEmpty = pendingByHost.isEmpty()
         pendingByHost.getOrPut(host) { linkedMapOf() }[start] = nextSequence++
-        if (!retryScheduled) {
-            retryScheduled = true
-            admitPending()
-        }
+        if (wasEmpty) admitPending()
     }
+
+    private fun onCapacityAvailable() = synchronized(enqueueLock) { admitPending() }
 
     private fun removePending(host: String, start: () -> Unit) {
         val calls = pendingByHost.getValue(host)
@@ -47,11 +52,14 @@ internal class AsyncCallQueue(private val dispatcher: Dispatcher) {
             removePending(host, start)
             start()
         }
-        retryScheduled = pendingByHost.isNotEmpty()
-        if (retryScheduled) {
-            // Dispatcher has no callback for each newly available slot. Share one retry across all waiters.
+        if (pendingByHost.isNotEmpty() && !retryScheduled) {
+            // Check for capacity changes outside the async executor, such as a raised limit.
+            retryScheduled = true
             Schedulers.io().scheduleDirect({
-                synchronized(enqueueLock) { admitPending() }
+                synchronized(enqueueLock) {
+                    retryScheduled = false
+                    admitPending()
+                }
             }, 25, MILLISECONDS)
         }
     }
@@ -113,6 +121,20 @@ internal class AsyncCallQueue(private val dispatcher: Dispatcher) {
 
         private fun notifyCanceled(callback: Callback) {
             Schedulers.io().scheduleDirect { callback.onFailure(this, IOException("Canceled")) }
+        }
+    }
+}
+
+private class CompletionExecutor(
+    private val delegate: ExecutorService,
+    private val onComplete: () -> Unit
+) : ExecutorService by delegate {
+    override fun execute(command: Runnable) = delegate.execute {
+        try {
+            command.run()
+        } finally {
+            // OkHttp releases the dispatcher slot before its executor task returns.
+            onComplete()
         }
     }
 }

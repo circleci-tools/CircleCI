@@ -192,8 +192,12 @@ class CircleCIAPIClient private constructor(
     ArtifactDownloader(transport, apiUrl, headerToken(), allowCloudArtifactHosts, artifactDownloadTimeout, permittedOrigins)
   }
 
-  private val transport by lazy { baseTransport ?: OkHttpClient() }
-  private val asyncCalls by lazy { AsyncCallQueue(transport.dispatcher) }
+  private val asyncCalls by lazy { AsyncCallQueue(baseTransport?.dispatcher) }
+  private val transport by lazy {
+    baseTransport ?: OkHttpClient.Builder().apply {
+      if (asynchronous) dispatcher(asyncCalls.dispatcher)
+    }.build()
+  }
   private val callAdapterFactory = if (asynchronous) AsyncRxJavaCallAdapterFactory()
     else RxJava3CallAdapterFactory.createSynchronous()
 
