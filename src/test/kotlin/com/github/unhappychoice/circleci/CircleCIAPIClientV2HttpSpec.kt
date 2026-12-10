@@ -721,12 +721,19 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         }
     }
 
-    test("rejects incomplete context environment variable update metadata") {
-        val path = "/context/context-id/environment-variable/VAR"
-        withResponse("""{"variable":"VAR"}""", "PUT", path) { client ->
-            client.addEnvironmentVariableToContext("context-id", "VAR", AddEnvironmentVariableRequest("test-value"))
-                .test()
-                .assertFailure(JsonParseException::class.java)
+    listOf(
+        "incomplete metadata" to """{"variable":"VAR"}""",
+        "a non-object response" to """["Updated"]""",
+        "an object message" to """{"message":{"text":"Updated"}}""",
+        "a numeric message" to """{"message":123}"""
+    ).forEach { (description, response) ->
+        test("rejects $description for a context environment variable update") {
+            val path = "/context/context-id/environment-variable/VAR"
+            withResponse(response, "PUT", path) { client ->
+                client.addEnvironmentVariableToContext("context-id", "VAR", AddEnvironmentVariableRequest("test-value"))
+                    .test()
+                    .assertFailure(JsonParseException::class.java)
+            }
         }
     }
 
