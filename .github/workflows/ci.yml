@@ -81,6 +81,10 @@ jobs:
         if: github.event_name == 'pull_request' || github.ref == 'refs/heads/master'
         run: python3 scripts/check-quick-start.py
 
+      - name: Compile the suspend artifact download examples
+        if: github.event_name == 'pull_request' || github.ref == 'refs/heads/master'
+        run: python3 scripts/check-quick-start.py --artifact-downloads
+
   release:
     needs: test
     if: github.event_name == 'push' && github.ref_type == 'tag' && github.event.deleted == false

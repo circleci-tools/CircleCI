@@ -66,6 +66,18 @@ When upgrading code that stores these numbers as `Int`, use `Long` (or
 Pass the number to `getPipelineByNumber(projectSlug, pipelineNumber)`. The
 `Int` overload remains available for callers with existing `Int` values.
 
+### Reading V2 pipeline values on master
+
+Call `getPipelineValuesById(pipelineId)` with a pipeline ID to retrieve its
+values. The response is a JSON object whose top-level entries are available in
+`PipelineValues.values` as a `Map<String, Any?>`. Dots are part of the key, so
+a response such as `{"some.key":"some-value"}` is read with
+`result.values["some.key"]`.
+
+JSON numbers decode as `Number` and retain their precision, including integers
+outside the `Long` range. Explicit null entries are retained. Use
+`result.values.containsKey(key)` to distinguish a null value from a missing key.
+
 ### Creating a V2 project
 
 Use `createProject(orgSlugOrId, CreateProjectRequest(name))` or
