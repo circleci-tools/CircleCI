@@ -9,13 +9,17 @@ import com.google.gson.JsonDeserializer
 import io.reactivex.rxjava3.core.Single
 import okhttp3.Call
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.Interceptor
 import okhttp3.OkHttpClient
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import okio.Buffer
 import org.apache.commons.codec.binary.Base64
 import retrofit2.Invocation
 import retrofit2.Retrofit
 import retrofit2.adapter.rxjava3.RxJava3CallAdapterFactory
 import retrofit2.converter.gson.GsonConverterFactory
+import java.io.IOException
 import java.io.InputStream
 import java.net.URI
 import java.net.URISyntaxException
@@ -219,7 +223,12 @@ class CircleCIAPIClient private constructor(
   internal val okHttpV1 by lazy {
     authenticatedClient("Authorization", "Basic ${encodedToken(headerToken())}")
   }
-  internal val okHttpV2 by lazy { authenticatedClient(CIRCLE_TOKEN_HEADER, headerToken()) }
+  internal val okHttpV2 by lazy {
+    val client = authenticatedClient(CIRCLE_TOKEN_HEADER, headerToken())
+    if (asynchronous) client.newBuilder().apply {
+      interceptors().add(0, ::encodeRequestBody)
+    }.build() else client
+  }
   private val okHttpV3 by lazy { authenticatedClient("Authorization", "Bearer ${headerToken()}") }
 
   private fun headerToken(): String {
@@ -242,6 +251,23 @@ class CircleCIAPIClient private constructor(
     }
     .addInterceptor(SameOriginRedirectInterceptor)
     .build()
+
+  private fun encodeRequestBody(chain: Interceptor.Chain): Response {
+    val request = chain.request()
+    val body = request.body ?: return chain.proceed(request)
+    if (chain.call().isCanceled()) throw IOException("Canceled")
+
+    // Buffer after admission so redirects can replay the body and the wire length stays known.
+    val bytes = Buffer()
+    try {
+      body.writeTo(bytes)
+    } catch (e: RuntimeException) {
+      throw IOException("Failed to encode JSON request body", e)
+    }
+    if (chain.call().isCanceled()) throw IOException("Canceled")
+    val encoded = bytes.readByteString().toRequestBody(body.contentType())
+    return chain.proceed(request.newBuilder().method(request.method, encoded).build())
+  }
 
   private fun encodedToken(token: String): String = String(Base64.encodeBase64("$token:".toByteArray()))
 
@@ -301,7 +327,7 @@ class CircleCIAPIClient private constructor(
         JsonDeserializer<OffsetDateTime> { json, _, _ -> OffsetDateTime.parse(json.asString) }
       )
       .create()
-  )
+  ).let { if (asynchronous) it.withStreaming() else it }
 }
 
 private const val CIRCLE_TOKEN_HEADER = "Circle-Token"
