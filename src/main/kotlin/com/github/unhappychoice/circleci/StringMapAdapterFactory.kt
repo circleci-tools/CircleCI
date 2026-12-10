@@ -80,6 +80,6 @@ internal class StringMapAdapterFactory(private val checkNestedObjects: Boolean =
     private fun putEntry(map: MutableMap<String, Any?>, key: String?, value: Any?) {
         if (key == null) throw NullPointerException("key == null")
         // Gson 2.13 treated a previous null value as absent during duplicate detection.
-        if (map.put(key, value) != null) throw JsonSyntaxException("duplicate key: $key")
+        if (map.put(key, value) != null) throw JsonSyntaxException("duplicate key")
     }
 }

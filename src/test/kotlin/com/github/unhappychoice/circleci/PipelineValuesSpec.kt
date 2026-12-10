@@ -65,13 +65,15 @@ object PipelineValuesSpec : Spek({
         }
     }
 
-    test("getPipelineValuesById rejects duplicate keys with a previous non-null value") {
+    test("getPipelineValuesById rejects duplicate keys without exposing the decoded key") {
         MockWebServer().use { server ->
             server.start()
-            server.enqueue(MockResponse(body = """{"replicas":2,"replicas":3}"""))
+            server.enqueue(MockResponse(body = """{"replicas\nmarker":2,"replicas\nmarker":3}"""))
             val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
 
-            client.getPipelineValuesById("pipeline-id").test().assertFailure(JsonSyntaxException::class.java)
+            client.getPipelineValuesById("pipeline-id").test()
+                .assertFailure(JsonSyntaxException::class.java)
+                .assertError { error -> error.message == "duplicate key" }
         }
     }
 
