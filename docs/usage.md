@@ -133,8 +133,11 @@ service that deduplicates retries.
 
 ## V3 (`clientV3()`)
 
-`CircleCIAPIClientV3` covers CircleCI Cloud pipeline runs: `triggerRun`, `getRun`,
-`listProjectRuns`, and `listMyRuns`. The
+`CircleCIAPIClientV3` covers CircleCI Cloud projects and pipeline runs. Use
+`listOrganizationProjects` and `listFollowedProjects` to discover projects,
+`triggerRun` to start a run, and `getRun` to read its status. Use
+`listProjectRuns` for a project's runs or `listMyRuns` for the authenticated
+user's runs. The
 [`waitForRun`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/RunPolling.kt)
 extension polls `getRun` until a run ends; see the README's "CircleCI Cloud API v3"
 section for its polling and concurrency behavior.
@@ -162,6 +165,12 @@ Pass `page.next` or `page.prev` as an opaque `cursor` to the same listing method
 CircleCI accepts up to 50 projects per page. A page can contain fewer projects
 than requested, so use a null `page.next` to detect the last page.
 See the [CircleCI API v3 projects reference](https://circleci.com/docs/api/v3#projects).
+
+Both run listing methods return `RunListResponse` with run summaries in
+`data`. To continue a run listing, pass its own `page.next` as `cursor` to
+the same method, keeping the page size and project ID, if applicable. In the
+example, each project's run listing has a cursor separate from the project
+listing's cursor.
 
 ### Reading VCS refs on master
 
