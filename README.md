@@ -210,8 +210,7 @@ firstPage.data.forEach { summary ->
 }
 
 firstPage.data.firstOrNull()?.let { selected ->
-    val details = v3.getRun(selected.id).blockingSingle().data
-    println("${details.id}: ${details.attributes.currentOutcome}")
+    println("${selected.id}: ${selected.attributes.currentOutcome}")
 }
 
 val nextPage = firstPage.page.next?.let { cursor ->
