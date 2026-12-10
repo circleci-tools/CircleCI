@@ -58,14 +58,27 @@ internal class ProjectAdapterFactory : TypeAdapterFactory {
         return object : TypeAdapter<T>() {
             override fun read(reader: JsonReader): T {
                 val value = delegate.read(reader)
-                val project = value as Project
-                if (listOf<Any?>(project.id, project.slug, project.vcsInfo).any { it == null }) {
-                    throw JsonParseException("Expected a project with id, slug, and vcs_info")
-                }
+                validate(value as Project)
                 return value
             }
 
             override fun write(writer: JsonWriter, value: T) = delegate.write(writer, value)
         }
     }
+
+    private fun validate(project: Project) {
+        required("id", project.id)
+        required("slug", project.slug)
+        required("name", project.name)
+        required("organization_name", project.organizationName)
+        required("organization_slug", project.organizationSlug)
+        required("organization_id", project.organizationId)
+        val vcsInfo = required("vcs_info", project.vcsInfo)
+        required("vcs_info.vcs_url", vcsInfo.vcsUrl)
+        required("vcs_info.provider", vcsInfo.provider)
+        required("vcs_info.default_branch", vcsInfo.defaultBranch)
+    }
+
+    private fun <T : Any> required(field: String, value: T?): T =
+        value ?: throw JsonParseException("Expected a non-null project field: $field")
 }
