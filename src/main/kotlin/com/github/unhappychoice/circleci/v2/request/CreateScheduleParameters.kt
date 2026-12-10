@@ -20,7 +20,13 @@ data class CreateScheduleTimetable(
     @SerializedName("days-of-week") val daysOfWeek: List<String>? = null,
     @SerializedName("days-of-month") val daysOfMonth: List<Int>? = null,
     val months: List<String>? = null
-)
+) {
+    init {
+        require((daysOfWeek != null) xor (daysOfMonth != null)) {
+            "Specify exactly one of daysOfWeek or daysOfMonth."
+        }
+    }
+}
 
 enum class ScheduleAttributionActor {
     @SerializedName("current")
