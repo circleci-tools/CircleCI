@@ -7,12 +7,16 @@ followed the quick start, check that `CIRCLECI_TOKEN` is set in the process
 running your application. For CircleCI Server on master, pass a token
 issued by the same instance you pass to `server()` or `serverAsync()`.
 
-## Why does client creation fail with "CircleCI API token contains invalid header characters"?
+## Why do I get "CircleCI API token contains invalid header characters"?
 
-On master, the v1, v1.1, v2, and v3 clients all validate the token when
-the client is created. If you read the token from a file or copied it
-from a command's output, remove any surrounding line breaks before
-passing it to the client.
+On master, the Cloud client validates the token when you obtain a versioned
+client, for example with `clientV2()` or `clientV3()`. For CircleCI Server,
+validation happens in `server()` or `serverAsync()`. An invalid header value
+raises `IllegalArgumentException` before an API request is sent.
+
+If you read the token from a file or copied it from a command's output, remove
+any surrounding line breaks. If the copied value contains other control
+characters or non-ASCII characters, copy the original token again.
 
 ## Why does the Server client reject my instance URL?
 

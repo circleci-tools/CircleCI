@@ -73,7 +73,7 @@ object CircleCIAPIClientV2Spec : Spek({
             }
 
             test("#createContext() should return response") {
-                val request = CreateContextRequest("name", CreateContextRequest.Owner("id", "type"))
+                val request = CreateContextRequest(name = "name", owner = CreateContextRequest.Owner(id = "id"))
                 val subscriber = client.createContext(request).test()
                 assertTrue(subscriber.isFinished())
 

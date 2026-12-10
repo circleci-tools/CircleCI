@@ -3,17 +3,26 @@ package com.github.unhappychoice.circleci
 import com.github.unhappychoice.circleci.v3.response.RunResponse
 import io.reactivex.rxjava3.core.Observable
 import io.reactivex.rxjava3.core.ObservableSource
+import io.reactivex.rxjava3.core.Scheduler
 import java.util.Collections
 import java.util.IdentityHashMap
 
 /**
  * Captures the current poll for a decorator forwarding a [CircleCIAPIClientV3.getRun] call.
  * Call this before switching schedulers, then apply scheduling operators to the returned source.
+ * Use the overload accepting a [Scheduler] when reusing the returned source across waits.
  * The [request] is invoked on subscription and may forward an equal copy of [id].
  * Outside a poll, this behaves like [Observable.defer].
  */
 fun forwardRunPoll(id: String, request: () -> Observable<RunResponse>): Observable<RunResponse> =
     RunPollContext.forward(id, request)
+
+/**
+ * Resolves the poll on subscription, then forwards [request] on [scheduler].
+ * A decorator can retain this cold source across waits for the same [id].
+ */
+fun forwardRunPoll(id: String, scheduler: Scheduler, request: () -> Observable<RunResponse>): Observable<RunResponse> =
+    Observable.defer { RunPollContext.forward(id, request).subscribeOn(scheduler) }
 
 internal object RunPollContext {
     fun wrap(
@@ -24,15 +33,18 @@ internal object RunPollContext {
         // Forwarding the original instance also works across scheduler switches.
         val pollId = String(id.toCharArray())
         polls[pollId] = pollingStopped
-        withPoll(Poll(pollId, pollingStopped, forwarding = false)) { source(pollId) }
-            .doFinally { polls.remove(pollId) }
+        withPoll(Poll(pollId, pollingStopped, forwarding = false)) {
+            val request = source(pollId)
+            // A reused cold source can hold an equal ID from a previous wait.
+            withPoll(Poll(pollId, pollingStopped, forwarding = true)) { request }
+        }.doFinally { polls.remove(pollId) }
     }
 
     fun stopConditionFor(id: String): (() -> Boolean)? =
-        polls[id] ?: currentPoll.get()?.takeIf { it.forwarding && it.id == id }?.pollingStopped
+        currentPoll.get()?.takeIf { it.forwarding && it.id == id }?.pollingStopped ?: polls[id]
 
     fun forward(id: String, request: () -> Observable<RunResponse>): Observable<RunResponse> {
-        val pollingStopped = polls[id] ?: currentPoll.get()?.takeIf { it.id == id }?.pollingStopped
+        val pollingStopped = currentPoll.get()?.takeIf { it.id == id }?.pollingStopped ?: polls[id]
             ?: return Observable.defer(request)
         return withPoll(Poll(id, pollingStopped, forwarding = true), request)
     }

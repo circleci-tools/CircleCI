@@ -7,6 +7,7 @@ import com.github.unhappychoice.circleci.v2.request.UpdateScheduleTimetable
 import com.github.unhappychoice.circleci.v2.request.UpdateWebhookRequest
 import com.github.unhappychoice.circleci.v2.response.Project
 import com.google.gson.Gson
+import com.google.gson.JsonNull
 import com.google.gson.JsonParseException
 import com.google.gson.JsonParser
 import io.reactivex.rxjava3.core.Observable
@@ -25,15 +26,11 @@ object V2RequestBodiesHttpSpec : Spek({
     }
 
     test("createProject posts to the organization and returns project data") {
-        val project = Project(
-            "gh/example/project", "project", "project-id", "example", "gh/example", "org-id",
-            Project.VcsInfo("https://github.com/example/project", "GitHub", "main")
-        )
         assertRequest(
             "POST", "/api/v2/organization/gh%2Fexample/project", """{"name":"project"}""",
             response = MockResponse(body = projectResponse)
         ) { client ->
-            client.createProject("gh/example", CreateProjectRequest("project")).doOnNext { assertEquals(project, it) }
+            client.createProject("gh/example", CreateProjectRequest("project")).doOnNext { assertEquals(expectedProject, it) }
         }
     }
 
@@ -46,15 +43,43 @@ object V2RequestBodiesHttpSpec : Spek({
     }
 
     test("createProject rejects a legacy settings response") {
-        assertInvalidProjectResponse(legacySettingsResponse)
+        assertInvalidProjectResponse(legacySettingsResponse) {
+            it.createProject("org-id", CreateProjectRequest("project"))
+        }
     }
 
-    listOf("id", "slug", "vcs_info").forEach { field ->
-        test("createProject rejects project data without $field") {
-            val response = JsonParser.parseString(projectResponse).asJsonObject
-            response.remove(field)
+    test("getProjectBySlug returns complete project data") {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse(body = projectResponse))
+            val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
 
-            assertInvalidProjectResponse(response.toString())
+            client.getProjectBySlug("gh/example/project").test().assertResult(expectedProject)
+        }
+    }
+
+    val projectCalls: Map<String, (CircleCIAPIClientV2) -> Observable<Project>> = mapOf(
+        "createProject" to { it.createProject("org-id", CreateProjectRequest("project")) },
+        "getProjectBySlug" to { it.getProjectBySlug("gh/example/project") }
+    )
+    projectCalls.forEach { (endpoint, call) ->
+        listOf("id", "slug", "name", "organization_name", "organization_slug", "organization_id", "vcs_info")
+            .forEach { field ->
+                test("$endpoint rejects project data without $field") {
+                    val response = JsonParser.parseString(projectResponse).asJsonObject
+                    response.remove(field)
+
+                    assertInvalidProjectResponse(response.toString(), call)
+                }
+            }
+
+        listOf("vcs_url", "provider", "default_branch").forEach { field ->
+            test("$endpoint rejects project data with a null vcs_info.$field") {
+                val response = JsonParser.parseString(projectResponse).asJsonObject
+                response.getAsJsonObject("vcs_info").add(field, JsonNull.INSTANCE)
+
+                assertInvalidProjectResponse(response.toString(), call)
+            }
         }
     }
 
@@ -123,6 +148,11 @@ object V2RequestBodiesHttpSpec : Spek({
     }
 })
 
+private val expectedProject = Project(
+    "gh/example/project", "project", "project-id", "example", "gh/example", "org-id",
+    Project.VcsInfo("https://github.com/example/project", "GitHub", "main")
+)
+
 private val projectResponse = """
     {
         "id": "project-id",
@@ -141,13 +171,13 @@ private val projectResponse = """
 
 private const val legacySettingsResponse = """{"advanced":{"autocancel_builds":true}}"""
 
-private fun assertInvalidProjectResponse(body: String) {
+private fun assertInvalidProjectResponse(body: String, call: (CircleCIAPIClientV2) -> Observable<Project>) {
     MockWebServer().use { server ->
         server.start()
         server.enqueue(MockResponse(body = body))
         val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
 
-        client.createProject("org-id", CreateProjectRequest("project")).test()
+        call(client).test()
             .assertError(JsonParseException::class.java).assertNoValues().assertNotComplete()
     }
 }

@@ -1,6 +1,6 @@
 package com.github.unhappychoice.circleci.v3.response
 
-import com.google.gson.annotations.SerializedName
+import com.google.gson.annotations.JsonAdapter
 
 data class RunResponse(val data: Data) {
     data class Data(val id: String, val attributes: Attributes, val references: References? = null) {
@@ -22,16 +22,15 @@ data class RunResponse(val data: Data) {
 
     data class EventAttributes(val vcs: RunListResponse.Vcs?)
 
+    @JsonAdapter(RunAttributesAdapterFactory::class)
     data class Attributes(
         val phase: String,
-        @SerializedName("current_outcome") val currentOutcome: String?,
+        val currentOutcome: String?,
         val errors: List<RunError>? = null,
         val warnings: List<RunWarning>? = null,
-        @SerializedName("created_at") val createdAt: String = "",
+        val createdAt: String = "",
         val number: Long = 0L
     ) {
-        private constructor() : this("", null)
-
         @Deprecated("Retained for JVM binary compatibility", level = DeprecationLevel.HIDDEN)
         constructor(phase: String, currentOutcome: String?) :
             this(phase, currentOutcome, createdAt = "")

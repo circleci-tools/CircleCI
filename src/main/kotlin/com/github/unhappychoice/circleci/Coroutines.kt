@@ -12,28 +12,36 @@ import kotlinx.coroutines.rx3.awaitSingle
  * [Observable.blockingSingle]. Direct asynchronous client calls schedule request creation and
  * enqueue on the RxJava I/O scheduler. Other subscriptions share a pool of eight workers.
  * An await already running on a worker subscribes inline.
- * Cancelling the calling coroutine disposes the subscription, stopping the in-flight HTTP call.
+ * Cancelling the calling coroutine removes queued subscriptions and schedules upstream
+ * disposal on the RxJava I/O scheduler to stop in-flight HTTP calls.
  */
 suspend fun <T : Any> Observable<T>.await(): T =
-    (if (runsWithoutAwaitScheduler()) this else subscribeOn(awaitScheduler)).awaitSingle()
+    when {
+        this is AsyncCallSource -> awaitSingle()
+        Thread.currentThread() is AwaitThread -> unsubscribeOn(Schedulers.io()).awaitSingle()
+        else -> unsubscribeOn(Schedulers.io()).subscribeOn(awaitScheduler).awaitSingle()
+    }
 
 /**
  * Suspends until this [Completable] completes, matching the semantics of
  * [Completable.blockingAwait], without returning a response value. Direct asynchronous client
  * calls schedule request creation and enqueue on the RxJava I/O scheduler. Other subscriptions
- * share a pool of eight workers. An await already running on a worker subscribes inline.
- * Cancelling the calling coroutine disposes the subscription, stopping the in-flight HTTP call.
+ * share a pool of eight workers.
+ * An await already running on a worker subscribes inline.
+ * Cancelling the calling coroutine removes queued subscriptions and schedules upstream
+ * disposal on the RxJava I/O scheduler to stop in-flight HTTP calls.
  */
 suspend fun Completable.await() =
-    (if (runsWithoutAwaitScheduler()) this else subscribeOn(awaitScheduler)).awaitCompletion()
+    when {
+        this is AsyncCallSource -> awaitCompletion()
+        Thread.currentThread() is AwaitThread -> unsubscribeOn(Schedulers.io()).awaitCompletion()
+        else -> unsubscribeOn(Schedulers.io()).subscribeOn(awaitScheduler).awaitCompletion()
+    }
 
 internal val awaitExecutor = ScheduledThreadPoolExecutor(8) { task ->
     AwaitThread(task).apply { isDaemon = true }
 }.apply { removeOnCancelPolicy = true }
 
 private val awaitScheduler = Schedulers.from(awaitExecutor)
-
-private fun Any.runsWithoutAwaitScheduler(): Boolean =
-    this is AsyncCallSource || Thread.currentThread() is AwaitThread
 
 private class AwaitThread(task: Runnable) : Thread(task, "CircleCI-await")

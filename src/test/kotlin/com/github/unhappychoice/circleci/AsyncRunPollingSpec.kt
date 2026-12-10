@@ -2,6 +2,7 @@ package com.github.unhappychoice.circleci
 
 import io.reactivex.rxjava3.core.Scheduler
 import io.reactivex.rxjava3.disposables.CompositeDisposable
+import io.reactivex.rxjava3.disposables.Disposable
 import io.reactivex.rxjava3.plugins.RxJavaPlugins
 import io.reactivex.rxjava3.schedulers.Schedulers
 import io.reactivex.rxjava3.schedulers.TestScheduler
@@ -27,9 +28,12 @@ import java.io.IOException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeUnit.MILLISECONDS
 import java.util.concurrent.TimeUnit.SECONDS
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
@@ -58,13 +62,12 @@ object AsyncRunPollingSpec : Spek({
         }
     }
 
-    test("a poll waiting for HTTP admission starts before a later request to the same host") {
-        withSerialIo { io ->
+    test("a released host slot admits waiting calls in order without advancing the retry timer") {
+        val retries = TestScheduler()
+        withSerialIo(retries) { io ->
             val releaseFirst = CountDownLatch(1)
+            val completedCalls = CountDownLatch(3)
             val subscriptions = CompositeDisposable()
-            val transport = OkHttpClient.Builder()
-                .dispatcher(okhttp3.Dispatcher().apply { maxRequests = 1 })
-                .build()
             MockWebServer().use { server ->
                 server.dispatcher = object : Dispatcher() {
                     override fun dispatch(request: RecordedRequest): MockResponse {
@@ -74,7 +77,11 @@ object AsyncRunPollingSpec : Spek({
                     }
                 }
                 server.start()
-                val api = CircleCIAPIClient.async("test-token", server.url("/api/").toString(), transport)
+                val api = CircleCIAPIClient.async("test-token", server.url("/api/").toString())
+                val dispatcher = api.okHttpV2.dispatcher.apply {
+                    maxRequestsPerHost = 1
+                    idleCallback = Runnable { completedCalls.countDown() }
+                }
                 val v2 = api.clientV2()
                 try {
                     v2.getPipelineWorkflows("held").test().also(subscriptions::add)
@@ -85,12 +92,21 @@ object AsyncRunPollingSpec : Spek({
                     awaitIo(io)
                     val next = v2.getPipelineWorkflows("next").test().also(subscriptions::add)
                     awaitIo(io)
+                    retries.advanceTimeBy(25, MILLISECONDS)
+                    assertEquals(1, dispatcher.runningCallsCount())
+                    assertTrue(dispatcher.queuedCalls().isEmpty())
                     releaseFirst.countDown()
 
                     assertEquals("/api/v3/runs/first", server.takeRequest(5, SECONDS)?.target)
                     assertEquals("/api/v2/pipeline/next/workflow", server.takeRequest(5, SECONDS)?.target)
                     poll.awaitDone(5, SECONDS).assertComplete().assertValueCount(1)
                     next.awaitDone(5, SECONDS).assertComplete().assertValueCount(1)
+
+                    // The dispatcher is idle while the retry timer is still pending.
+                    assertTrue(completedCalls.await(5, SECONDS))
+                    val fresh = v2.getPipelineWorkflows("fresh").test().also(subscriptions::add)
+                    assertEquals("/api/v2/pipeline/fresh/workflow", server.takeRequest(5, SECONDS)?.target)
+                    fresh.awaitDone(5, SECONDS).assertComplete().assertValueCount(1)
                 } finally {
                     releaseFirst.countDown()
                     subscriptions.dispose()
@@ -111,6 +127,33 @@ object AsyncRunPollingSpec : Spek({
                 assertEquals(2, server.requestCount)
             } finally {
                 wait.dispose()
+            }
+        }
+    }
+
+    mapOf(
+        "omitted" to "{}",
+        "null" to """{"phase":null}""",
+        "empty" to """{"phase":""}""",
+        "whitespace-only" to """{"phase":"   "}"""
+    ).forEach { (name, attributes) ->
+        test("async polling fails after one request when the run phase is $name") {
+            MockWebServer().use { server ->
+                server.dispatcher = object : Dispatcher() {
+                    override fun dispatch(request: RecordedRequest): MockResponse =
+                        MockResponse(body = """{"data":{"id":"run-id","attributes":$attributes}}""")
+                }
+                server.start()
+                val client = CircleCIAPIClient.async("test-token", server.url("/api/").toString()).clientV3()
+                val wait = client.waitForRun("run-id", 100.milliseconds, 2.seconds).test()
+                try {
+                    wait.awaitDone(5, SECONDS).assertError {
+                        it is IllegalStateException && it.message == "Run run-id response must contain a non-blank phase"
+                    }.assertNoValues()
+                    assertEquals(1, server.requestCount)
+                } finally {
+                    wait.dispose()
+                }
             }
         }
     }
@@ -188,15 +231,11 @@ object AsyncRunPollingSpec : Spek({
     }
 })
 
-private fun verifySaturatedDispatcher(globalLimit: Boolean) = withSerialIo { io ->
+private fun verifySaturatedDispatcher(globalLimit: Boolean) = withSerialIo(TestScheduler()) { io ->
     val heldWorkflowPath = "/api/v2/pipeline/held-first/workflow"
     val heldRunPath = "/api/v3/runs/held-other"
     val releaseFirst = CountDownLatch(1)
     val releaseOther = CountDownLatch(1)
-    val dispatcher = okhttp3.Dispatcher().apply {
-        if (globalLimit) maxRequests = 2 else maxRequestsPerHost = 2
-    }
-    val transport = OkHttpClient.Builder().dispatcher(dispatcher).build()
     MockWebServer().use { server ->
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
@@ -211,7 +250,10 @@ private fun verifySaturatedDispatcher(globalLimit: Boolean) = withSerialIo { io 
             }
         }
         server.start()
-        val api = CircleCIAPIClient.async("test-token", server.url("/api/").toString(), transport)
+        val api = CircleCIAPIClient.async("test-token", server.url("/api/").toString())
+        val dispatcher = api.okHttpV2.dispatcher.apply {
+            if (globalLimit) maxRequests = 2 else maxRequestsPerHost = 2
+        }
         val client = api.clientV3()
         val workflow = api.clientV2().getPipelineWorkflows("held-first").test()
         val held = listOf(workflow, client.getRun("held-other").test())
@@ -269,9 +311,16 @@ private fun verifySaturatedDispatcher(globalLimit: Boolean) = withSerialIo { io 
     }
 }
 
-internal fun withSerialIo(test: (Scheduler) -> Unit) {
+internal fun withSerialIo(retries: TestScheduler? = null, test: (Scheduler) -> Unit) {
     val executor = Executors.newSingleThreadExecutor()
-    val scheduler = Schedulers.from(executor)
+    val serial = Schedulers.from(executor)
+    val scheduler = object : Scheduler() {
+        override fun createWorker(): Worker = serial.createWorker()
+
+        override fun scheduleDirect(run: Runnable, delay: Long, unit: TimeUnit): Disposable =
+            if (delay > 0 && retries != null) retries.scheduleDirect(run, delay, unit)
+            else serial.scheduleDirect(run, delay, unit)
+    }
     val previous = RxJavaPlugins.getIoSchedulerHandler()
     RxJavaPlugins.setIoSchedulerHandler { scheduler }
     try {

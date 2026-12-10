@@ -120,8 +120,9 @@ interface CircleCIAPIClientV1 : LegacyRequests {
    */
   @Deprecated(
     "This endpoint returns HTTP 410 Gone starting February 1, 2027. " +
-    "For CircleCI Cloud use clientV3().triggerRun(); " +
-    "for CircleCI Server use the v2 triggerPipelineRun endpoint."
+    "For CircleCI Cloud use clientV3().triggerRun() with a pipeline definition ID. " +
+    "For CircleCI Server use triggerNewPipeline(projectSlug, request) with " +
+    "TriggerNewPipelineRequest and top-level branch or tag and parameters."
   )
   @POST("project/{username}/{project}")
   fun triggerNewBuild(
@@ -137,8 +138,9 @@ interface CircleCIAPIClientV1 : LegacyRequests {
    */
   @Deprecated(
     "This endpoint returns HTTP 410 Gone starting February 1, 2027. " +
-    "For CircleCI Cloud use clientV3().triggerRun(); " +
-    "for CircleCI Server use the v2 triggerPipelineRun endpoint."
+    "For CircleCI Cloud use clientV3().triggerRun() with a pipeline definition ID. " +
+    "For CircleCI Server use triggerNewPipeline(projectSlug, request) with " +
+    "TriggerNewPipelineRequest and top-level branch or tag and parameters."
   )
   @POST("project/{username}/{project}/tree/{branch}")
   fun triggerNewBuildWithBranch(

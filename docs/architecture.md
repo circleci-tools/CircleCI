@@ -19,8 +19,15 @@ interfaces describe the legacy endpoints behind the deprecated accessors.
    the public `getMe()` declaration maps to `GET /api/v2/me` and returns an
    RxJava 3 `Observable<User>`.
 2. Subscribing runs the HTTP call. `CircleCIAPIClient(token)` uses a
-   synchronous call adapter, and `CircleCIAPIClient.async(token)` uses an
-   asynchronous one. OkHttp sends the token in `Circle-Token` for v2,
+   synchronous call adapter that blocks the subscribing thread. The async
+   factories use
+   [`AsyncRxJavaCallAdapterFactory`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/AsyncRxJavaCallAdapterFactory.kt)
+   to schedule request creation, enqueueing, and subscriber notifications on
+   RxJava's I/O scheduler.
+   [`AsyncCallQueue`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/AsyncCallQueue.kt)
+   holds pending API calls until the OkHttp dispatcher has capacity for the
+   request's host and across all hosts.
+   OkHttp sends the token in `Circle-Token` for v2,
    uses Bearer authentication for v3, and uses Basic authentication for the
    legacy clients.
 3. For v2, Retrofit uses Gson to serialize request body models in

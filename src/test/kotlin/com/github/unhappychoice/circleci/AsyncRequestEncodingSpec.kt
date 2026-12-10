@@ -4,6 +4,7 @@ import com.github.unhappychoice.circleci.v2.request.ContinuePipelineRequest
 import com.github.unhappychoice.circleci.v2.response.MessageResponse
 import com.google.gson.JsonParser
 import io.reactivex.rxjava3.observers.TestObserver
+import java.io.IOException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -13,13 +14,111 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody
+import okio.BufferedSink
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.spekframework.spek2.Spek
 
 object AsyncRequestEncodingSpec : Spek({
+    test("the async V2 transport skips encoding an already canceled call") {
+        val body = object : RequestBody() {
+            override fun contentType() = "application/json".toMediaType()
+
+            override fun writeTo(sink: BufferedSink) {
+                throw AssertionError("A canceled call must not write its request body")
+            }
+        }
+        MockWebServer().use { server ->
+            server.start()
+            val api = CircleCIAPIClient.async("test-token", server.url("/api/").toString())
+            val request = Request.Builder().url(server.url("/api/v2/pipeline/continue")).post(body).build()
+            val call = api.okHttpV2.newCall(request)
+            call.cancel()
+
+            val error = assertThrows(IOException::class.java) { call.execute().close() }
+            assertEquals("Canceled", error.message)
+            assertEquals(0, server.requestCount)
+        }
+    }
+
+    test("a V2 JSON encoding failure reaches the subscriber as an IOException") {
+        val failure = IllegalStateException("Cannot read pipeline parameters")
+        val parameters = object : Map<String, Any> by mapOf("deploy" to true) {
+            override val entries: Set<Map.Entry<String, Any>> get() = throw failure
+        }
+        val request = ContinuePipelineRequest("test-key", "version: 2.1", parameters)
+        MockWebServer().use { server ->
+            server.start()
+            val client = CircleCIAPIClient.async("test-token", server.url("/api/").toString()).clientV2()
+
+            client.continuePipeline(request).test().awaitDone(5, SECONDS)
+                .assertError { it is IOException && it.message == "Failed to encode JSON request body" && it.cause === failure }
+                .assertNoValues()
+                .assertNotComplete()
+            assertEquals(0, server.requestCount)
+        }
+    }
+
+    test("V2 bodies encode only after admission and queued cancellation skips encoding") {
+        withSerialIo { io ->
+            val releaseSlot = CountDownLatch(1)
+            val dispatcher = okhttp3.Dispatcher().apply { maxRequestsPerHost = 1 }
+            val transport = OkHttpClient.Builder().dispatcher(dispatcher).build()
+            MockWebServer().use { server ->
+                server.dispatcher = object : Dispatcher() {
+                    override fun dispatch(request: RecordedRequest): MockResponse {
+                        if (request.url.encodedPath.endsWith("/workflow")) {
+                            releaseSlot.await(10, SECONDS)
+                            return MockResponse(body = """{"items":[],"next_page_token":null}""")
+                        }
+                        return MockResponse(body = """{"message":"Pipeline continued"}""")
+                    }
+                }
+                server.start()
+                val client = CircleCIAPIClient.async("test-token", server.url("/api/").toString(), transport).clientV2()
+                val held = client.getPipelineWorkflows("held").test()
+                try {
+                    assertEquals("/api/v2/pipeline/held/workflow", server.takeRequest(5, SECONDS)?.url?.encodedPath)
+                    val canceled = PausedEncoding().apply { release() }
+                    val admitted = PausedEncoding().apply { release() }
+                    val canceledCall = client.continuePipeline(canceled.request).test()
+                    val admittedCall = client.continuePipeline(admitted.request).test()
+                    try {
+                        awaitIo(io)
+                        assertFalse(canceled.hasStarted)
+                        assertFalse(admitted.hasStarted)
+                        canceledCall.dispose()
+                        awaitIo(io)
+
+                        releaseSlot.countDown()
+                        admitted.awaitStart()
+                        admittedCall.awaitDone(5, SECONDS).assertResult(MessageResponse("Pipeline continued"))
+                        assertContinuationRequest(server)
+                        assertFalse(canceled.hasStarted)
+                        canceledCall.assertEmpty()
+                        assertEquals(2, server.requestCount)
+                    } finally {
+                        admittedCall.dispose()
+                        canceledCall.dispose()
+                    }
+                } finally {
+                    releaseSlot.countDown()
+                    held.dispose()
+                }
+            }
+        }
+    }
+
     test("subscribe returns while V2 request body encoding is paused") {
         withPausedEncoding { client, encoding ->
             val executor = Executors.newSingleThreadExecutor()
@@ -75,25 +174,28 @@ object AsyncRequestEncodingSpec : Spek({
         }
     }
 
-    test("cancelling an awaiting coroutine returns while request body encoding is paused") {
-        withPausedEncoding(expectRequest = false) { client, encoding ->
-            val executor = Executors.newSingleThreadExecutor()
-            try {
-                runBlocking {
-                    val response = async(start = CoroutineStart.UNDISPATCHED) {
-                        client.continuePipeline(encoding.request).await()
+    listOf(true, false).forEach { asyncClient ->
+        val clientMode = if (asyncClient) "asynchronous" else "synchronous"
+        test("cancelling $clientMode await returns while request body encoding is paused") {
+            withPausedEncoding(expectRequest = false, asyncClient = asyncClient) { client, encoding ->
+                val executor = Executors.newSingleThreadExecutor()
+                try {
+                    runBlocking {
+                        val response = async(start = CoroutineStart.UNDISPATCHED) {
+                            client.continuePipeline(encoding.request).await()
+                        }
+                        try {
+                            encoding.awaitStart()
+                            executor.submit { response.cancel() }.get(5, SECONDS)
+                            withTimeout(5_000) { response.join() }
+                            assertTrue(response.isCancelled)
+                        } finally {
+                            encoding.release()
+                        }
                     }
-                    try {
-                        encoding.awaitStart()
-                        executor.submit { response.cancel() }.get(5, SECONDS)
-                        withTimeout(5_000) { response.join() }
-                        assertTrue(response.isCancelled)
-                    } finally {
-                        encoding.release()
-                    }
+                } finally {
+                    executor.shutdownNow()
                 }
-            } finally {
-                executor.shutdownNow()
             }
         }
     }
@@ -112,6 +214,8 @@ private class PausedEncoding {
     }
     val request = ContinuePipelineRequest("test-key", "version: 2.1", parameters)
 
+    val hasStarted: Boolean get() = started.count == 0L
+
     fun awaitStart() = assertTrue(started.await(5, SECONDS), "Gson should start encoding the parameters")
 
     fun release() {
@@ -121,23 +225,33 @@ private class PausedEncoding {
 
 private fun withPausedEncoding(
     expectRequest: Boolean = true,
+    asyncClient: Boolean = true,
     block: (CircleCIAPIClientV2, PausedEncoding) -> Unit,
 ) {
     val encoding = PausedEncoding()
     MockWebServer().use { server ->
         server.start()
         server.enqueue(MockResponse(body = """{"message":"Pipeline continued"}"""))
-        val client = CircleCIAPIClient.async("test-token", server.url("/api/").toString()).clientV2()
+        val baseUrl = server.url("/api/").toString()
+        val client = if (asyncClient) {
+            CircleCIAPIClient.async("test-token", baseUrl)
+        } else {
+            CircleCIAPIClient("test-token", baseUrl)
+        }
         try {
-            block(client, encoding)
+            block(client.clientV2(), encoding)
             if (!expectRequest) return
 
-            val received = requireNotNull(server.takeRequest(5, SECONDS))
-            val expected = """{"continuation-key":"test-key","configuration":"version: 2.1","parameters":{"deploy":true}}"""
-            assertEquals("/api/v2/pipeline/continue", received.url.encodedPath)
-            assertEquals(JsonParser.parseString(expected), JsonParser.parseString(received.body?.utf8()))
+            assertContinuationRequest(server)
         } finally {
             encoding.release()
         }
     }
+}
+
+private fun assertContinuationRequest(server: MockWebServer) {
+    val received = requireNotNull(server.takeRequest(5, SECONDS))
+    val expected = """{"continuation-key":"test-key","configuration":"version: 2.1","parameters":{"deploy":true}}"""
+    assertEquals("/api/v2/pipeline/continue", received.url.encodedPath)
+    assertEquals(JsonParser.parseString(expected), JsonParser.parseString(received.body?.utf8()))
 }

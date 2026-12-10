@@ -34,6 +34,22 @@ object ApiCallTimeoutSpec : Spek({
         }
     }
 
+    test("delivers one async call timeout while waiting for response headers") {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse.Builder().body(userResponse).headersDelay(1, SECONDS).build())
+            val transport = OkHttpClient.Builder().callTimeout(500, MILLISECONDS).readTimeout(2, SECONDS).build()
+            val api = CircleCIAPIClient.async("test-token", server.url("/api/").toString(), transport)
+
+            api.clientV2().getMe().test()
+                .awaitDone(5, SECONDS)
+                .assertNoValues()
+                .assertNotComplete()
+                .assertError { it is InterruptedIOException && it.message == "timeout" }
+            assertEquals("/api/v2/me", server.takeRequest(0, MILLISECONDS)?.target)
+        }
+    }
+
     test("decodes a response that completes within the default deadline") {
         MockWebServer().use { server ->
             server.start()
