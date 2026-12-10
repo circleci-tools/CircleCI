@@ -29,13 +29,35 @@ spotless {
         target 'src/**/*.kt'
         trimTrailingWhitespace()
         endWithNewline()
-        ktlint('1.8.0').editorConfigOverride([
-            'ktlint_standard': 'disabled',
-            'ktlint_standard_no-consecutive-blank-lines': 'enabled',
-            'ktlint_standard_no-unused-imports': 'enabled',
-            'ktlint_standard_no-semi': 'enabled',
-        ])
     }
+}
+
+// Spotless 8.12.0 uses the ktlint 1.x API. Run the 2.x CLI in its own JVM.
+def ktlintDependencies = configurations.dependencyScope('ktlint')
+def ktlintClasspath = configurations.resolvable('ktlintClasspath') {
+    extendsFrom(ktlintDependencies.get())
+    attributes.attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, Usage.JAVA_RUNTIME))
+}
+
+def ktlintCheck = tasks.register('ktlintCheck', JavaExec) {
+    classpath = ktlintClasspath.get()
+    mainClass = 'io.github.ktlint.core.Main'
+    args 'src/**/*.kt'
+}
+
+def ktlintFormat = tasks.register('ktlintFormat', JavaExec) {
+    classpath = ktlintClasspath.get()
+    mainClass = 'io.github.ktlint.core.Main'
+    args '--format', 'src/**/*.kt'
+    mustRunAfter tasks.named('spotlessKotlinApply')
+}
+
+tasks.named('spotlessCheck') {
+    dependsOn ktlintCheck
+}
+
+tasks.named('spotlessApply') {
+    dependsOn ktlintFormat
 }
 
 project.version = providers.environmentVariable('JITPACK').orNull == 'true'
@@ -76,6 +98,8 @@ configurations.implementation {
 
 dependencies {
     def okhttpVersion = '5.5.1'
+
+    ktlint 'io.github.ktlint.core:ktlint-cli:2.0.0'
 
     implementation fileTree(include: ['*.jar'], dir: 'libs')
     implementation "com.squareup.okhttp3:okhttp-jvm:$okhttpVersion"
