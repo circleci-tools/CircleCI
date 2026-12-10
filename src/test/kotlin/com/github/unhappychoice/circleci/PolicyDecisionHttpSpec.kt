@@ -105,6 +105,19 @@ object PolicyDecisionHttpSpec : Spek({
         }
     }
 
+    test("getDecisionLog preserves explicit null entries in metadata") {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse(body = """{"metadata":{"marker":null}}"""))
+            val client = CircleCIAPIClient("token", server.url("/api/").toString()).clientV2()
+
+            val result = client.getDecisionLog("owner-id", "config", "decision-id").blockingFirst()
+            val metadata = requireNotNull(result.metadata)
+            assertEquals(setOf("marker"), metadata.keys)
+            assertEquals(listOf(null), metadata.values.map { it?.javaClass?.name })
+        }
+    }
+
     test("replaces null decision log metadata values without losing numeric precision") {
         MockWebServer().use { server ->
             server.start()

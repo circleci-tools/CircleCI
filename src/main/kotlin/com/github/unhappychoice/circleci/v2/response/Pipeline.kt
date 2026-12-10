@@ -12,7 +12,7 @@ data class Pipeline(
     @SerializedName("updated_at") val updatedAt: String?,
     val number: Long,
     @JsonAdapter(PipelineParametersAdapter::class)
-    @SerializedName("trigger_parameters") @Redacted val triggerParameters: Map<String, Any>?,
+    @SerializedName("trigger_parameters") @Redacted val triggerParameters: Map<String, Any?>?,
     val state: String,
     @SerializedName("created_at") val createdAt: String,
     val trigger: Trigger,

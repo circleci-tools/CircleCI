@@ -22,7 +22,8 @@ that uses RxJava 3, update your imports and reactive integrations to RxJava 3.
   and job metrics through Insights.
 - On master, trigger and list CircleCI Cloud API v3 runs and poll for completion.
 - On master, connect to an HTTPS CircleCI Server instance with the API v2 client.
-- On master, call any client method from Kotlin coroutines with `await()` extensions, alongside the RxJava3 API.
+- On master, use the library's `await()` extensions for `Observable` and `Completable`,
+  and [`kotlinx-coroutines-rx3` for `Single`](#awaiting-single-results).
 
 ## Quick start
 
@@ -97,31 +98,46 @@ dependencies {
 import com.github.unhappychoice.circleci.CircleCIAPIClient
 import com.github.unhappychoice.circleci.CircleCIAPIClientV3
 import com.github.unhappychoice.circleci.v3.request.TriggerRunRequest
+import com.github.unhappychoice.circleci.v3.response.RunResponse
 import com.github.unhappychoice.circleci.waitForRun
 import retrofit2.HttpException
+import java.util.concurrent.TimeUnit.NANOSECONDS
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
-fun awaitRunVisibility(client: CircleCIAPIClientV3, runId: String, retryDelay: Duration = 2.seconds) {
-    val attempts = 5
-    repeat(attempts) { attempt ->
+fun awaitRunVisibility(
+    client: CircleCIAPIClientV3,
+    runId: String,
+    retryDelay: Duration = 2.seconds,
+): RunResponse {
+    repeat(4) {
         try {
-            client.getRun(runId).blockingSingle()
-            return
+            return client.getRun(runId).blockingSingle()
         } catch (error: HttpException) {
-            if (error.code() != 404 || attempt == attempts - 1) throw error
+            if (error.code() != 404) throw error
             Thread.sleep(retryDelay.inWholeMilliseconds)
         }
     }
+    return client.getRun(runId).blockingSingle()
+}
+
+fun awaitRunCompletion(
+    client: CircleCIAPIClientV3,
+    firstStatus: RunResponse,
+    pollInterval: Duration,
+    timeout: Duration,
+): RunResponse {
+    if (firstStatus.data.attributes.phase == "ended") return firstStatus
+    return client.waitForRun(firstStatus.data.id, pollInterval, timeout)
+        .delaySubscription(pollInterval.inWholeNanoseconds, NANOSECONDS)
+        .blockingGet()
 }
 
 val v3 = CircleCIAPIClient("your-api-token").clientV3()
 val created = v3.triggerRun(TriggerRunRequest(pipelineId = "your-pipeline-definition-id")).blockingSingle()
-val runId = created.data.id
-awaitRunVisibility(v3, runId)
-val run = v3.waitForRun(runId, pollInterval = 5.seconds, timeout = 20.minutes)
-    .blockingGet().data
+val firstStatus = awaitRunVisibility(v3, created.data.id)
+val run = awaitRunCompletion(v3, firstStatus, pollInterval = 5.seconds, timeout = 20.minutes).data
 check(run.attributes.currentOutcome == "succeeded") {
     "Run ${run.id} ended with outcome ${run.attributes.currentOutcome}"
 }
@@ -130,8 +146,10 @@ check(run.attributes.currentOutcome == "succeeded") {
 CircleCI can return HTTP 404 while a newly triggered run becomes visible. The
 example makes up to five lookups, waiting two seconds after each retryable 404.
 If all five lookups return 404, the last error is propagated. Other errors are
-propagated immediately. The `waitForRun` timeout starts after the visibility
-check succeeds. See the [CircleCI migration guide](https://circleci.com/docs/guides/toolkit/api-v1-migration-guide/#get-the-build-number-url-and-status-with-api-v3).
+propagated immediately. The first successful lookup counts as the first status
+observation. If its phase is `ended`, the example uses it immediately. Otherwise,
+it waits one polling interval before subscribing to `waitForRun` and starting
+its timeout. See the [CircleCI migration guide](https://circleci.com/docs/guides/toolkit/api-v1-migration-guide/#get-the-build-number-url-and-status-with-api-v3).
 
 For GitHub OAuth and Bitbucket OAuth projects, replace the `val created` line
 with the call below. Pass the UUID of the CircleCI project that owns the
@@ -162,7 +180,8 @@ independently.
 
 When a custom V3 client decorator defers its delegate call to another scheduler
 and reconstructs the run ID, use `forwardRunPoll` to carry the current poll's
-deadline and admission limits. Capture the poll before switching schedulers:
+deadline and admission limits. Pass the scheduler to the helper so it resolves
+the poll for each subscription, including when the decorator reuses a cold source:
 
 ```kotlin
 import com.github.unhappychoice.circleci.CircleCIAPIClientV3
@@ -172,8 +191,7 @@ import io.reactivex.rxjava3.schedulers.Schedulers
 fun decorate(delegate: CircleCIAPIClientV3): CircleCIAPIClientV3 =
     object : CircleCIAPIClientV3 by delegate {
         override fun getRun(id: String) =
-            forwardRunPoll(id) { delegate.getRun(String(id.toCharArray())) }
-                .subscribeOn(Schedulers.io())
+            forwardRunPoll(id, Schedulers.io()) { delegate.getRun(String(id.toCharArray())) }
     }
 ```
 
@@ -229,6 +247,9 @@ api.downloadArtifact(artifact) { input ->
 ```
 
 The download fails if `junit.xml` already exists, including when it is a symbolic link.
+
+For suspend code, see [Awaiting Single results](#awaiting-single-results) for the
+dependency, import, and download examples for Cloud and Server.
 
 The download starts on subscription and runs the callback on a scheduler shared by all
 `downloadArtifact` calls, limited to eight concurrent downloads. Downloads beyond the
@@ -297,8 +318,12 @@ suspend fun printLogin(token: String) {
 }
 ```
 
-`waitForRun` returns a `Single`. To await it, add `kotlinx-coroutines-rx3` to your
-application's Gradle dependencies alongside a CircleCI build from master.
+#### Awaiting Single results
+
+`downloadArtifact` (Cloud and Server) and `waitForRun` return an RxJava 3
+`Single<T>`. To await a `Single<T>`, add `kotlinx-coroutines-rx3` to your
+application's Gradle dependencies alongside a CircleCI build from master and
+import `kotlinx.coroutines.rx3.await`.
 Resolve CircleCI from JitPack and the coroutine dependency from Maven Central.
 
 ```groovy
@@ -307,6 +332,33 @@ dependencies {
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-rx3:1.11.0'
 }
 ```
+
+```kotlin
+import com.github.unhappychoice.circleci.CircleCIAPIClient
+import com.github.unhappychoice.circleci.CircleCIServerClient
+import com.github.unhappychoice.circleci.v2.response.Artifact
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardOpenOption.CREATE_NEW
+import java.nio.file.StandardOpenOption.WRITE
+import kotlinx.coroutines.rx3.await
+
+suspend fun downloadCloudArtifact(client: CircleCIAPIClient, artifact: Artifact, destination: Path): Long =
+    client.downloadArtifact(artifact) { input ->
+        Files.newOutputStream(destination, CREATE_NEW, WRITE).use { output ->
+            input.copyTo(output)
+        }
+    }.await()
+
+suspend fun downloadServerArtifact(client: CircleCIServerClient, artifact: Artifact, destination: Path): Long =
+    client.downloadArtifact(artifact) { input ->
+        Files.newOutputStream(destination, CREATE_NEW, WRITE).use { output ->
+            input.copyTo(output)
+        }
+    }.await()
+```
+
+Both downloads fail if the destination already exists, including when it is a symbolic link.
 
 ```kotlin
 import com.github.unhappychoice.circleci.CircleCIAPIClientV3
@@ -391,14 +443,21 @@ Reverse-proxy path prefixes are unsupported. The client follows redirects only
 within the same HTTPS origin, and `downloadArtifact` sends the instance token only
 to that origin, dropping it on redirects elsewhere.
 
+Use the Server client from the setup above to find the report across artifact pages.
+
 ```kotlin
+import com.github.unhappychoice.circleci.jobArtifacts
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardOpenOption.CREATE_NEW
 import java.nio.file.StandardOpenOption.WRITE
 
-val page = client.getJobArtifacts("gh/my-org/my-project", "123").blockingSingle()
-val artifact = page.items.first { it.path == "reports/junit.xml" }
+val artifact = client.jobArtifacts("gh/my-org/my-project", "123")
+    .filter { it.path == "reports/junit.xml" }
+    .firstElement()
+    .blockingGet()
+    ?: error("reports/junit.xml not found in any artifact page")
+
 client.downloadArtifact(artifact) { input ->
     Files.newOutputStream(Path.of("junit.xml"), CREATE_NEW, WRITE).use { output ->
         input.copyTo(output)
@@ -407,6 +466,8 @@ client.downloadArtifact(artifact) { input ->
 ```
 
 The download fails if `junit.xml` already exists, including when it is a symbolic link.
+
+For a suspend download, use the same [`Single.await()` dependency and import](#awaiting-single-results).
 
 The [CircleCI Server automation guide](https://circleci.com/docs/guides/server/orchestrate/analyze-pipelines-during-an-incident/)
 documents listing workflow jobs and getting job details. This library tests those

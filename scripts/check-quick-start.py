@@ -1,15 +1,26 @@
-"""Compile the documented 2.1.2 quick starts with JDK 21 and the Gradle wrapper."""
+"""Compile documented Kotlin examples with JDK 21 and the Gradle wrapper."""
 
+import argparse
+import os
 import re
 import subprocess
 from pathlib import Path
+from shutil import copyfile
 from tempfile import TemporaryDirectory
 from textwrap import indent
 
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT_CACHE = ROOT / ".gradle"
-KOTLIN_VERSION = "2.4.21"
+SETTINGS = """\
+pluginManagement {
+    plugins {
+        id 'org.jetbrains.kotlin.jvm' version providers.gradleProperty('kotlin_version').get()
+    }
+}
+
+rootProject.name = 'quick-start'
+"""
 
 
 def code_block(document, heading, language):
@@ -34,22 +45,64 @@ def walkthrough_source(guide):
     return before + "\n" + indent("\n".join(remaining), "    ") + "}" + close
 
 
-def compile_example(name, build_file, build_script, source):
+def compile_example(name, build_file, build_script, source, gradle_options=()):
     print(f"Compiling {name}", flush=True)
     PROJECT_CACHE.mkdir(exist_ok=True)
     with TemporaryDirectory(prefix="quick-start-", dir=PROJECT_CACHE) as directory:
         project = Path(directory)
-        (project / "settings.gradle").write_text("rootProject.name = 'quick-start'\n")
-        plugin = f'plugins {{ id("org.jetbrains.kotlin.jvm") version "{KOTLIN_VERSION}" }}'
+        copyfile(ROOT / "gradle.properties", project / "gradle.properties")
+        (project / "settings.gradle").write_text(SETTINGS)
+        plugin = 'plugins { id("org.jetbrains.kotlin.jvm") }'
         (project / build_file).write_text(f"{plugin}\n\n{build_script}")
         sources = project / "src/main/kotlin"
         sources.mkdir(parents=True)
         (sources / "Main.kt").write_text(source)
-        subprocess.run([ROOT / "gradlew", "--console=plain", "compileKotlin"], cwd=project, check=True)
+        subprocess.run(
+            [ROOT / "gradlew", "--console=plain", *gradle_options, "compileKotlin"],
+            cwd=project,
+            check=True,
+        )
+
+
+def compile_artifact_downloads(readme):
+    heading = "#### Awaiting Single results"
+    version = "0.0.0-docs-test"
+    dependencies = code_block(readme, heading, "groovy").replace("master-SNAPSHOT", version)
+    build_script = (
+        "kotlin { jvmToolchain(21) }\nrepositories { mavenLocal(); mavenCentral() }\n"
+        + dependencies
+    )
+    PROJECT_CACHE.mkdir(exist_ok=True)
+    with TemporaryDirectory(prefix="maven-", dir=PROJECT_CACHE) as repository:
+        repo_option = f"-Dmaven.repo.local={repository}"
+        subprocess.run(
+            [ROOT / "gradlew", "--console=plain", repo_option, "publishToMavenLocal"],
+            cwd=ROOT,
+            env={**os.environ, "JITPACK": "true", "VERSION": version},
+            check=True,
+        )
+        compile_example(
+            "README suspend artifact downloads",
+            "build.gradle",
+            build_script,
+            code_block(readme, heading, "kotlin"),
+            (repo_option,),
+        )
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--artifact-downloads",
+        action="store_true",
+        help="Compile the suspend artifact examples against a local publication.",
+    )
+    args = parser.parse_args()
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    if args.artifact_downloads:
+        compile_artifact_downloads(readme)
+        raise SystemExit
+
     guide = (ROOT / "docs/getting-started.md").read_text(encoding="utf-8")
     compile_example(
         "README",

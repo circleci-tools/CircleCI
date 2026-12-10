@@ -14,36 +14,66 @@ import mockwebserver3.RecordedRequest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotSame
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.spekframework.spek2.Spek
 import retrofit2.HttpException
+import java.util.concurrent.TimeUnit.NANOSECONDS
 import java.util.concurrent.TimeUnit.SECONDS
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 object CircleCIAPIClientV3HttpSpec : Spek({
-    test("the README trigger flow reaches a terminal outcome after an initial 404") {
+    listOf(0, 1).forEach { initialNotFound ->
+        test("the README trigger flow uses the first ended response after $initialNotFound HTTP 404 responses") {
+            MockWebServer().use { server ->
+                server.start()
+                server.enqueue(createdRun())
+                repeat(initialNotFound) { server.enqueue(MockResponse(code = 404)) }
+                server.enqueue(run("ended", "\"succeeded\""))
+                server.enqueue(MockResponse(code = 500))
+                val client = server.client()
+                val created = client.triggerRun(TriggerRunRequest(pipelineId)).blockingSingle()
+
+                val firstStatus = awaitRunVisibility(client, created.data.id, retryDelay = Duration.ZERO)
+                val result = awaitRunCompletion(client, firstStatus, pollInterval = 100.milliseconds, timeout = 5.seconds)
+
+                assertSame(firstStatus, result)
+                assertEquals("succeeded", result.data.attributes.currentOutcome)
+                assertRequest(server.takeRequest(5, SECONDS)!!, "POST", "/api/v3/runs")
+                repeat(initialNotFound + 1) {
+                    assertRequest(server.takeRequest(5, SECONDS)!!, "GET", "/api/v3/runs/$runId")
+                }
+                assertEquals(initialNotFound + 2, server.requestCount)
+            }
+        }
+    }
+
+    test("the README trigger flow waits one polling interval after the first nonterminal response") {
         MockWebServer().use { server ->
             server.start()
             server.enqueue(createdRun())
-            server.enqueue(MockResponse(code = 404))
             server.enqueue(run("queued", "null"))
             server.enqueue(run("ended", "\"succeeded\""))
             val client = server.client()
             val created = client.triggerRun(TriggerRunRequest(pipelineId)).blockingSingle()
-            val id = created.data.id
+            val firstStatus = awaitRunVisibility(client, created.data.id, retryDelay = Duration.ZERO)
+            val pollInterval = 100.milliseconds
+            val startedAt = System.nanoTime()
+            val timedClient = object : CircleCIAPIClientV3 by client {
+                override fun getRun(id: String) = forwardRunPoll(id) {
+                    assertTrue(System.nanoTime() - startedAt >= pollInterval.inWholeNanoseconds)
+                    client.getRun(id)
+                }
+            }
 
-            awaitRunVisibility(client, id, retryDelay = Duration.ZERO)
-            val result = client.waitForRun(id, pollInterval = 5.seconds, timeout = 20.seconds).blockingGet()
+            val result = awaitRunCompletion(timedClient, firstStatus, pollInterval, timeout = 5.seconds)
 
             assertEquals("ended", result.data.attributes.phase)
             assertEquals("succeeded", result.data.attributes.currentOutcome)
-            assertRequest(server.takeRequest(5, SECONDS)!!, "POST", "/api/v3/runs")
-            repeat(3) {
-                assertRequest(server.takeRequest(5, SECONDS)!!, "GET", "/api/v3/runs/$runId")
-            }
-            assertEquals(4, server.requestCount)
+            assertEquals(3, server.requestCount)
         }
     }
 
@@ -226,6 +256,30 @@ object CircleCIAPIClientV3HttpSpec : Spek({
 
             assertEquals("queued", response.data.attributes.phase)
             assertNull(response.data.attributes.currentOutcome)
+        }
+    }
+
+    test("decodes the same run attributes in details and listings") {
+        val createdAt = "2026-11-30T00:00:00Z"
+        val attributes = """
+            {"phase":"ended","current_outcome":"errored","created_at":"$createdAt","number":2147483648,
+             "errors":$diagnosticErrorsJson,"warnings":$diagnosticWarningsJson}
+        """.trimIndent()
+        MockWebServer().use { server ->
+            server.start()
+            val run = """{"id":"$runId","attributes":$attributes}"""
+            server.enqueue(MockResponse(body = """{"data":$run}"""))
+            server.enqueue(MockResponse(body = """{"data":[$run],"page":{}}"""))
+            val client = server.client()
+
+            assertEquals(
+                RunResponse.Attributes("ended", "errored", diagnosticErrors, diagnosticWarnings, createdAt, 2147483648L),
+                client.getRun(runId).blockingSingle().data.attributes
+            )
+            assertEquals(
+                RunListResponse.Attributes("ended", "errored", createdAt, 2147483648L, diagnosticErrors, diagnosticWarnings),
+                client.listProjectRuns(projectId).blockingSingle().data.single().attributes
+            )
         }
     }
 
@@ -530,18 +584,33 @@ private fun projectPage(isFollowed: Boolean, page: String) = MockResponse(
 
 private fun MockWebServer.client() = CircleCIAPIClient("test-token", url("/api/").toString()).clientV3()
 
-// Mirrors the README trigger example. Tests use a zero delay.
-private fun awaitRunVisibility(client: CircleCIAPIClientV3, runId: String, retryDelay: Duration) {
-    val attempts = 5
-    repeat(attempts) { attempt ->
+// Mirror the README trigger example.
+private fun awaitRunVisibility(
+    client: CircleCIAPIClientV3,
+    runId: String,
+    retryDelay: Duration,
+): RunResponse {
+    repeat(4) {
         try {
-            client.getRun(runId).blockingSingle()
-            return
+            return client.getRun(runId).blockingSingle()
         } catch (error: HttpException) {
-            if (error.code() != 404 || attempt == attempts - 1) throw error
+            if (error.code() != 404) throw error
             Thread.sleep(retryDelay.inWholeMilliseconds)
         }
     }
+    return client.getRun(runId).blockingSingle()
+}
+
+private fun awaitRunCompletion(
+    client: CircleCIAPIClientV3,
+    firstStatus: RunResponse,
+    pollInterval: Duration,
+    timeout: Duration,
+): RunResponse {
+    if (firstStatus.data.attributes.phase == "ended") return firstStatus
+    return client.waitForRun(firstStatus.data.id, pollInterval, timeout)
+        .delaySubscription(pollInterval.inWholeNanoseconds, NANOSECONDS)
+        .blockingGet()
 }
 
 private fun createdRun() = MockResponse(

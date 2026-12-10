@@ -16,16 +16,22 @@ From the repository root, run the same Gradle tasks as CI:
 ```
 
 The build treats Kotlin compiler warnings as errors in both production and test code.
-Spotless checks Kotlin formatting and runs ktlint to catch unused imports and
-unnecessary semicolons. Run `./gradlew spotlessCheck` to run these checks on their
-own, or `./gradlew spotlessApply` to apply fixes.
+Spotless checks trailing whitespace and final newlines. The ktlint CLI checks
+consecutive blank lines, unused imports, and unnecessary semicolons using
+`.editorconfig`. Run `./gradlew spotlessCheck` for both checks, or
+`./gradlew spotlessApply` to apply fixes.
 
 On Windows, use `gradlew.bat` in place of `./gradlew`.
 
-Run `python3 scripts/check-quick-start.py` to compile the README quick start and
-all five Getting Started steps with version 2.1.2 in fresh Gradle projects. The
-check uses both documented Gradle DSLs for Getting Started, resolves dependencies
-from Maven Central and JitPack, and needs no API token.
+CI runs `python3 scripts/check-quick-start.py` on pull requests and pushes to
+`master`. Run it locally to compile the README quick start and all five Getting
+Started steps with version 2.1.2 in fresh Gradle projects. The check uses both
+documented Gradle DSLs for Getting Started, resolves dependencies from Maven
+Central and JitPack, and needs no API token.
+
+Run `python3 scripts/check-quick-start.py --artifact-downloads` to compile the
+README's suspend artifact downloads in a standalone Kotlin project against a
+temporary Maven publication of this checkout. This check needs no API token.
 
 The Spek tests live in `src/test/kotlin`. When changing an API method, look for
 the corresponding client spec and mock client there.
@@ -58,3 +64,16 @@ The workflow builds the site for pull requests against `master` and deploys
 from `master`. For the first deployment, select **GitHub Actions** as the
 source under **Settings → Pages**, then run the **Documentation** workflow
 on `master`.
+
+## Check Python scripts
+
+Use the Python 3.12 virtual environment to run the script checks from the
+Documentation workflow:
+
+```sh
+python -m pip install -r requirements-lint.txt
+python -m ruff check scripts
+python -m ruff format --check scripts
+```
+
+Run `python -m ruff format scripts` to apply formatting fixes.

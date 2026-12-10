@@ -17,6 +17,7 @@ import kotlin.time.Duration
  * Both durations must be positive and finite. [timeout] includes queueing and requests.
  * A timeout emits a [java.util.concurrent.TimeoutException]. Request errors, including HTTP 429,
  * are forwarded immediately if they arrive before the deadline. Disposing stops polling.
+ * A response with a missing, null, or blank phase emits an [IllegalStateException].
  * Later reruns may change the observed outcome.
  * The terminal notification (success, error, or timeout) is delivered off the request scheduler,
  * so a blocking subscriber callback cannot hold a poll worker after its request has completed.
@@ -54,7 +55,11 @@ internal fun CircleCIAPIClientV3.waitForRun(
         }
             .subscribeOn(requestScheduler)
             .repeatWhen { completed -> completed.delay(pollInterval.inWholeNanoseconds, NANOSECONDS, timerScheduler) }
-            .filter { it.data.attributes.phase == "ended" }
+            .filter { response ->
+                val phase: String? = response.data.attributes.phase
+                check(!phase.isNullOrBlank()) { "Run $id response must contain a non-blank phase" }
+                phase == "ended"
+            }
             .firstOrError()
             .onErrorResumeNext { error ->
                 Single.error(if (deadlineReached()) timeoutError() else error)
@@ -90,15 +95,19 @@ internal fun <T> withPollStopCondition(pollingStopped: () -> Boolean, action: ()
 
 internal class AsyncV3Client(private val delegate: CircleCIAPIClientV3) : CircleCIAPIClientV3 by delegate {
     override fun getRun(id: String): Observable<RunResponse> {
-        val pollingStopped = RunPollContext.stopConditionFor(id) ?: return delegate.getRun(id)
-        return withPollStopCondition(pollingStopped) { delegate.getRun(id) }
+        val request = delegate.getRun(id)
+        return AsyncObservable(Observable.unsafeCreate { observer ->
+            val pollingStopped = RunPollContext.stopConditionFor(id)
+            if (pollingStopped == null) request.subscribe(observer)
+            else withPollStopCondition(pollingStopped) { request.subscribe(observer) }
+        })
     }
 }
 
 internal class SynchronousV3Client(private val delegate: CircleCIAPIClientV3) : CircleCIAPIClientV3 by delegate {
-    override fun getRun(id: String): Observable<RunResponse> {
-        val pollingStopped = RunPollContext.stopConditionFor(id) ?: return delegate.getRun(id)
-        return Observable.defer {
+    override fun getRun(id: String): Observable<RunResponse> = Observable.defer {
+        val pollingStopped = RunPollContext.stopConditionFor(id) ?: return@defer delegate.getRun(id)
+        Observable.defer {
             if (pollingStopped()) Observable.never() else delegate.getRun(id)
         }.subscribeOn(synchronousPollScheduler)
     }

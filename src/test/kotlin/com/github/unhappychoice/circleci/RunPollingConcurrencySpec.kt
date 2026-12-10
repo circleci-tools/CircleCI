@@ -25,6 +25,72 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 object RunPollingConcurrencySpec : Spek({
+    val modes = listOf("synchronous", "asynchronous")
+    modes.flatMap { mode -> listOf(false, true).map { forwarded -> mode to forwarded } }.forEach { (mode, forwarded) ->
+        val decorator = if (forwarded) "forwarded" else "direct"
+        test("a memoized cold $decorator $mode request uses each wait's deadline") {
+            MockWebServer().use { server ->
+                server.enqueue(queuedRun())
+                server.enqueue(endedRun())
+                server.enqueue(endedRun())
+                server.start()
+                val baseUrl = server.url("/api/").toString()
+                val api = if (mode == "asynchronous") CircleCIAPIClient.async("test-token", baseUrl)
+                else CircleCIAPIClient("test-token", baseUrl)
+                val delegate = api.clientV3()
+                val client = object : CircleCIAPIClientV3 by delegate {
+                    private val requests = mutableMapOf<String, Observable<RunResponse>>()
+
+                    override fun getRun(id: String): Observable<RunResponse> =
+                        requests.getOrPut(id) {
+                            if (forwarded) {
+                                forwardRunPoll(id, Schedulers.single()) { delegate.getRun(String(id.toCharArray())) }
+                            } else {
+                                delegate.getRun(id)
+                            }
+                        }
+                }
+                val id = "run-id"
+                val timers = TestScheduler()
+                val first = client.waitForRun(id, 1.minutes, 1.seconds, Schedulers.trampoline(), timers).test()
+                try {
+                    assertEquals("/api/v3/runs/$id", server.takeRequest(5, SECONDS)?.target)
+                    timers.advanceTimeBy(1, SECONDS)
+                    first.assertFailure(TimeoutException::class.java)
+                } finally {
+                    first.dispose()
+                }
+
+                val second = client.waitForRun(id, 1.minutes, 5.seconds).test()
+                try {
+                    second.awaitDone(5, SECONDS).assertComplete().assertValue { it.data.attributes.phase == "ended" }
+                    assertEquals("/api/v3/runs/$id", server.takeRequest(5, SECONDS)?.target)
+                } finally {
+                    second.dispose()
+                }
+
+                client.getRun(id).test().awaitDone(5, SECONDS).assertComplete().assertValueCount(1)
+                assertEquals("/api/v3/runs/$id", server.takeRequest(5, SECONDS)?.target)
+            }
+        }
+    }
+
+    test("forwarding can resolve a poll by ID identity after a scheduler switch") {
+        val id = "run-id"
+        val subscriptions = TestScheduler()
+        val pollingStopped = { false }
+        val poll = RunPollContext.wrap(id, pollingStopped) { pollId ->
+            Observable.defer {
+                forwardRunPoll(pollId, subscriptions) {
+                    assertTrue(RunPollContext.stopConditionFor(id) === pollingStopped)
+                    Observable.empty()
+                }
+            }.subscribeOn(subscriptions)
+        }.test()
+        subscriptions.triggerActions()
+        poll.assertResult()
+    }
+
     test("concurrent waits repeat and time out while the application single scheduler is blocked") {
         val taskStarted = CountDownLatch(1)
         val releaseTask = CountDownLatch(1)
@@ -92,7 +158,7 @@ object RunPollingConcurrencySpec : Spek({
                     val subscriptions = Schedulers.single()
                     val copyingClient = object : CircleCIAPIClientV3 by delegate {
                         override fun getRun(id: String): Observable<RunResponse> =
-                            forwardRunPoll(id) { delegate.getRun(String(id.toCharArray())) }.subscribeOn(subscriptions)
+                            forwardRunPoll(id, subscriptions) { delegate.getRun(String(id.toCharArray())) }
                     }
                     val queued = CountDownLatch(1)
                     val timers = TestScheduler()

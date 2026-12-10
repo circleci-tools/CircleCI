@@ -1,0 +1,74 @@
+package com.github.unhappychoice.circleci
+
+import com.github.unhappychoice.circleci.v3.response.RunAttributesAdapterFactory
+import com.github.unhappychoice.circleci.v3.response.RunError
+import com.github.unhappychoice.circleci.v3.response.RunListResponse
+import com.github.unhappychoice.circleci.v3.response.RunResponse
+import com.github.unhappychoice.circleci.v3.response.RunWarning
+import com.google.gson.Gson
+import com.google.gson.JsonParser
+import com.google.gson.JsonSyntaxException
+import com.google.gson.reflect.TypeToken
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
+import org.spekframework.spek2.Spek
+
+object RunAttributesAdapterSpec : Spek({
+    val gson = Gson()
+    val createdAt = "2026-01-01T00:00:00Z"
+    val errors = listOf(RunError("config", "Invalid workflow"))
+    val warnings = listOf(RunWarning("config", "Check the configuration"))
+    val json = JsonParser.parseString(
+        """
+        {
+          "phase": "ended",
+          "current_outcome": "errored",
+          "created_at": "$createdAt",
+          "number": 2147483648,
+          "errors": [{"type": "config", "message": "Invalid workflow"}],
+          "warnings": [{"type": "config", "message": "Check the configuration"}]
+        }
+        """.trimIndent()
+    )
+
+    test("round trips detail attributes using the shared wire field names") {
+        val attributes = RunResponse.Attributes("ended", "errored", errors, warnings, createdAt, 2147483648L)
+
+        assertEquals(json, gson.toJsonTree(attributes))
+        assertEquals(attributes, gson.fromJson(json, RunResponse.Attributes::class.java))
+    }
+
+    test("round trips listing attributes using the shared wire field names") {
+        val attributes = RunListResponse.Attributes("ended", "errored", createdAt, 2147483648L, errors, warnings)
+
+        assertEquals(json, gson.toJsonTree(attributes))
+        assertEquals(attributes, gson.fromJson(json, RunListResponse.Attributes::class.java))
+    }
+
+    test("preserves defaults when detail metadata is missing") {
+        val attributes = gson.fromJson("{}", RunResponse.Attributes::class.java)
+
+        assertEquals(RunResponse.Attributes("", null), attributes)
+    }
+
+    test("leaves unrelated response types to Gson") {
+        assertNull(RunAttributesAdapterFactory().create(gson, TypeToken.get(RunError::class.java)))
+    }
+
+    test("rejects listing attributes without a phase") {
+        val error = assertThrows(JsonSyntaxException::class.java) {
+            gson.fromJson("""{"created_at":"$createdAt"}""", RunListResponse.Attributes::class.java)
+        }
+
+        assertEquals("Expected a phase in run listing attributes", error.message)
+    }
+
+    test("rejects listing attributes without a creation timestamp") {
+        val error = assertThrows(JsonSyntaxException::class.java) {
+            gson.fromJson("""{"phase":"ended"}""", RunListResponse.Attributes::class.java)
+        }
+
+        assertEquals("Expected a creation timestamp in run listing attributes", error.message)
+    }
+})

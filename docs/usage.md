@@ -133,8 +133,11 @@ service that deduplicates retries.
 
 ## V3 (`clientV3()`)
 
-`CircleCIAPIClientV3` covers CircleCI Cloud pipeline runs: `triggerRun`, `getRun`,
-`listProjectRuns`, and `listMyRuns`. The
+`CircleCIAPIClientV3` covers CircleCI Cloud projects and pipeline runs. Use
+`listOrganizationProjects` and `listFollowedProjects` to discover projects,
+`triggerRun` to start a run, and `getRun` to read its status. Use
+`listProjectRuns` for a project's runs or `listMyRuns` for the authenticated
+user's runs. The
 [`waitForRun`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/RunPolling.kt)
 extension polls `getRun` until a run ends; see the README's "CircleCI Cloud API v3"
 section for its polling and concurrency behavior.
@@ -162,6 +165,12 @@ Pass `page.next` or `page.prev` as an opaque `cursor` to the same listing method
 CircleCI accepts up to 50 projects per page. A page can contain fewer projects
 than requested, so use a null `page.next` to detect the last page.
 See the [CircleCI API v3 projects reference](https://circleci.com/docs/api/v3#projects).
+
+Both run listing methods return `RunListResponse` with run summaries in
+`data`. To continue a run listing, pass its own `page.next` as `cursor` to
+the same method, keeping the page size and project ID, if applicable. In the
+example, each project's run listing has a cursor separate from the project
+listing's cursor.
 
 ### Reading VCS refs on master
 
@@ -201,8 +210,7 @@ of SSH key operations.
 ### Trigger and rerun sunset
 
 The routes below return HTTP 410 Gone starting **February 1, 2027**, on
-CircleCI Cloud and CircleCI Server. On Cloud, use API v3. The Server API v2
-replacements also work on Cloud.
+CircleCI Cloud and CircleCI Server. Use API v3 on Cloud and API v2 on Server.
 
 The sunset applies to the listed POST routes. The GET methods
 `getProjectBuilds` and `getBranchBuilds` use the same paths as the build
@@ -210,13 +218,23 @@ triggers and are outside the sunset.
 
 | Retiring operation | Legacy client methods | Cloud replacement | Server replacement |
 | --- | --- | --- | --- |
-| Trigger a build (project route or `/tree/{branch}`) | `triggerNewBuild`, `triggerNewBuildWithBranch` on both clients | `clientV3().triggerRun()` (`POST /api/v3/runs`) | `triggerPipelineRun()` on the Server client (`POST /api/v2/project/{provider}/{organization}/{project}/pipeline/run`) |
-| Trigger a pipeline (`/build`) | `CircleCIAPIClientV1_1.triggerPipeline` | `clientV3().triggerRun()` | `triggerPipelineRun()` on the Server client |
+| Trigger a build (project route or `/tree/{branch}`) | `triggerNewBuild`, `triggerNewBuildWithBranch` on both clients | `clientV3().triggerRun()` (`POST /api/v3/runs`) | `triggerNewPipeline(projectSlug, request)` on the Server client (`POST /api/v2/project/{project-slug}/pipeline`) |
+| Trigger a pipeline (`/build`) | `CircleCIAPIClientV1_1.triggerPipeline` | `clientV3().triggerRun()` | `triggerNewPipeline(projectSlug, request)` on the Server client |
 | Retry a build (`/{build-num}/retry`) | `retryBuild` on both clients | `POST /api/v3/workflows/{workflow-id}/rerun` | `rerunWorkflow()` on the Server client (`POST /api/v2/workflow/{workflow-id}/rerun`) |
 | Rerun with SSH (`/{build-num}/ssh` on V1 and V1.1) | No client method for these paths | Same v3 rerun endpoint with `is_ssh_enabled: true` and job IDs in `jobs` | `rerunWorkflow()` with `RerunWorkflowRequest(enableSsh = true, jobs = listOf(jobId))` |
 
-For a trigger, provide a pipeline definition ID and use matching branch or tag
-references for the config and checkout. For a rerun, use the workflow ID.
+On Cloud, pass the pipeline definition ID as the `pipelineId` argument to
+`TriggerRunRequest` when calling `triggerRun()`. Use matching branch or tag
+refs for config and checkout when they use the same repository. GitHub OAuth
+and Bitbucket OAuth projects also require the project UUID as the `projectId`
+argument to `triggerRun()`.
+
+On Server, pass the project slug and a `TriggerNewPipelineRequest` to
+`triggerNewPipeline()`. To select a ref, set the top-level `branch` or `tag`
+field. Pass any pipeline parameters in the top-level `parameters` field. See the
+[CircleCI Server trigger endpoint](https://circleci.com/docs/api/v2/#operation/triggerPipeline).
+
+For a rerun, use the workflow ID.
 For an SSH rerun, also supply the IDs of the jobs to rerun. When present in a
 legacy build summary, these IDs are available as `build.workflows?.workflowId`
 and `build.workflows?.jobId`. The legacy
@@ -271,6 +289,11 @@ The `workflowJobs`, `jobTests`, and `jobArtifacts` extensions work with V2 clien
 for CircleCI Cloud and Server. Each subscription starts at the first page and
 emits individual items in API order through a backpressure-aware `Flowable`.
 The listing fetches pages sequentially and cancellation stops the scan.
+Each subscription allows up to 1,000 pages by default, including the first page
+and any empty pages. Pass a positive `maxPages` to override the limit. If demand
+requires another page after the limit is reached, the stream signals an
+`IllegalStateException` before fetching it. A final page at the limit completes
+normally.
 
 Use `firstElement()` after filtering to stop at the first matching artifact.
 

@@ -36,6 +36,8 @@ import com.github.unhappychoice.circleci.v2.response.URLOrbAllowListEntry
 import com.github.unhappychoice.circleci.v2.response.URLOrbAllowListEntryAcknowledgment
 import com.github.unhappychoice.circleci.v2.response.URLOrbAllowListEntryList
 import com.github.unhappychoice.circleci.v2.response.User
+import com.github.unhappychoice.circleci.v2.response.Webhook
+import com.github.unhappychoice.circleci.v2.response.WebhookScope
 import com.google.gson.JsonNull
 import com.google.gson.JsonParser
 import com.google.gson.JsonSyntaxException
@@ -839,14 +841,43 @@ object CircleCIAPIClientV2HttpSpec : Spek({
             }
         }
 
-        test("decodes sources and absent optional fields in list items") {
+        test("decodes list items and forwards an opaque pipeline definition page token") {
             val partial = """{"config_source":{"file_path":".circleci/managed.yml"},"checkout_source":null}"""
-            val page = """{"items":[$response,$partial],"next_page_token":"next-page"}"""
-            withResponse(page, "GET", path) { client ->
-                val result = client.listPipelineDefinitions("project-id", null).blockingSingle()
+            val token = "next +/=%"
+            MockWebServer().use { server ->
+                server.start()
+                server.enqueue(MockResponse(body = """{"items":[$response],"next_page_token":"$token"}"""))
+                server.enqueue(MockResponse(body = """{"items":[$partial],"next_page_token":null}"""))
+                val client = CircleCIAPIClient("test-token").clientV2(server.url("/api/v2/").toString())
+
+                val firstPage = client.listPipelineDefinitions("project-id").blockingSingle()
+                assertEquals(listOf(expected), firstPage.items)
+                assertEquals(token, firstPage.nextPageToken)
+
+                val lastPage = client.listPipelineDefinitions("project-id", firstPage.nextPageToken).blockingSingle()
                 val managedConfig = PipelineDefinition.ConfigSource(filePath = ".circleci/managed.yml")
-                assertEquals(listOf(expected, PipelineDefinition(configSource = managedConfig)), result.items)
-                assertEquals("next-page", result.nextPageToken)
+                assertEquals(listOf(PipelineDefinition(configSource = managedConfig)), lastPage.items)
+                assertNull(lastPage.nextPageToken)
+
+                val firstRequest = requireNotNull(server.takeRequest(1, SECONDS))
+                assertEquals("GET", firstRequest.method)
+                assertEquals("/api/v2$path", firstRequest.target)
+                assertEquals("test-token", firstRequest.headers["Circle-Token"])
+                assertEquals("application/json", firstRequest.headers["Accept"])
+                assertEquals("application/json", firstRequest.headers["Content-Type"]?.substringBefore(';'))
+                val lastRequest = requireNotNull(server.takeRequest(1, SECONDS))
+                assertEquals("GET", lastRequest.method)
+                assertEquals("/api/v2$path?page-token=next%20%2B%2F%3D%25", lastRequest.target)
+            }
+        }
+
+        test("listing pipeline definitions exposes the status and body when access is forbidden") {
+            val body = """{"message":"Forbidden"}"""
+            withResponse(body, "GET", path, status = 403) { client ->
+                client.listPipelineDefinitions("project-id").test()
+                    .assertNoValues().assertNotComplete().assertError { error ->
+                        error is HttpException && error.code() == 403 && error.response()?.errorBody()?.string() == body
+                    }
             }
         }
     }
@@ -1028,6 +1059,57 @@ object CircleCIAPIClientV2HttpSpec : Spek({
                 UpdateTriggerRequest(eventPreset = "all-pushes", disabled = false),
                 """{"event_preset":"all-pushes","disabled":false}"""
             )
+        }
+    }
+
+    test("retrieves a webhook by ID and decodes its settings") {
+        val response = """
+            {
+              "id": "webhook-id",
+              "name": "Build notifications",
+              "url": "https://example.com/webhook",
+              "created_at": "2026-01-01T00:00:00Z",
+              "updated_at": "2026-01-02T00:00:00Z",
+              "signing_secret": "********",
+              "scope": {"type": "project", "id": "project-id"},
+              "events": ["workflow-completed", "job-completed"],
+              "is_enabled": false,
+              "verify_tls": true,
+              "auto_disabled_at": "2026-01-02T00:00:00Z"
+            }
+        """.trimIndent()
+        val expected = Webhook(
+            id = "webhook-id",
+            name = "Build notifications",
+            url = "https://example.com/webhook",
+            createdAt = "2026-01-01T00:00:00Z",
+            updatedAt = "2026-01-02T00:00:00Z",
+            signingSecret = "********",
+            scope = WebhookScope("project", "project-id"),
+            events = listOf("workflow-completed", "job-completed"),
+            isEnabled = false,
+            verifyTls = true,
+            autoDisabledAt = "2026-01-02T00:00:00Z"
+        )
+        withResponse(response, "GET", "/webhook/webhook-id") { client ->
+            client.getWebhookById("webhook-id").test().assertResult(expected)
+        }
+    }
+
+    test("rejects a webhook response with an invalid events field") {
+        val response = """{"id":"webhook-id","events":"workflow-completed"}"""
+        withResponse(response, "GET", "/webhook/webhook-id") { client ->
+            client.getWebhookById("webhook-id").test().assertFailure(JsonSyntaxException::class.java)
+        }
+    }
+
+    test("exposes the status and response body when a webhook is not found") {
+        val response = """{"message":"Webhook not found"}"""
+        withResponse(response, "GET", "/webhook/missing-id", 404) { client ->
+            client.getWebhookById("missing-id").test().assertNoValues().assertNotComplete().assertError { error ->
+                error is HttpException && error.code() == 404 &&
+                    error.response()?.errorBody()?.string() == response
+            }
         }
     }
 

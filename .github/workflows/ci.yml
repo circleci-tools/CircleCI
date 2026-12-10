@@ -77,6 +77,10 @@ jobs:
           disable_file_fixes: true
           fail_ci_if_error: false
 
+      - name: Compile the quick-start examples
+        if: github.event_name == 'pull_request' || github.ref == 'refs/heads/master'
+        run: python3 scripts/check-quick-start.py
+
   release:
     needs: test
     if: github.event_name == 'push' && github.ref_type == 'tag' && github.event.deleted == false
