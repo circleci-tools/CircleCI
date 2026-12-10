@@ -427,9 +427,18 @@ Reverse-proxy path prefixes are unsupported. The client follows redirects only
 within the same HTTPS origin, and `downloadArtifact` sends the instance token only
 to that origin, dropping it on redirects elsewhere.
 
+Use the Server client from the setup above to find the report across artifact pages.
+
 ```kotlin
-val page = client.getJobArtifacts("gh/my-org/my-project", "123").blockingSingle()
-val artifact = page.items.first { it.path == "reports/junit.xml" }
+import com.github.unhappychoice.circleci.jobArtifacts
+import java.io.File
+
+val artifact = client.jobArtifacts("gh/my-org/my-project", "123")
+    .filter { it.path == "reports/junit.xml" }
+    .firstElement()
+    .blockingGet()
+    ?: error("reports/junit.xml not found in any artifact page")
+
 client.downloadArtifact(artifact) { input ->
     File("junit.xml").outputStream().use { output -> input.copyTo(output) }
 }.blockingGet()
