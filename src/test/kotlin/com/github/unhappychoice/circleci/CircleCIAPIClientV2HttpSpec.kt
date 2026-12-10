@@ -791,6 +791,24 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         }
     }
 
+    test("gets the first page of context restrictions without a page token") {
+        val body = """{"items":[],"next_page_token":null}"""
+        withResponse(body, "GET", "/context/context-id/restrictions") { client ->
+            val result = client.getContextRestrictions("context-id").blockingSingle()
+            assertEquals(ContextProjectRestrictionsList(emptyList(), nextPageToken = null), result)
+        }
+    }
+
+    test("exposes the HTTP status and body when context restrictions are forbidden") {
+        val body = """{"message":"Forbidden"}"""
+        withResponse(body, "GET", "/context/context-id/restrictions", status = 403) { client ->
+            client.getContextRestrictions("context-id").test()
+                .assertNoValues().assertNotComplete().assertError { error ->
+                    error is HttpException && error.code() == 403 && error.response()?.errorBody()?.string() == body
+                }
+        }
+    }
+
     group("creates context restrictions") {
         val path = "/context/context-id/restrictions"
         val id = "497f6eca-6276-4993-bfeb-53cbbbba6f08"
