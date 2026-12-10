@@ -22,10 +22,10 @@ object LegacyHerokuKeyHttpSpec : Spek({
   val key = "dummy-key +&=%"
 
   fun checkEndpoint(version: String, addHerokuKey: (CircleCIAPIClient, String) -> Completable) {
-    val path = "/api/$version/user/heroku-key"
+    val path = "/user/heroku-key"
 
     listOf(200, 204).forEach { status ->
-      test("POST $path completes for an empty HTTP $status response") {
+      test("$version POST $path completes for an empty HTTP $status response") {
         MockWebServer().use { server ->
           server.start()
           server.enqueue(MockResponse(code = status))
