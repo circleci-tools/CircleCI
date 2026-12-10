@@ -70,9 +70,14 @@ internal class AsyncCallQueue(dispatcher: Dispatcher? = null) {
     ) : Call by call {
         private val executed = AtomicBoolean()
         private val requestHost = call.request().url.host
+        @Volatile
+        private var canceled = false
         private var pendingStart: (() -> Unit)? = null
 
         override fun isExecuted(): Boolean = executed.get()
+
+        // Retrofit uses this state to suppress failures. Transport timeouts must still reach the subscriber.
+        override fun isCanceled(): Boolean = canceled
 
         override fun execute(): Response {
             check(executed.compareAndSet(false, true)) { "Already Executed" }
@@ -101,7 +106,7 @@ internal class AsyncCallQueue(dispatcher: Dispatcher? = null) {
 
         override fun cancel() {
             synchronized(enqueueLock) {
-                call.cancel()
+                cancelTransport()
                 pendingStart?.let { start ->
                     removePending(requestHost, start)
                     start()
@@ -112,11 +117,16 @@ internal class AsyncCallQueue(dispatcher: Dispatcher? = null) {
         override fun clone(): Call = QueuedCall(call.clone(), pollingStopped)
 
         private fun shouldSkip(): Boolean {
-            if (call.isCanceled()) return true
+            if (canceled) return true
             if (pollingStopped?.invoke() != true) return false
-            // Retrofit ignores failures for canceled calls. The poll owns the timeout notification.
-            call.cancel()
+            // The poll owns the deadline notification when admission expires.
+            cancelTransport()
             return true
+        }
+
+        private fun cancelTransport() {
+            canceled = true
+            call.cancel()
         }
 
         private fun notifyCanceled(callback: Callback) {
