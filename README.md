@@ -179,7 +179,8 @@ independently.
 
 When a custom V3 client decorator defers its delegate call to another scheduler
 and reconstructs the run ID, use `forwardRunPoll` to carry the current poll's
-deadline and admission limits. Capture the poll before switching schedulers:
+deadline and admission limits. Pass the scheduler to the helper so it resolves
+the poll for each subscription, including when the decorator reuses a cold source:
 
 ```kotlin
 import com.github.unhappychoice.circleci.CircleCIAPIClientV3
@@ -189,8 +190,7 @@ import io.reactivex.rxjava3.schedulers.Schedulers
 fun decorate(delegate: CircleCIAPIClientV3): CircleCIAPIClientV3 =
     object : CircleCIAPIClientV3 by delegate {
         override fun getRun(id: String) =
-            forwardRunPoll(id) { delegate.getRun(String(id.toCharArray())) }
-                .subscribeOn(Schedulers.io())
+            forwardRunPoll(id, Schedulers.io()) { delegate.getRun(String(id.toCharArray())) }
     }
 ```
 
