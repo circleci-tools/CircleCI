@@ -29,6 +29,10 @@ Started steps with version 2.1.2 in fresh Gradle projects. The check uses both
 documented Gradle DSLs for Getting Started, resolves dependencies from Maven
 Central and JitPack, and needs no API token.
 
+Run `python3 scripts/check-quick-start.py --artifact-downloads` to compile the
+README's suspend artifact downloads in a standalone Kotlin project against a
+temporary Maven publication of this checkout. This check needs no API token.
+
 The Spek tests live in `src/test/kotlin`. When changing an API method, look for
 the corresponding client spec and mock client there.
 
