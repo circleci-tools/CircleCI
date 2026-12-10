@@ -121,9 +121,19 @@ object PipelineValuesSpec : Spek({
         }
     }
 
-    test("serializes pipeline values under the values field") {
+    test("serializes pipeline values as a flat object") {
         val json = PipelineValuesAdapter().toJson(PipelineValues(mapOf("replicas" to 2)))
-        assertEquals("""{"values":{"replicas":2}}""", json)
+        assertEquals("""{"replicas":2}""", json)
+    }
+
+    test("round-trips root keys and integers beyond the Long range") {
+        val adapter = PipelineValuesAdapter()
+        val json = """{"replicas":2,"values":{"marker":true},"large":9223372036854775808}"""
+        val decoded = adapter.fromJson(json)
+        val encoded = adapter.toJson(decoded)
+
+        assertEquals(json, encoded)
+        assertEquals(decoded, adapter.fromJson(encoded))
     }
 
     test("getPipelineValuesById reports malformed JSON as a decoding error") {
