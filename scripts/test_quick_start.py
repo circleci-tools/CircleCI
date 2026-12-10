@@ -35,8 +35,11 @@ class QuickStartTest(unittest.TestCase):
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 copyfile(ROOT / name, destination)
             (project / "gradle.properties").write_text(properties)
-            script = str(project / "scripts/check-quick-start.py")
-            with patch("sys.argv", [script]), patch("subprocess.run", side_effect=inspect_build):
-                runpy.run_path(script, run_name="__main__")
+            script = project / "scripts/check-quick-start.py"
+            with (
+                patch("sys.argv", [str(script)]),
+                patch("subprocess.run", side_effect=inspect_build),
+            ):
+                runpy.run_path(str(script), run_name="__main__")
 
         self.assertEqual(build_files, ["build.gradle", "build.gradle", "build.gradle.kts"])
