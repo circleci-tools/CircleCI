@@ -133,11 +133,11 @@ object CoroutineExtensionsSpec : Spek({
         }
     }
 
-    test("await removes cancelled subscriptions while all workers are busy and runs queued live calls") {
+    test("await cancels queued and active subscriptions while all workers are busy") {
         val capacity = 8
         val callCount = capacity + 2
         val responsePermits = Semaphore(0)
-        val workers = ConcurrentHashMap.newKeySet<Thread>()
+        val workers = ConcurrentHashMap<Int, Thread>()
         MockWebServer().use { server ->
             server.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
@@ -150,7 +150,7 @@ object CoroutineExtensionsSpec : Spek({
             runBlocking {
                 val calls = List(callCount) { index ->
                     async(start = CoroutineStart.UNDISPATCHED) {
-                        val call = client.getMe().doOnSubscribe { workers.add(Thread.currentThread()) }
+                        val call = client.getMe().doOnSubscribe { workers[index] = Thread.currentThread() }
                         if (index % 2 == 0) {
                             assertEquals("octocat", call.await().login)
                         } else {
@@ -161,7 +161,7 @@ object CoroutineExtensionsSpec : Spek({
                 try {
                     repeat(capacity) { assertEquals("GET", server.takeRequest(5, SECONDS)?.method) }
                     assertNull(server.takeRequest(250, MILLISECONDS))
-                    assertEquals(capacity, workers.size)
+                    assertEquals(capacity, workers.values.toSet().size)
 
                     val queue = awaitExecutor.queue
                     val liveQueuedCount = callCount - capacity
@@ -178,11 +178,12 @@ object CoroutineExtensionsSpec : Spek({
                         assertEquals(liveQueuedCount, queue.size)
                     }
 
-                    responsePermits.release()
+                    val activeIndex = workers.keys.first()
+                    calls[activeIndex].cancelAndJoin()
                     assertEquals("GET", server.takeRequest(5, SECONDS)?.method)
-                    responsePermits.release(callCount - 1)
-                    withTimeout(5_000) { calls.awaitAll() }
-                    assertEquals(capacity, workers.size)
+                    responsePermits.release(callCount)
+                    withTimeout(5_000) { calls.filterIndexed { index, _ -> index != activeIndex }.awaitAll() }
+                    assertEquals(capacity, workers.values.toSet().size)
                 } finally {
                     responsePermits.release(callCount)
                 }
