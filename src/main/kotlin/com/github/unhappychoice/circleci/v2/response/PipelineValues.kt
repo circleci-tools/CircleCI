@@ -22,10 +22,5 @@ internal class PipelineValuesAdapter : TypeAdapter<PipelineValues>() {
         return PipelineValues(parameters.read(reader))
     }
 
-    override fun write(writer: JsonWriter, value: PipelineValues) {
-        writer.beginObject()
-        writer.name("values")
-        parameters.write(writer, value.values)
-        writer.endObject()
-    }
+    override fun write(writer: JsonWriter, value: PipelineValues) = parameters.write(writer, value.values)
 }
