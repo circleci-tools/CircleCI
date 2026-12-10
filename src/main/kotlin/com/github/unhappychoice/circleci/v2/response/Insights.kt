@@ -123,7 +123,7 @@ data class WorkflowSummary(
     data class Trends(
         @SerializedName("total_runs") val totalRuns: Float,
         @SerializedName("failed_runs") val failedRuns: Float,
-        @SerializedName("successful_runs") val successfulRuns: Float,
+        @SerializedName("successful_runs") val successfulRuns: Float?,
         @SerializedName("success_rate") val successRate: Float,
         val throughput: Float,
         @SerializedName("mttr") val mttr: Float,
