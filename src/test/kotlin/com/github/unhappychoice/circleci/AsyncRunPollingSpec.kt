@@ -30,6 +30,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit.SECONDS
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
@@ -111,6 +112,33 @@ object AsyncRunPollingSpec : Spek({
                 assertEquals(2, server.requestCount)
             } finally {
                 wait.dispose()
+            }
+        }
+    }
+
+    mapOf(
+        "omitted" to "{}",
+        "null" to """{"phase":null}""",
+        "empty" to """{"phase":""}""",
+        "whitespace-only" to """{"phase":"   "}"""
+    ).forEach { (name, attributes) ->
+        test("async polling fails after one request when the run phase is $name") {
+            MockWebServer().use { server ->
+                server.dispatcher = object : Dispatcher() {
+                    override fun dispatch(request: RecordedRequest): MockResponse =
+                        MockResponse(body = """{"data":{"id":"run-id","attributes":$attributes}}""")
+                }
+                server.start()
+                val client = CircleCIAPIClient.async("test-token", server.url("/api/").toString()).clientV3()
+                val wait = client.waitForRun("run-id", 100.milliseconds, 2.seconds).test()
+                try {
+                    wait.awaitDone(5, SECONDS).assertError {
+                        it is IllegalStateException && it.message == "Run run-id response must contain a non-blank phase"
+                    }.assertNoValues()
+                    assertEquals(1, server.requestCount)
+                } finally {
+                    wait.dispose()
+                }
             }
         }
     }
