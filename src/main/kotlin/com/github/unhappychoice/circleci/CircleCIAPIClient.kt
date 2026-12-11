@@ -229,12 +229,16 @@ class CircleCIAPIClient private constructor(
     authenticatedClient("Authorization", "Basic ${encodedToken(headerToken())}")
   }
   internal val okHttpV2 by lazy {
-    val client = authenticatedClient(CIRCLE_TOKEN_HEADER, headerToken())
-    if (asynchronous) client.newBuilder().apply {
-      interceptors().add(0, ::encodeRequestBody)
-    }.build() else client
+    authenticatedClient(CIRCLE_TOKEN_HEADER, headerToken()).withAsyncRequestEncoding()
   }
-  private val okHttpV3 by lazy { authenticatedClient("Authorization", "Bearer ${headerToken()}") }
+  private val okHttpV3 by lazy {
+    authenticatedClient("Authorization", "Bearer ${headerToken()}").withAsyncRequestEncoding()
+  }
+
+  private fun OkHttpClient.withAsyncRequestEncoding(): OkHttpClient =
+    if (asynchronous) newBuilder().apply {
+      interceptors().add(0, ::encodeRequestBody)
+    }.build() else this
 
   private fun headerToken(): String {
     require(token.all { it == '\t' || it in ' '..'~' }) {
@@ -296,7 +300,7 @@ class CircleCIAPIClient private constructor(
   private fun retrofitV3(baseUrl: String): Retrofit = Retrofit.Builder()
     .callFactory(apiCalls(okHttpV3))
     .baseUrl(baseUrl)
-    .addConverterFactory(GsonConverterFactory.create())
+    .addConverterFactory(GsonConverterFactory.create().withAsyncStreaming())
     .addCallAdapterFactory(callAdapterFactory)
     .build()
 
@@ -335,7 +339,10 @@ class CircleCIAPIClient private constructor(
         JsonDeserializer<OffsetDateTime> { json, _, _ -> OffsetDateTime.parse(json.asString) }
       )
       .create()
-  ).let { if (asynchronous) it.withStreaming() else it }
+  ).withAsyncStreaming()
+
+  private fun GsonConverterFactory.withAsyncStreaming(): GsonConverterFactory =
+    if (asynchronous) withStreaming() else this
 }
 
 private const val CIRCLE_TOKEN_HEADER = "Circle-Token"
