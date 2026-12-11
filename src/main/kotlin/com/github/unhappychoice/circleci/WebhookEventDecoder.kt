@@ -75,20 +75,20 @@ private fun JsonObject.job() = requiredObject("job").run {
 }
 
 private fun JsonObject.requiredText(key: String): String =
-    optionalText(key)?.takeIf(String::isNotBlank) ?: invalidField(key)
+    optionalText(key)?.takeIf(String::isNotBlank) ?: throw invalidField(key)
 
 private fun JsonObject.optionalText(key: String): String? = presentValue(key)?.let { value ->
-    if (value.isJsonPrimitive && value.asJsonPrimitive.isString) value.asString else invalidField(key)
+    if (value.isJsonPrimitive && value.asJsonPrimitive.isString) value.asString else throw invalidField(key)
 }
 
 private fun JsonObject.requiredNumber(key: String): Long =
     get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }
-        ?.asString?.toLongOrNull() ?: invalidField(key)
+        ?.let { it.asString.toLongOrNull() } ?: throw invalidField(key)
 
-private fun JsonObject.requiredObject(key: String): JsonObject = optionalObject(key) ?: invalidField(key)
+private fun JsonObject.requiredObject(key: String): JsonObject = optionalObject(key) ?: throw invalidField(key)
 
 private fun JsonObject.optionalObject(key: String): JsonObject? = presentValue(key)?.let {
-    if (it.isJsonObject) it.asJsonObject else invalidField(key)
+    if (it.isJsonObject) it.asJsonObject else throw invalidField(key)
 }
 
 private fun JsonObject.presentValue(key: String): JsonElement? = get(key)?.takeUnless { it.isJsonNull }
@@ -96,4 +96,4 @@ private fun JsonObject.presentValue(key: String): JsonElement? = get(key)?.takeU
 private fun JsonObject.metadata(key: String): Map<String, Any?>? =
     optionalObject(key)?.let { webhookGson.fromJson(it, metadataType) }
 
-private fun invalidField(key: String): Nothing = throw JsonParseException("Invalid webhook field: $key")
+private fun invalidField(key: String) = JsonParseException("Invalid webhook field: $key")

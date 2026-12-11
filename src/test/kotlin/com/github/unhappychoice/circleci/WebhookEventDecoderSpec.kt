@@ -69,6 +69,9 @@ object WebhookEventDecoderSpec : Spek({
         val body = payload("workflow-completed", """"vcs":{}""").decodeToString()
         listOf(
             body.replace("\"status\":\"failed\",", ""), body.replace("\"failed\"", "false"),
+            body.replace("\"failed\"", "{}"),
+            body.replace("\"number\":130,", ""),
+            body.replace("\"number\":130", "\"number\":null"),
             body.replace("\"number\":130", "\"number\":\"130\""),
             body.replace("\"number\":130", "\"number\":130.5"),
             body.replace("\"vcs\":{}", "\"vcs\":[]")
