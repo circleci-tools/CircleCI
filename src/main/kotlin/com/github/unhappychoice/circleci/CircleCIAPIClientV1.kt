@@ -234,7 +234,7 @@ interface CircleCIAPIClientV1 : LegacyRequests {
    * Adds your Heroku API key to CircleCI, takes apikey as form param name.
    */
   @FormUrlEncoded
-  @POST("user/heroku-key")
+  @POST("/user/heroku-key")
   fun addHerokuKey(@Field("apikey") apikey: String): Completable
 
   /**
