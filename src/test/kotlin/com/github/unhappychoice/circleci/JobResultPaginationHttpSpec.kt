@@ -49,6 +49,21 @@ object JobResultPaginationHttpSpec : Spek({
         }
     }
 
+    test("signals an exhausted page budget after delivering the last requested item") {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(page("""{"name":"build"}""", "next"))
+            server.enqueue(MockResponse(code = 503))
+
+            server.client().workflowJobs("workflow-id", maxPages = 1).map { it.name }
+                .test(1).awaitDone(5, SECONDS)
+                .assertFailure(IllegalStateException::class.java, "build")
+                .assertError { it.message == "Job result pagination exceeded the page budget of 1" }
+
+            assertEquals(1, server.requestCount)
+        }
+    }
+
     test("rejects a non-positive page budget without fetching a page") {
         MockWebServer().use { server ->
             server.start()
@@ -65,12 +80,14 @@ object JobResultPaginationHttpSpec : Spek({
         test("rejects repeated continuation tokens (${returnedTokens.joinToString(" -> ")})") {
             MockWebServer().use { server ->
                 server.start()
-                returnedTokens.forEach { server.enqueue(page("", it)) }
+                tokens.forEach { server.enqueue(page("", it)) }
+                server.enqueue(page("""{"name":"build"}""", tokens.first()))
                 server.enqueue(MockResponse(code = 503))
 
-                server.client().workflowJobs("workflow-id")
-                    .test().awaitDone(5, SECONDS)
-                    .assertFailure(IllegalStateException::class.java)
+                server.client().workflowJobs("workflow-id").map { it.name }
+                    .test(1).awaitDone(5, SECONDS)
+                    .assertFailure(IllegalStateException::class.java, "build")
+                    .assertError { it.message == "Repeated continuation token during job result pagination" }
 
                 val path = "/api/v2/workflow/workflow-id/job"
                 assertEquals(path, server.takeRequest(1, SECONDS)?.target)

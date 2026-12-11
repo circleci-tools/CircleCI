@@ -48,23 +48,25 @@ private fun <Page : Any, Item : Any> paginate(
         val usedTokens = mutableSetOf<String>()
         var pagesFetched = 0
         var pageToken: String? = null
-        do {
+        while (true) {
             while (demand.get() == 0L) demandChanged.receive()
             ensureActive()
-            check(pageToken == null || usedTokens.add(pageToken)) {
-                "Repeated continuation token during job result pagination"
-            }
-            check(pagesFetched < maxPages) {
-                "Job result pagination exceeded the page budget of $maxPages"
-            }
             val (items, nextPageToken) = unpack(fetch(pageToken).await())
             pagesFetched++
             items.forEach { item ->
                 send(item)
                 demand.updateAndGet { if (it == Long.MAX_VALUE) it else it - 1 }
             }
+            if (nextPageToken == null) break
+            ensureActive()
+            check(usedTokens.add(nextPageToken)) {
+                "Repeated continuation token during job result pagination"
+            }
+            check(pagesFetched < maxPages) {
+                "Job result pagination exceeded the page budget of $maxPages"
+            }
             pageToken = nextPageToken
-        } while (pageToken != null)
+        }
     }.doOnRequest { count ->
         if (count > 0) {
             demand.getAndUpdate { it.coerceAtMost(Long.MAX_VALUE - count) + count }
