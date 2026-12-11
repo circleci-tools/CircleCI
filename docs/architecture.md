@@ -40,6 +40,13 @@ interfaces describe the legacy endpoints behind the deprecated accessors.
    [`v3/request`](https://github.com/circleci-tools/CircleCI/tree/master/src/main/kotlin/com/github/unhappychoice/circleci/v3/request)
    and [`v3/response`](https://github.com/circleci-tools/CircleCI/tree/master/src/main/kotlin/com/github/unhappychoice/circleci/v3/response).
 
+Across all API versions, the shared HTTP client retains at most the first 64 KiB
+of each non-2xx response body, after any transparent gzip decoding, and closes
+the original body before Retrofit buffers the retained bytes. The received HTTP
+status and headers are preserved. `HttpException.response()?.errorBody()`
+contains the complete body within that limit and may contain partial JSON or
+text when the body is larger.
+
 ## Where to make changes
 
 For a v2 endpoint change, start with the public method and follow any

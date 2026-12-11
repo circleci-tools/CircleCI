@@ -78,6 +78,40 @@ object AuthenticatedTransportSpec : Spek({
     checkErrorResponse("/api/v1.1/me", "Basic dGVzdC10b2tlbjo=") { it.client1_1().getMe().blockingSingle() }
     checkErrorResponse("/api/v3/runs/run-id", "Bearer test-token") { it.clientV3().getRun("run-id").blockingSingle() }
 
+    test("V2 retains only the first 64 KiB of a chunked HTTP error") {
+        MockWebServer().use { origin ->
+            origin.start()
+            val prefix = "é".repeat(32 * 1024)
+            origin.enqueue(MockResponse.Builder()
+                .code(502)
+                .addHeader("X-Request-Id", "test-id")
+                .chunkedBody(prefix + "discarded".repeat(32 * 1024), 4096)
+                .build())
+            val client = CircleCIAPIClient("test-token", origin.url("/api/").toString(), OkHttpClient())
+
+            val error = assertThrows(HttpException::class.java) { client.clientV2().getMe().blockingSingle() }
+            val response = requireNotNull(error.response())
+            assertEquals(502, error.code())
+            assertEquals("test-id", response.headers()["X-Request-Id"])
+            assertEquals(prefix, response.errorBody()?.string())
+        }
+    }
+
+    test("V2 preserves the complete JSON body and content type of a small HTTP error") {
+        MockWebServer().use { origin ->
+            origin.start()
+            val json = """{"message":"Forbidden"}"""
+            origin.enqueue(MockResponse(code = 403, headers = headersOf("Content-Type", "application/json"), body = json))
+            val client = CircleCIAPIClient("test-token", origin.url("/api/").toString(), OkHttpClient())
+
+            val error = assertThrows(HttpException::class.java) { client.clientV2().getMe().blockingSingle() }
+            val body = requireNotNull(error.response()?.errorBody())
+            assertEquals(403, error.code())
+            assertEquals("application/json", body.contentType().toString())
+            assertEquals(json, body.string())
+        }
+    }
+
     test("V2 removes the token from cached response requests") {
         val directory = createTempDirectory("circleci-response-cache").toFile()
         try {

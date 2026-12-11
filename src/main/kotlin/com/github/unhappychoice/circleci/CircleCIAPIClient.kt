@@ -75,6 +75,7 @@ class CircleCIAPIClient private constructor(
   companion object {
     private const val BASE_URL = "https://circleci.com/api/"
     private const val DEFAULT_API_CALL_TIMEOUT_MILLIS = 30_000L
+    private const val MAX_ERROR_BODY_BYTES = 64 * 1024L
 
     fun async(token: String): CircleCIAPIClient = async(token, BASE_URL)
 
@@ -251,10 +252,15 @@ class CircleCIAPIClient private constructor(
         .addHeader("Accept", "application/json")
         .addHeader(header, value)
         .build()
-      it.proceed(request).withoutRequestHeader(header)
+      it.proceed(request).limitErrorBody().withoutRequestHeader(header)
     }
     .addInterceptor(SameOriginRedirectInterceptor)
     .build()
+
+  private fun Response.limitErrorBody(): Response {
+    if (isSuccessful) return this
+    return use { newBuilder().body(peekBody(MAX_ERROR_BODY_BYTES)).build() }
+  }
 
   private fun encodeRequestBody(chain: Interceptor.Chain): Response {
     val request = chain.request()
