@@ -931,33 +931,33 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         }
     }
 
-    test("creates a pipeline definition with both sources") {
-        val request = CreatePipelineDefinitionRequest(
-            "pipeline",
-            CreatePipelineDefinitionRequest.ConfigSource(
-                "github_app", ".circleci/pipeline.yml", PipelineDefinitionRepository("config-repo-id")
-            ),
-            CreatePipelineDefinitionRequest.CheckoutSource("github_app", PipelineDefinitionRepository("checkout-repo-id"))
-        )
-        val body = withResponse("""{"id":"definition-id"}""", "POST", "/projects/project-id/pipeline-definitions") { client ->
-            client.createPipelineDefinition("project-id", request).blockingSingle()
-        }
-        val expected = """
-            {
-                "name":"pipeline",
-                "config_source":{"provider":"github_app","file_path":".circleci/pipeline.yml","repo":{"external_id":"config-repo-id"}},
-                "checkout_source":{"provider":"github_app","repo":{"external_id":"checkout-repo-id"}}
+    listOf("github_app", "github_server").forEach { provider ->
+        test("creates a pipeline definition with a $provider config source") {
+            val request = CreatePipelineDefinitionRequest(
+                "pipeline",
+                CreatePipelineDefinitionRequest.ConfigSource(
+                    provider, ".circleci/pipeline.yml", PipelineDefinitionRepository("config-repo-id")
+                ),
+                CreatePipelineDefinitionRequest.CheckoutSource("github_app", PipelineDefinitionRepository("checkout-repo-id"))
+            )
+            val body = withResponse("""{"id":"definition-id"}""", "POST", "/projects/project-id/pipeline-definitions") { client ->
+                client.createPipelineDefinition("project-id", request).blockingSingle()
             }
-        """
-        assertEquals(JsonParser.parseString(expected), JsonParser.parseString(body))
+            val expected = """
+                {
+                    "name":"pipeline",
+                    "config_source":{"provider":"$provider","file_path":".circleci/pipeline.yml","repo":{"external_id":"config-repo-id"}},
+                    "checkout_source":{"provider":"github_app","repo":{"external_id":"checkout-repo-id"}}
+                }
+            """
+            assertEquals(JsonParser.parseString(expected), JsonParser.parseString(body))
+        }
     }
 
-    test("creates a pipeline definition with a description") {
+    test("creates a CircleCI-managed pipeline definition with a description") {
         val request = CreatePipelineDefinitionRequest(
             "pipeline",
-            CreatePipelineDefinitionRequest.ConfigSource(
-                "github_app", ".circleci/pipeline.yml", PipelineDefinitionRepository("config-repo-id")
-            ),
+            CreatePipelineDefinitionRequest.ConfigSource("circleci", ".circleci/pipeline.yml"),
             CreatePipelineDefinitionRequest.CheckoutSource("github_app", PipelineDefinitionRepository("checkout-repo-id")),
             description = "a pipeline definition"
         )
@@ -967,7 +967,7 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         val expected = """
             {
                 "name":"pipeline",
-                "config_source":{"provider":"github_app","file_path":".circleci/pipeline.yml","repo":{"external_id":"config-repo-id"}},
+                "config_source":{"provider":"circleci","file_path":".circleci/pipeline.yml"},
                 "checkout_source":{"provider":"github_app","repo":{"external_id":"checkout-repo-id"}},
                 "description":"a pipeline definition"
             }
