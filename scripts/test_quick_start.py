@@ -10,11 +10,11 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class QuickStartTest(unittest.TestCase):
-    def test_all_examples_use_the_shared_kotlin_version(self):
+    def test_all_examples_use_the_shared_kotlin_version(self) -> None:
         properties = "kotlin_version=9.8.7-test\n"
-        build_files = []
+        build_files: list[str] = []
 
-        def inspect_build(command, *, cwd, check):
+        def inspect_build(command: list[Path | str], *, cwd: Path, check: bool) -> None:
             self.assertEqual(command[-1], "compileKotlin")
             self.assertTrue(check)
             self.assertEqual((cwd / "gradle.properties").read_text(), properties)

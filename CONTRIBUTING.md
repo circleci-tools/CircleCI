@@ -75,6 +75,7 @@ Documentation workflow:
 python -m pip install -r requirements-lint.txt
 python -m ruff check scripts
 python -m ruff format --check scripts
+python -m mypy
 ```
 
 Run `python -m ruff format scripts` to apply formatting fixes.

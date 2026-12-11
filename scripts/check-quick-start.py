@@ -23,7 +23,7 @@ rootProject.name = 'quick-start'
 """
 
 
-def code_block(document, heading, language):
+def code_block(document: str, heading: str, language: str) -> str:
     _, _, section = document.partition(heading + "\n")
     section = re.split(r"^#{1,6} ", section, maxsplit=1, flags=re.M)[0]
     match = re.search(rf"^```{language}\n(.*?)^```$", section, re.M | re.S)
@@ -32,7 +32,7 @@ def code_block(document, heading, language):
     return match.group(1)
 
 
-def walkthrough_source(guide):
+def walkthrough_source(guide: str) -> str:
     headings = (
         "### 1. Confirm the token works",
         "### 2. Look up a project",
@@ -45,7 +45,13 @@ def walkthrough_source(guide):
     return before + "\n" + indent("\n".join(remaining), "    ") + "}" + close
 
 
-def compile_example(name, build_file, build_script, source, gradle_options=()):
+def compile_example(
+    name: str,
+    build_file: str,
+    build_script: str,
+    source: str,
+    gradle_options: tuple[str, ...] = (),
+) -> None:
     print(f"Compiling {name}", flush=True)
     PROJECT_CACHE.mkdir(exist_ok=True)
     with TemporaryDirectory(prefix="quick-start-", dir=PROJECT_CACHE) as directory:
@@ -64,7 +70,7 @@ def compile_example(name, build_file, build_script, source, gradle_options=()):
         )
 
 
-def compile_artifact_downloads(readme):
+def compile_artifact_downloads(readme: str) -> None:
     heading = "#### Awaiting Single results"
     version = "0.0.0-docs-test"
     dependencies = code_block(readme, heading, "groovy").replace("master-SNAPSHOT", version)
