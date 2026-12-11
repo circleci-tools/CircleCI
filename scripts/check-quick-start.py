@@ -4,6 +4,7 @@ import argparse
 import os
 import re
 import subprocess
+from collections.abc import Sequence
 from pathlib import Path
 from shutil import copyfile
 from tempfile import TemporaryDirectory
@@ -96,7 +97,7 @@ def compile_artifact_downloads(readme: str) -> None:
         )
 
 
-def main(argv=None):
+def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--artifact-downloads",
