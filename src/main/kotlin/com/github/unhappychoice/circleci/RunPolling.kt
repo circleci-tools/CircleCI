@@ -8,7 +8,6 @@ import io.reactivex.rxjava3.schedulers.Schedulers
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit.NANOSECONDS
 import java.util.concurrent.TimeoutException
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration
 
 /**
@@ -26,7 +25,7 @@ fun CircleCIAPIClientV3.waitForRun(id: String, pollInterval: Duration, timeout: 
     waitForRun(
         id, pollInterval, timeout,
         Schedulers.io(),
-        runTimerScheduler, timeoutScheduler = Schedulers.io(), notifyScheduler = Schedulers.io(),
+        pollTimerScheduler, timeoutScheduler = Schedulers.io(), notifyScheduler = Schedulers.io(),
         nanoTime = System::nanoTime
     )
 
@@ -39,58 +38,14 @@ internal fun CircleCIAPIClientV3.waitForRun(
     timeoutScheduler: Scheduler = requestScheduler,
     notifyScheduler: Scheduler = requestScheduler,
     nanoTime: () -> Long = { timerScheduler.now(NANOSECONDS) }
-): Single<RunResponse> {
-    require(pollInterval.isPositive() && pollInterval.isFinite()) { "Poll interval must be positive and finite" }
-    require(timeout.isPositive() && timeout.isFinite()) { "Timeout must be positive and finite" }
-
-    val timeoutNanos = timeout.inWholeNanoseconds
-    val timeoutError = { TimeoutException("Run $id did not end within $timeout") }
-    return Single.defer {
-        val startedAt = nanoTime()
-        val stopped = AtomicBoolean()
-        val deadlineReached = { nanoTime() - startedAt >= timeoutNanos }
-        val pollingStopped = { stopped.get() || deadlineReached() }
-        Observable.defer {
-            if (pollingStopped()) Observable.never() else RunPollContext.wrap(id, pollingStopped, ::getRun)
-        }
-            .subscribeOn(requestScheduler)
-            .repeatWhen { completed -> completed.delay(pollInterval.inWholeNanoseconds, NANOSECONDS, timerScheduler) }
-            .filter { response ->
-                val phase: String? = response.data.attributes.phase
-                check(!phase.isNullOrBlank()) { "Run $id response must contain a non-blank phase" }
-                phase == "ended"
-            }
-            .firstOrError()
-            .onErrorResumeNext { error ->
-                Single.error(if (deadlineReached()) timeoutError() else error)
-            }
-            .map { response ->
-                if (deadlineReached()) throw timeoutError()
-                response
-            }
-            .unsubscribeOn(timeoutScheduler)
-            .doOnDispose { stopped.set(true) }
-            .timeout(
-                timeoutNanos,
-                NANOSECONDS,
-                timerScheduler,
-                Single.error<RunResponse>(timeoutError)
-                    .subscribeOn(timeoutScheduler)
-            )
-            .observeOn(notifyScheduler)
-    }
-}
-
-internal val pollStopCondition = ThreadLocal<() -> Boolean>()
-
-internal fun <T> withPollStopCondition(pollingStopped: () -> Boolean, action: () -> T): T {
-    val previous = pollStopCondition.get()
-    pollStopCondition.set(pollingStopped)
-    return try {
-        action()
-    } finally {
-        if (previous == null) pollStopCondition.remove() else pollStopCondition.set(previous)
-    }
+): Single<RunResponse> = pollUntilTerminal(
+    pollInterval, timeout, requestScheduler, timerScheduler, timeoutScheduler, notifyScheduler, nanoTime,
+    timeoutError = { TimeoutException("Run $id did not end within $timeout") },
+    request = { pollingStopped -> RunPollContext.wrap(id, pollingStopped, ::getRun) }
+) { response ->
+    val phase: String? = response.data.attributes.phase
+    check(!phase.isNullOrBlank()) { "Run $id response must contain a non-blank phase" }
+    phase == "ended"
 }
 
 internal class AsyncV3Client(private val delegate: CircleCIAPIClientV3) : CircleCIAPIClientV3 by delegate {
@@ -114,13 +69,6 @@ internal class SynchronousV3Client(private val delegate: CircleCIAPIClientV3) : 
 }
 
 internal const val SYNCHRONOUS_POLL_LIMIT = 8
-
-private val runTimerScheduler by lazy {
-    val executor = ScheduledThreadPoolExecutor(1) { task ->
-        Thread(task, "CircleCI-run-timer").apply { isDaemon = true }
-    }.apply { removeOnCancelPolicy = true }
-    Schedulers.from(executor)
-}
 
 private val synchronousPollScheduler by lazy {
     val executor = ScheduledThreadPoolExecutor(SYNCHRONOUS_POLL_LIMIT) { task ->
