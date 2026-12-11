@@ -15,6 +15,7 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.spekframework.spek2.Spek
 
 object ScheduleRequestSpec : Spek({
@@ -89,7 +90,7 @@ object ScheduleRequestSpec : Spek({
         assertEquals("""{"parameters":$parametersJson}""", buffer.readUtf8())
     }
 
-    test("createSchedule sends the timetable, attribution actor, and pipeline parameters") {
+    test("createSchedule sends the weekly timetable, attribution actor, and pipeline parameters") {
         val parameters = CreateScheduleParameters(
             name = "Nightly",
             timetable = CreateScheduleTimetable(1, listOf(2), daysOfWeek = listOf("MON", "FRI")),
@@ -111,6 +112,41 @@ object ScheduleRequestSpec : Spek({
             }
             """
         )
+    }
+
+    test("createSchedule sends the monthly timetable") {
+        val parameters = CreateScheduleParameters(
+            name = "Monthly",
+            timetable = CreateScheduleTimetable(1, listOf(9), daysOfMonth = listOf(1, 15)),
+            attributionActor = ScheduleAttributionActor.SYSTEM,
+            parameters = mapOf("branch" to "main")
+        )
+        client.createSchedule("gh/example/project", parameters).blockingFirst()
+
+        assertEquals("POST", request.method)
+        assertRequestBody(
+            request,
+            """
+            {
+                "name": "Monthly",
+                "timetable": {"per-hour": 1, "hours-of-day": [9], "days-of-month": [1, 15]},
+                "attribution-actor": "system",
+                "parameters": {"branch": "main"}
+            }
+            """
+        )
+    }
+
+    test("rejects a create timetable without a day selector at construction") {
+        assertThrows(IllegalArgumentException::class.java) {
+            CreateScheduleTimetable(1, listOf(9))
+        }
+    }
+
+    test("rejects a create timetable with both day selectors at construction") {
+        assertThrows(IllegalArgumentException::class.java) {
+            CreateScheduleTimetable(1, listOf(9), daysOfWeek = listOf("MON"), daysOfMonth = listOf(1))
+        }
     }
 
     test("updateSchedule sends only the new hours when patching the timetable") {
