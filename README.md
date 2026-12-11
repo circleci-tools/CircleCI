@@ -388,12 +388,32 @@ to use `await()`. Update explicit return types and custom client overrides to
 
 ### V2 context environment variables
 
-`addEnvironmentVariableToContext` returns `Observable<EnvironmentVariable>`.
-Use the `variable`, `contextId`, `createdAt`, and `updatedAt` properties in place of
-map lookups. Both timestamps are `OffsetDateTime` values.
-Update explicit `Observable<Any>` declarations and custom client overrides to
-`Observable<EnvironmentVariable>`. If a caller still requires `Observable<Any>`,
-use `.map<Any> { it }` at that boundary.
+`addEnvironmentVariableToContext` returns `Observable<ContextEnvironmentVariableUpdateResult>`.
+Update explicit return types and custom client overrides to use this type. A successful
+response contains either variable metadata or an acknowledgment message.
+
+```kotlin
+import com.github.unhappychoice.circleci.CircleCIAPIClientV2
+import com.github.unhappychoice.circleci.v2.request.AddEnvironmentVariableRequest
+import com.github.unhappychoice.circleci.v2.response.ContextEnvironmentVariableUpdateResult
+
+fun updateContextVariable(client: CircleCIAPIClientV2, contextId: String, value: String) {
+    val result = client.addEnvironmentVariableToContext(
+        contextId, "POSTGRES_USER", AddEnvironmentVariableRequest(value)
+    ).blockingSingle()
+
+    when (result) {
+        is ContextEnvironmentVariableUpdateResult.Metadata -> {
+            val variable = result.environmentVariable
+            println("${variable.variable} in ${variable.contextId}")
+            println("Created ${variable.createdAt}, updated ${variable.updatedAt}")
+        }
+        is ContextEnvironmentVariableUpdateResult.Acknowledgment -> println(result.message)
+    }
+}
+```
+
+Both metadata timestamps are `OffsetDateTime` values.
 
 ### V2 context restrictions
 

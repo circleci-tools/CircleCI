@@ -96,18 +96,18 @@ def compile_artifact_downloads(readme: str) -> None:
         )
 
 
-if __name__ == "__main__":
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--artifact-downloads",
         action="store_true",
         help="Compile the suspend artifact examples against a local publication.",
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     if args.artifact_downloads:
         compile_artifact_downloads(readme)
-        raise SystemExit
+        return
 
     guide = (ROOT / "docs/getting-started.md").read_text(encoding="utf-8")
     compile_example(
@@ -129,3 +129,7 @@ if __name__ == "__main__":
         code_block(guide, "Kotlin DSL (`build.gradle.kts`):", "kotlin"),
         guide_source,
     )
+
+
+if __name__ == "__main__":
+    main()

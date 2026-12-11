@@ -22,8 +22,10 @@ import com.github.unhappychoice.circleci.v2.request.WebhookScopeRequest
 import com.github.unhappychoice.circleci.v2.response.Collaboration
 import com.github.unhappychoice.circleci.v2.response.ComponentVersion
 import com.github.unhappychoice.circleci.v2.response.ComponentVersionListResponse
+import com.github.unhappychoice.circleci.v2.response.ContextEnvironmentVariableUpdateResult
 import com.github.unhappychoice.circleci.v2.response.ContextProjectRestrictionsList
 import com.github.unhappychoice.circleci.v2.response.ContextRestriction
+import com.github.unhappychoice.circleci.v2.response.EnvironmentVariable
 import com.github.unhappychoice.circleci.v2.response.FlakyTests.FlakyTest
 import com.github.unhappychoice.circleci.v2.response.JobDetails
 import com.github.unhappychoice.circleci.v2.response.Organization
@@ -39,6 +41,7 @@ import com.github.unhappychoice.circleci.v2.response.User
 import com.github.unhappychoice.circleci.v2.response.Webhook
 import com.github.unhappychoice.circleci.v2.response.WebhookScope
 import com.google.gson.JsonNull
+import com.google.gson.JsonParseException
 import com.google.gson.JsonParser
 import com.google.gson.JsonSyntaxException
 import com.sun.net.httpserver.Headers
@@ -698,12 +701,40 @@ object CircleCIAPIClientV2HttpSpec : Spek({
             val result = client.addEnvironmentVariableToContext(
                 "context-id", "VAR", AddEnvironmentVariableRequest("test-value")
             ).blockingSingle()
-            assertEquals("VAR", result.variable)
-            assertEquals("context-id", result.contextId)
-            assertEquals(OffsetDateTime.parse("2025-01-02T03:04:05.042Z"), result.createdAt)
-            assertEquals(OffsetDateTime.parse("2025-01-03T04:05:06.123456Z"), result.updatedAt)
+            val expected = EnvironmentVariable(
+                variable = "VAR",
+                createdAt = OffsetDateTime.parse("2025-01-02T03:04:05.042Z"),
+                updatedAt = OffsetDateTime.parse("2025-01-03T04:05:06.123456Z"),
+                contextId = "context-id"
+            )
+            assertEquals(ContextEnvironmentVariableUpdateResult.Metadata(expected), result)
         }
         assertEquals("test-value", JsonParser.parseString(body).asJsonObject["value"].asString)
+    }
+
+    test("returns an acknowledgment when a context environment variable update returns only a message") {
+        val path = "/context/context-id/environment-variable/VAR"
+        withResponse("""{"message":"Updated"}""", "PUT", path) { client ->
+            client.addEnvironmentVariableToContext("context-id", "VAR", AddEnvironmentVariableRequest("test-value"))
+                .test()
+                .assertResult(ContextEnvironmentVariableUpdateResult.Acknowledgment("Updated"))
+        }
+    }
+
+    listOf(
+        "incomplete metadata" to """{"variable":"VAR"}""",
+        "a non-object response" to """["Updated"]""",
+        "an object message" to """{"message":{"text":"Updated"}}""",
+        "a numeric message" to """{"message":123}"""
+    ).forEach { (description, response) ->
+        test("rejects $description for a context environment variable update") {
+            val path = "/context/context-id/environment-variable/VAR"
+            withResponse(response, "PUT", path) { client ->
+                client.addEnvironmentVariableToContext("context-id", "VAR", AddEnvironmentVariableRequest("test-value"))
+                    .test()
+                    .assertFailure(JsonParseException::class.java)
+            }
+        }
     }
 
     test("deletes a context environment variable") {
