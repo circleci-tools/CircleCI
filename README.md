@@ -226,7 +226,10 @@ The listing follows continuation tokens and stops when the path matches.
 ```kotlin
 import com.github.unhappychoice.circleci.CircleCIAPIClient
 import com.github.unhappychoice.circleci.jobArtifacts
-import java.io.File
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardOpenOption.CREATE_NEW
+import java.nio.file.StandardOpenOption.WRITE
 
 val api = CircleCIAPIClient(token)
 val artifact = api.clientV2().jobArtifacts("gh/my-org/my-project", "123")
@@ -236,9 +239,13 @@ val artifact = api.clientV2().jobArtifacts("gh/my-org/my-project", "123")
     ?: error("reports/junit.xml not found in any artifact page")
 
 api.downloadArtifact(artifact) { input ->
-    File("junit.xml").outputStream().use { output -> input.copyTo(output) }
+    Files.newOutputStream(Path.of("junit.xml"), CREATE_NEW, WRITE).use { output ->
+        input.copyTo(output)
+    }
 }.blockingGet()
 ```
+
+The download fails if `junit.xml` already exists, including when it is a symbolic link.
 
 For suspend code, see [Awaiting Single results](#awaiting-single-results) for the
 dependency, import, and download examples for Cloud and Server.
@@ -329,19 +336,28 @@ dependencies {
 import com.github.unhappychoice.circleci.CircleCIAPIClient
 import com.github.unhappychoice.circleci.CircleCIServerClient
 import com.github.unhappychoice.circleci.v2.response.Artifact
-import java.io.File
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardOpenOption.CREATE_NEW
+import java.nio.file.StandardOpenOption.WRITE
 import kotlinx.coroutines.rx3.await
 
-suspend fun downloadCloudArtifact(client: CircleCIAPIClient, artifact: Artifact, destination: File): Long =
+suspend fun downloadCloudArtifact(client: CircleCIAPIClient, artifact: Artifact, destination: Path): Long =
     client.downloadArtifact(artifact) { input ->
-        destination.outputStream().use { output -> input.copyTo(output) }
+        Files.newOutputStream(destination, CREATE_NEW, WRITE).use { output ->
+            input.copyTo(output)
+        }
     }.await()
 
-suspend fun downloadServerArtifact(client: CircleCIServerClient, artifact: Artifact, destination: File): Long =
+suspend fun downloadServerArtifact(client: CircleCIServerClient, artifact: Artifact, destination: Path): Long =
     client.downloadArtifact(artifact) { input ->
-        destination.outputStream().use { output -> input.copyTo(output) }
+        Files.newOutputStream(destination, CREATE_NEW, WRITE).use { output ->
+            input.copyTo(output)
+        }
     }.await()
 ```
+
+Both downloads fail if the destination already exists, including when it is a symbolic link.
 
 ```kotlin
 import com.github.unhappychoice.circleci.CircleCIAPIClientV3
@@ -450,7 +466,10 @@ Use the Server client from the setup above to find the report across artifact pa
 
 ```kotlin
 import com.github.unhappychoice.circleci.jobArtifacts
-import java.io.File
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardOpenOption.CREATE_NEW
+import java.nio.file.StandardOpenOption.WRITE
 
 val artifact = client.jobArtifacts("gh/my-org/my-project", "123")
     .filter { it.path == "reports/junit.xml" }
@@ -459,9 +478,13 @@ val artifact = client.jobArtifacts("gh/my-org/my-project", "123")
     ?: error("reports/junit.xml not found in any artifact page")
 
 client.downloadArtifact(artifact) { input ->
-    File("junit.xml").outputStream().use { output -> input.copyTo(output) }
+    Files.newOutputStream(Path.of("junit.xml"), CREATE_NEW, WRITE).use { output ->
+        input.copyTo(output)
+    }
 }.blockingGet()
 ```
+
+The download fails if `junit.xml` already exists, including when it is a symbolic link.
 
 For a suspend download, use the same [`Single.await()` dependency and import](#awaiting-single-results).
 
