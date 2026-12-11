@@ -40,3 +40,15 @@ HTTPS origin directly.
 Version `2.1.2` uses RxJava 2 (`io.reactivex.Observable`). Builds from
 master use RxJava 3 (`io.reactivex.rxjava3.core.Observable`). Match the import
 and any reactive integrations to the library version your application uses.
+
+## Why does an API request time out before a run finishes?
+
+On master, each HTTP call to the Cloud or Server API has a 30-second call
+timeout. This applies to synchronous and asynchronous clients. For a long-running
+pipeline, use [`waitForRun`](usage.md#v3-clientv3) on CircleCI Cloud to poll for
+completion. Its `timeout` controls the overall wait, while each `getRun` poll
+still has its own HTTP call timeout. A request error ends the wait.
+
+The public client factories use the same API call timeout.
+`artifactDownloadTimeout` configures the separate
+[`downloadArtifact`](usage.md#downloading-artifacts) call only.
