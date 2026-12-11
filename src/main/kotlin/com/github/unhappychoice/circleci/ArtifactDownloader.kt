@@ -26,7 +26,7 @@ internal class ArtifactDownloader(
   private val apiUrl: HttpUrl,
   private val token: String,
   private val allowCloudArtifactHosts: Boolean,
-  timeout: Duration,
+  private val timeout: Duration,
   privateArtifactOrigins: List<HttpUrl>,
 ) {
   fun <T : Any> download(artifact: Artifact, consume: (InputStream) -> T): Single<T> = Single.defer {
@@ -38,7 +38,7 @@ internal class ArtifactDownloader(
           val call = client.newCall(artifactRequest(artifact))
           emitter.setCancellable(call::cancel)
           if (emitter.isDisposed) return@create
-          call.execute().use {
+          deadlineDns.withTimeout(timeout.toMillis(), call::execute).use {
             if (emitter.isDisposed) return@create
             if (!it.isSuccessful) throw IOException("Artifact download failed with HTTP ${it.code}")
             consume(it.body.byteStream())
@@ -62,13 +62,16 @@ internal class ArtifactDownloader(
     }.build()
   }
 
+  private val deadlineDns = ArtifactDeadlineDns(transport.dns)
+
   private val client = transport.newBuilder()
     // Keep synchronous downloads out of the dispatcher snapshot used for async poll admission.
     .dispatcher(Dispatcher())
     .callTimeout(timeout)
+    .dns(deadlineDns)
     .followRedirects(false)
     .proxy(Proxy.NO_PROXY)
-    .addInterceptor(ArtifactRedirectInterceptor(privateArtifactOrigins, PublicArtifactDns(transport.dns)))
+    .addInterceptor(ArtifactRedirectInterceptor(privateArtifactOrigins, PublicArtifactDns(deadlineDns)))
     .build()
 }
 
