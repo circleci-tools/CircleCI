@@ -2,6 +2,7 @@ package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v1.request.AddSshKeyRequest
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.Executors
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit.MILLISECONDS
@@ -130,6 +131,36 @@ object CoroutineExtensionsSpec : Spek({
                     withTimeout(5_000) { blockedCalls.awaitAll() }
                 }
             }
+        }
+    }
+
+    test("nested Observable and Completable awaits finish with all synchronous workers occupied") {
+        val capacity = 8
+        val barrier = CyclicBarrier(capacity)
+        val userBody = """{"id":"user-id","login":"octocat","name":"The Octocat"}"""
+        MockWebServer().use { server ->
+            repeat(capacity * 3) { server.enqueue(MockResponse(body = userBody)) }
+            server.start()
+            val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
+
+            val logins = runBlocking {
+                withTimeout(15_000) {
+                    List(capacity) {
+                        async {
+                            client.getMe().map {
+                                barrier.await(5, SECONDS)
+                                val login = runBlocking { withTimeout(5_000) { client.getMe().await().login } }
+                                barrier.await(5, SECONDS)
+                                runBlocking { withTimeout(5_000) { client.getMe().ignoreElements().await() } }
+                                login
+                            }.await()
+                        }
+                    }.awaitAll()
+                }
+            }
+
+            assertEquals(List(capacity) { "octocat" }, logins)
+            assertEquals(capacity * 3, server.requestCount)
         }
     }
 
