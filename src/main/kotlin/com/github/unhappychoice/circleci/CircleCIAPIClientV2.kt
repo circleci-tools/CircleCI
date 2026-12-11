@@ -537,7 +537,8 @@ interface CircleCIAPIClientV2 {
 
     /**
      * Creates a project in the organization identified by [provider] and [organization].
-     * The organization endpoint takes the project name from [request].
+     * [project] must match the name in [request].
+     * @throws IllegalArgumentException if the project names differ.
      */
     @Deprecated(
         "Use createProject with an organization slug or ID, or createProjectLegacy for the old endpoint.",
@@ -548,7 +549,10 @@ interface CircleCIAPIClientV2 {
         organization: String,
         project: String,
         request: CreateProjectRequest
-    ): Observable<Project> = createProject("$provider/$organization", request)
+    ): Observable<Project> {
+        require(project == request.name) { "project must match request.name" }
+        return createProject("$provider/$organization", request)
+    }
 
     /** Creates a project through the deprecated project-scoped endpoint and returns its default settings. */
     @POST("project/{provider}/{organization}/{project}")

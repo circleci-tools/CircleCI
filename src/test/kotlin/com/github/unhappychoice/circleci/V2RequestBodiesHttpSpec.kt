@@ -14,6 +14,7 @@ import io.reactivex.rxjava3.core.Observable
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.spekframework.spek2.Spek
 
 object V2RequestBodiesHttpSpec : Spek({
@@ -35,11 +36,27 @@ object V2RequestBodiesHttpSpec : Spek({
     }
 
     @Suppress("DEPRECATION")
-    test("createProject with legacy arguments uses the organization route") {
+    test("createProject with matching legacy names uses the organization route") {
         assertRequest(
             "POST", "/api/v2/organization/gh%2Fexample/project", """{"name":"project"}""",
             response = MockResponse(body = projectResponse)
         ) { it.createProject("gh", "example", "project", CreateProjectRequest("project")) }
+    }
+
+    @Suppress("DEPRECATION")
+    test("createProject with conflicting legacy names fails without sending a request") {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse(body = projectResponse))
+            val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
+
+            val error = assertThrows(IllegalArgumentException::class.java) {
+                client.createProject("gh", "example", "expected-project", CreateProjectRequest("other-project"))
+            }
+
+            assertEquals("project must match request.name", error.message)
+            assertEquals(0, server.requestCount)
+        }
     }
 
     test("createProject rejects a legacy settings response") {
