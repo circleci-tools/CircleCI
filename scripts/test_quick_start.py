@@ -3,13 +3,25 @@ import unittest
 from pathlib import Path
 from shutil import copyfile
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class QuickStartTest(unittest.TestCase):
+    def test_main_accepts_explicit_artifact_download_arguments(self) -> None:
+        script = runpy.run_path(str(ROOT / "scripts/check-quick-start.py"))
+        main = script["main"]
+        compile_artifact_downloads = Mock()
+        with patch.dict(
+            main.__globals__, {"compile_artifact_downloads": compile_artifact_downloads}
+        ):
+            main(("--artifact-downloads",))
+        compile_artifact_downloads.assert_called_once_with(
+            (ROOT / "README.md").read_text(encoding="utf-8")
+        )
+
     def test_all_examples_use_the_shared_kotlin_version(self) -> None:
         properties = "kotlin_version=9.8.7-test\n"
         build_files: list[str] = []
