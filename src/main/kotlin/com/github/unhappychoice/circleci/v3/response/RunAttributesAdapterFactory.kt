@@ -18,7 +18,7 @@ internal class RunAttributesAdapterFactory : TypeAdapterFactory {
                 RunAttributes(it.phase, it.currentOutcome, it.createdAt, it.number, it.errors, it.warnings)
             }
             RunListResponse.Attributes::class.java -> wireAdapter.adapt(RunAttributes::toSummary) {
-                RunAttributes(it.phase, it.currentOutcome, it.createdAt, it.number, it.errors, it.warnings)
+                RunAttributes(it.phase, it.currentOutcome, it.createdAt, it.number, it.errors, it.warnings, it.workflows)
             }
             else -> return null
         }
@@ -41,7 +41,8 @@ private data class RunAttributes(
     @SerializedName("created_at") val createdAt: String? = null,
     val number: Long = 0L,
     val errors: List<RunError>? = null,
-    val warnings: List<RunWarning>? = null
+    val warnings: List<RunWarning>? = null,
+    val workflows: RunListResponse.WorkflowSummary? = null
 ) {
     fun toDetail() = RunResponse.Attributes(
         phase = phase.orEmpty(),
@@ -58,6 +59,7 @@ private data class RunAttributes(
         createdAt = createdAt ?: throw JsonSyntaxException("Expected a creation timestamp in run listing attributes"),
         number = number,
         errors = errors,
-        warnings = warnings
+        warnings = warnings,
+        workflows = workflows
     )
 }

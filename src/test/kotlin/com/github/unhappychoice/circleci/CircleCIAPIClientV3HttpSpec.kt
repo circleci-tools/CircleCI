@@ -343,6 +343,23 @@ object CircleCIAPIClientV3HttpSpec : Spek({
         }
     }
 
+    listOf(
+        Triple("populated", workflowSummaryJson, workflowSummary),
+        Triple("null", "null", null),
+        Triple("omitted", null, null)
+    ).forEach { (scenario, workflows, expected) ->
+        test("decodes $scenario workflows in project and authenticated user run listings") {
+            MockWebServer().use { server ->
+                server.start()
+                repeat(2) { server.enqueue(runPage("null", "{}", workflows = workflows)) }
+                val client = server.client()
+
+                assertEquals(expected, client.listProjectRuns(projectId).blockingSingle().data.first().attributes.workflows)
+                assertEquals(expected, client.listMyRuns().blockingSingle().data.first().attributes.workflows)
+            }
+        }
+    }
+
     test("getRun exposes the HTTP status and body when rate limited") {
         MockWebServer().use { server ->
             server.start()
@@ -670,18 +687,39 @@ private fun run(phase: String, outcome: String, errors: String? = null, warnings
     """.trimIndent()
 )
 
+private const val workflowId = "77777777-7777-4777-8777-777777777777"
+
+private val workflowSummaryJson = """
+    {
+      "items":[{"id":"$workflowId"}],
+      "count_by_phase":{"ended":5,"running":1},
+      "count_by_outcome":{"succeeded":4,"failed":1},
+      "total_count":6,
+      "is_truncated":true
+    }
+""".trimIndent()
+
+private val workflowSummary = RunListResponse.WorkflowSummary(
+    items = listOf(RunListResponse.Workflow(workflowId)),
+    countByPhase = mapOf("ended" to 5, "running" to 1),
+    countByOutcome = mapOf("succeeded" to 4, "failed" to 1),
+    totalCount = 6,
+    isTruncated = true
+)
+
 private fun runPage(
     vcs: String,
     page: String,
     errors: String? = null,
     warnings: String? = null,
     firstOutcome: String? = null,
+    workflows: String? = null,
 ) = MockResponse(
     body = """
     {
       "data": [{
         "id": "$runId",
-        "attributes": {"phase":"queued","current_outcome":${firstOutcome?.let { "\"$it\"" }},"created_at":"2026-11-18T00:00:00Z","number":2147483648${diagnosticFields(errors, warnings)}},
+        "attributes": {"phase":"queued","current_outcome":${firstOutcome?.let { "\"$it\"" }},"created_at":"2026-11-18T00:00:00Z","number":2147483648${diagnosticFields(errors, warnings)}${workflows?.let { ""","workflows":$it""" }.orEmpty()}},
         "references": {
           "event":{"attributes":{"vcs":$vcs}},
           "project":{"id":"$projectId"},

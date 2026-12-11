@@ -38,6 +38,27 @@ object RunResponseCompatibilitySpec : Spek({
         )
     }
 
+    test("retains the run list attributes JVM constructor and copy methods with warnings") {
+        val createdAt = "2026-01-01T00:00:00Z"
+        val original = RunListResponse.Attributes("created", null, createdAt, 42L, errors, warnings)
+        val workflows = RunListResponse.WorkflowSummary(emptyList(), emptyMap(), emptyMap(), 0, false)
+        val withWorkflows = original.copy(workflows = workflows)
+        val parameterTypes = arrayOf(string, string, string, Long::class.javaPrimitiveType!!, List::class.java, List::class.java)
+
+        assertLegacyCopy(
+            original, withWorkflows, withWorkflows.copy(number = 43L),
+            parameterTypes, arrayOf("created", null, createdAt, 42L, errors, warnings),
+            arrayOf(null, null, null, 43L, null, null), 0b110111
+        )
+        val defaultConstructor = original.javaClass.getConstructor(
+            *parameterTypes, Int::class.javaPrimitiveType, Class.forName("kotlin.jvm.internal.DefaultConstructorMarker")
+        )
+        assertEquals(
+            original.copy(errors = null, warnings = null),
+            defaultConstructor.newInstance("created", null, createdAt, 42L, errors, warnings, 0b110000, null)
+        )
+    }
+
     test("retains the run attributes JVM constructor and copy methods with warnings") {
         val original = RunResponse.Attributes("created", null, errors, warnings)
         val withMetadata = original.copy(createdAt = "2026-01-01T00:00:00Z", number = 2147483648L)
@@ -93,9 +114,11 @@ private fun assertLegacyMethods(
     val errors = type.getMethod("getErrors").invoke(withDiagnostics)
     val legacyParameterTypes = parameterTypes.toList() + List::class.java
     val constructor = type.getConstructor(*legacyParameterTypes.toTypedArray())
-    val defaultConstructor = type.constructors.single { candidate ->
-        candidate.parameterTypes.dropLast(2) == legacyParameterTypes && candidate.parameterCount == legacyParameterTypes.size + 2
-    }
+    val defaultConstructor = type.getConstructor(
+        *legacyParameterTypes.toTypedArray(),
+        Int::class.javaPrimitiveType,
+        Class.forName("kotlin.jvm.internal.DefaultConstructorMarker")
+    )
     assertEquals(errors, type.getMethod("getErrors").invoke(constructor.newInstance(*arguments, errors)))
     assertEquals(original, defaultConstructor.newInstance(*arguments, null, 1 shl parameterTypes.size, null))
     val legacyCopy = type.getMethod("copy", *legacyParameterTypes.toTypedArray())
