@@ -1,6 +1,7 @@
 package com.github.unhappychoice.circleci.v3.response
 
 import com.google.gson.annotations.JsonAdapter
+import com.google.gson.annotations.SerializedName
 
 data class RunListResponse(val data: List<RunSummary>, val page: Page) {
     data class RunSummary(val id: String, val attributes: Attributes, val references: References) {
@@ -16,7 +17,8 @@ data class RunListResponse(val data: List<RunSummary>, val page: Page) {
         val createdAt: String,
         val number: Long,
         val errors: List<RunError>? = null,
-        val warnings: List<RunWarning>? = null
+        val warnings: List<RunWarning>? = null,
+        val workflows: WorkflowSummary? = null
     ) {
         @Deprecated("Retained for JVM binary compatibility", level = DeprecationLevel.HIDDEN)
         constructor(phase: String, currentOutcome: String?, createdAt: String, number: Long) :
@@ -47,7 +49,37 @@ data class RunListResponse(val data: List<RunSummary>, val page: Page) {
             number: Long = this.number,
             errors: List<RunError>? = this.errors
         ): Attributes = copy(phase, currentOutcome, createdAt, number, errors, warnings = this.warnings)
+
+        @Deprecated("Retained for JVM binary compatibility", level = DeprecationLevel.HIDDEN)
+        constructor(
+            phase: String,
+            currentOutcome: String?,
+            createdAt: String,
+            number: Long,
+            errors: List<RunError>? = null,
+            warnings: List<RunWarning>? = null
+        ) : this(phase, currentOutcome, createdAt, number, errors, warnings, workflows = null)
+
+        @Deprecated("Retained for JVM binary compatibility", level = DeprecationLevel.HIDDEN)
+        fun copy(
+            phase: String = this.phase,
+            currentOutcome: String? = this.currentOutcome,
+            createdAt: String = this.createdAt,
+            number: Long = this.number,
+            errors: List<RunError>? = this.errors,
+            warnings: List<RunWarning>? = this.warnings
+        ): Attributes = copy(phase, currentOutcome, createdAt, number, errors, warnings, workflows)
     }
+
+    data class WorkflowSummary(
+        val items: List<Workflow>,
+        @SerializedName("count_by_phase") val countByPhase: Map<String, Int>,
+        @SerializedName("count_by_outcome") val countByOutcome: Map<String, Int>,
+        @SerializedName("total_count") val totalCount: Int,
+        @SerializedName("is_truncated") val isTruncated: Boolean
+    )
+
+    data class Workflow(val id: String)
 
     data class References(val event: Event, val project: Project)
 
