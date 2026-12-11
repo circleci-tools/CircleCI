@@ -207,6 +207,23 @@ object RunPollingSpec : Spek({
         assertEquals(listOf("run-id"), client.requestedIds)
     }
 
+    test("rejects a null phase in a run response supplied by a custom client") {
+        val scheduler = TestScheduler()
+        val response = runResponse("started")
+        response.data.attributes.javaClass.getDeclaredField("phase").apply {
+            isAccessible = true
+            set(response.data.attributes, null)
+        }
+        val client = RunPollingClient(Observable.just(response))
+        val result = client.waitForRun("run-id", 2.seconds, 10.seconds, scheduler, scheduler).test()
+
+        scheduler.triggerActions()
+        result.assertError {
+            it is IllegalStateException && it.message == "Run run-id response must contain a non-blank phase"
+        }.assertNoValues()
+        assertEquals(listOf("run-id"), client.requestedIds)
+    }
+
     test("a nested wait restores the outer deadline before a synchronous poll is scheduled") {
         val timers = TestScheduler()
         val requests = Schedulers.trampoline()
