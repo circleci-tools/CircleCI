@@ -8,9 +8,14 @@ import com.github.unhappychoice.circleci.v3.response.RunResponse
 import com.github.unhappychoice.circleci.v3.response.RunWarning
 import com.google.gson.JsonParser
 import com.google.gson.JsonSyntaxException
+import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
+import okhttp3.Headers.Companion.headersOf
+import okhttp3.OkHttpClient
+import okhttp3.tls.HandshakeCertificates
+import okhttp3.tls.HeldCertificate
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotSame
 import org.junit.jupiter.api.Assertions.assertNull
@@ -19,13 +24,54 @@ import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.spekframework.spek2.Spek
 import retrofit2.HttpException
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit.NANOSECONDS
 import java.util.concurrent.TimeUnit.SECONDS
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 object CircleCIAPIClientV3HttpSpec : Spek({
+    test("async V3 triggers encode after admission and replay the encoded body on a same-origin redirect") {
+        withSerialIo { io ->
+            val releaseSlot = CountDownLatch(1)
+            withGatedTriggerServer(releaseSlot) { server, client ->
+                val held = client.getRun(runId).test()
+                try {
+                    assertEquals("/api/v3/runs/$runId", server.takeRequest(5, SECONDS)?.url?.encodedPath)
+                    val canceled = TriggerParameters()
+                    val admitted = TriggerParameters()
+                    val canceledCall = client.triggerRun(canceled.request).test()
+                    val admittedCall = client.triggerRun(admitted.request).test()
+                    try {
+                        awaitIo(io)
+                        assertEquals(0, canceled.entryReads.get())
+                        assertEquals(0, admitted.entryReads.get())
+                        canceledCall.dispose()
+                        awaitIo(io)
+
+                        releaseSlot.countDown()
+                        held.awaitDone(5, SECONDS).assertValueCount(1).assertComplete().assertNoErrors()
+                        admittedCall.awaitDone(5, SECONDS).assertValue { it.data.id == runId }
+                            .assertComplete().assertNoErrors()
+                        assertTriggerReplay(server)
+                        assertEquals(1, admitted.entryReads.get())
+                        assertEquals(0, canceled.entryReads.get())
+                        canceledCall.assertEmpty()
+                        assertEquals(3, server.requestCount)
+                    } finally {
+                        canceledCall.dispose()
+                        admittedCall.dispose()
+                    }
+                } finally {
+                    releaseSlot.countDown()
+                    held.dispose()
+                }
+            }
+        }
+    }
+
     listOf(0, 1).forEach { initialNotFound ->
         test("the README trigger flow uses the first ended response after $initialNotFound HTTP 404 responses") {
             MockWebServer().use { server ->
@@ -642,6 +688,62 @@ private fun awaitRunCompletion(
     return client.waitForRun(firstStatus.data.id, pollInterval, timeout)
         .delaySubscription(pollInterval.inWholeNanoseconds, NANOSECONDS)
         .blockingGet()
+}
+
+private class TriggerParameters {
+    val entryReads = AtomicInteger()
+    val request = TriggerRunRequest(pipelineId, parameters = object : Map<String, Any> by mapOf("deploy" to true) {
+        override val entries: Set<Map.Entry<String, Any>>
+            get() {
+                entryReads.incrementAndGet()
+                return mapOf("deploy" to true).entries
+            }
+    })
+}
+
+private fun withGatedTriggerServer(
+    releaseSlot: CountDownLatch,
+    block: (MockWebServer, CircleCIAPIClientV3) -> Unit,
+) {
+    val certificate = HeldCertificate.Builder().addSubjectAlternativeName("localhost").build()
+    val serverTls = HandshakeCertificates.Builder().heldCertificate(certificate).build()
+    val clientTls = HandshakeCertificates.Builder().addTrustedCertificate(certificate.certificate).build()
+    val transport = OkHttpClient.Builder()
+        .sslSocketFactory(clientTls.sslSocketFactory(), clientTls.trustManager)
+        .dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 1 })
+        .build()
+    MockWebServer().use { server ->
+        server.useHttps(serverTls.sslSocketFactory())
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.url.encodedPath) {
+                "/api/v3/runs/$runId" -> {
+                    releaseSlot.await(10, SECONDS)
+                    run("ended", "\"succeeded\"")
+                }
+                "/api/v3/runs" -> MockResponse(code = 307, headers = headersOf("Location", "/redirected"))
+                "/redirected" -> createdRun()
+                else -> MockResponse(code = 404)
+            }
+        }
+        server.start()
+        val client = CircleCIAPIClient.async("test-token", server.url("/api/").toString(), transport).clientV3()
+        block(server, client)
+    }
+}
+
+private fun assertTriggerReplay(server: MockWebServer) {
+    val initial = requireNotNull(server.takeRequest(5, SECONDS))
+    val replay = requireNotNull(server.takeRequest(5, SECONDS))
+    val body = requireNotNull(initial.body)
+    val expected = """{"data":{"attributes":{"parameters":{"deploy":true}},"references":{"pipeline":{"id":"$pipelineId"}}}}"""
+    assertEquals(JsonParser.parseString(expected), JsonParser.parseString(body.utf8()))
+    assertEquals(body, replay.body)
+    assertEquals("/api/v3/runs", initial.url.encodedPath)
+    assertEquals("/redirected", replay.url.encodedPath)
+    listOf(initial, replay).forEach {
+        assertEquals("POST", it.method)
+        assertEquals(body.size.toString(), it.headers["Content-Length"])
+    }
 }
 
 private fun createdRun() = MockResponse(
