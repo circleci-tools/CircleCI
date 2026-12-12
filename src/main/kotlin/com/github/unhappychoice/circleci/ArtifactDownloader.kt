@@ -62,7 +62,7 @@ internal class ArtifactDownloader(
     }.build()
   }
 
-  private val deadlineDns = ArtifactDeadlineDns(transport.dns)
+  private val deadlineDns = DeadlineDns(transport.dns, artifactDnsExecutor, "Artifact DNS")
 
   private val client = transport.newBuilder()
     // Keep synchronous downloads out of the dispatcher snapshot used for async poll admission.
@@ -76,6 +76,9 @@ internal class ArtifactDownloader(
 }
 
 internal const val ARTIFACT_DOWNLOAD_LIMIT = 8
+
+// Leave room for fresh lookups when a full batch of stalled resolvers ignores interruption.
+private val artifactDnsExecutor = dnsExecutor("CircleCI-artifact-dns", ARTIFACT_DOWNLOAD_LIMIT * 2)
 
 private val artifactDownloadSlots = Semaphore(ARTIFACT_DOWNLOAD_LIMIT)
 
