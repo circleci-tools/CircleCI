@@ -1,6 +1,8 @@
 package com.github.unhappychoice.circleci
 
+import io.reactivex.rxjava3.disposables.SerialDisposable
 import okhttp3.Dns
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -14,6 +16,17 @@ import java.util.concurrent.Executor
 import java.util.concurrent.RejectedExecutionException
 
 object ArtifactDeadlineDnsSpec : Spek({
+    test("does not submit DNS resolution for an already disposed download") {
+        val pendingLookup = SerialDisposable().apply { dispose() }
+        val executor = Executor { error("Unexpected DNS submission") }
+        val dns = ArtifactDeadlineDns(Dns { error("Unexpected DNS lookup") }, executor)
+
+        val error = assertThrows(InterruptedIOException::class.java) {
+            dns.withTimeout(5_000, pendingLookup) { dns.lookup("storage.example") }
+        }
+        assertEquals("Artifact DNS lookup cancelled", error.message)
+    }
+
     test("does not start DNS resolution after the deadline expires") {
         val dns = ArtifactDeadlineDns(Dns { error("Unexpected DNS lookup") })
 
