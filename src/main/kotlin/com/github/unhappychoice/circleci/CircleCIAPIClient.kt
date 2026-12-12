@@ -8,6 +8,7 @@ import com.google.gson.GsonBuilder
 import com.google.gson.JsonDeserializer
 import io.reactivex.rxjava3.core.Single
 import okhttp3.Call
+import okhttp3.FormBody
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
@@ -226,7 +227,7 @@ class CircleCIAPIClient private constructor(
     retrofitV2(baseUrl).create(CircleCIAPIClientV2Service::class.java)
 
   internal val okHttpV1 by lazy {
-    authenticatedClient("Authorization", "Basic ${encodedToken(headerToken())}")
+    authenticatedClient("Authorization", "Basic ${encodedToken(headerToken())}").withAsyncRequestEncoding()
   }
   internal val okHttpV2 by lazy {
     authenticatedClient(CIRCLE_TOKEN_HEADER, headerToken()).withAsyncRequestEncoding()
@@ -267,6 +268,7 @@ class CircleCIAPIClient private constructor(
   private fun encodeRequestBody(chain: Interceptor.Chain): Response {
     val request = chain.request()
     val body = request.body ?: return chain.proceed(request)
+    if (body is FormBody) return chain.proceed(request)
     if (chain.call().isCanceled()) throw IOException("Canceled")
 
     // Buffer after admission so redirects can replay the body and the wire length stays known.
@@ -327,7 +329,7 @@ class CircleCIAPIClient private constructor(
       .setDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSXXX")
       .registerTypeAdapterFactory(StringMapAdapterFactory())
       .create()
-  )
+  ).withAsyncStreaming()
 
   private fun converterV2() = GsonConverterFactory.create(
     GsonBuilder()
