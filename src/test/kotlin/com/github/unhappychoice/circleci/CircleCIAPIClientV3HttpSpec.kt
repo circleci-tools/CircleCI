@@ -584,6 +584,35 @@ object CircleCIAPIClientV3HttpSpec : Spek({
         }
     }
 
+    listOf(
+        Triple("omitted references", "", false),
+        Triple("null references", ""","references":null""", false),
+        Triple("omitted event", ""","references":{"project":{"id":"$projectId"}}""", true),
+        Triple("null event", ""","references":{"project":{"id":"$projectId"},"event":null}""", true),
+        Triple("omitted event attributes", ""","references":{"project":{"id":"$projectId"},"event":{}}""", true),
+        Triple("null event attributes", ""","references":{"project":{"id":"$projectId"},"event":{"attributes":null}}""", true)
+    ).forEach { (scenario, referencesField, hasProject) ->
+        test("returns null VCS refs for $scenario in both run listings") {
+            MockWebServer().use { server ->
+                server.start()
+                val body = """
+                    {"data":[{"id":"$runId","attributes":{"phase":"queued","number":1,
+                    "created_at":"2026-11-18T00:00:00Z"}$referencesField}],"page":{}}
+                """.trimIndent()
+                repeat(2) { server.enqueue(MockResponse(body = body)) }
+                val client = server.client()
+
+                listOf(client.listProjectRuns(projectId), client.listMyRuns()).forEach { response ->
+                    val summary = response.blockingSingle().data.single()
+                    assertNull(summary.branch)
+                    assertNull(summary.tag)
+                    assertNull(summary.revision)
+                    if (hasProject) assertEquals(projectId, summary.references.project.id)
+                }
+            }
+        }
+    }
+
     test("follows the next cursor while retaining the authenticated user filter") {
         MockWebServer().use { server ->
             server.start()
