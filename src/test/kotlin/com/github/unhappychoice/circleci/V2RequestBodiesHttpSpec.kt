@@ -40,11 +40,14 @@ object V2RequestBodiesHttpSpec : Spek({
         assertRequest(
             "POST", "/api/v2/organization/gh%2Fexample/project", """{"name":"project"}""",
             response = MockResponse(body = projectResponse)
-        ) { it.createProject("gh", "example", "project", CreateProjectRequest("project")) }
+        ) { client ->
+            client.createProject("gh", "example", "project", CreateProjectRequest("project"))
+                .doOnNext { assertEquals(expectedProject, it) }
+        }
     }
 
     @Suppress("DEPRECATION")
-    test("createProject with conflicting legacy names fails without sending a request") {
+    test("createProject with conflicting legacy names throws synchronously without sending a request") {
         MockWebServer().use { server ->
             server.start()
             server.enqueue(MockResponse(body = projectResponse))
