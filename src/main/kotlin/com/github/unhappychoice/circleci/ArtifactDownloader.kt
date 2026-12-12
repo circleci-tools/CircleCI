@@ -2,6 +2,7 @@ package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v2.response.Artifact
 import io.reactivex.rxjava3.core.Single
+import io.reactivex.rxjava3.disposables.SerialDisposable
 import io.reactivex.rxjava3.exceptions.Exceptions
 import io.reactivex.rxjava3.schedulers.Schedulers
 import okhttp3.Dispatcher
@@ -36,9 +37,16 @@ internal class ArtifactDownloader(
         withDownloadSlot(onDownloadWorker) {
           if (emitter.isDisposed) return@create
           val call = client.newCall(artifactRequest(artifact))
-          emitter.setCancellable(call::cancel)
+          val pendingLookup = SerialDisposable()
+          emitter.setCancellable {
+            try {
+              call.cancel()
+            } finally {
+              pendingLookup.dispose()
+            }
+          }
           if (emitter.isDisposed) return@create
-          deadlineDns.withTimeout(timeout.toMillis(), call::execute).use {
+          deadlineDns.withTimeout(timeout.toMillis(), pendingLookup, call::execute).use {
             if (emitter.isDisposed) return@create
             if (!it.isSuccessful) throw IOException("Artifact download failed with HTTP ${it.code}")
             consume(it.body.byteStream())
