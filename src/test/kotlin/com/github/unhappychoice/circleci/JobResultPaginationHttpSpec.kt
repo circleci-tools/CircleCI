@@ -52,12 +52,14 @@ object JobResultPaginationHttpSpec : Spek({
     test("signals an exhausted page budget after delivering the last requested item") {
         MockWebServer().use { server ->
             server.start()
-            server.enqueue(page("""{"name":"build"}""", "next"))
+            server.enqueue(page("""{"name":"build"}, {"name":"test"}""", "next"))
             server.enqueue(MockResponse(code = 503))
 
-            server.client().workflowJobs("workflow-id", maxPages = 1).map { it.name }
-                .test(1).awaitDone(5, SECONDS)
-                .assertFailure(IllegalStateException::class.java, "build")
+            val subscriber = server.client().workflowJobs("workflow-id", maxPages = 1).map { it.name }.test(1)
+            subscriber.awaitCount(1).assertValue("build").assertNotComplete().assertNoErrors()
+
+            subscriber.requestMore(1).awaitDone(5, SECONDS)
+                .assertFailure(IllegalStateException::class.java, "build", "test")
                 .assertError { it.message == "Job result pagination exceeded the page budget of 1" }
 
             assertEquals(1, server.requestCount)
