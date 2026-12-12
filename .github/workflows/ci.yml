@@ -102,10 +102,16 @@ jobs:
         shell: bash
         run: |
           version='(0|[1-9][0-9]*)'
-          if [[ ! "$TAG" =~ ^$version\.$version\.$version$ ]]; then
+          identifier="($version|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)"
+          prerelease="-$identifier(\.$identifier)*"
+          metadata='\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*'
+          release_flags=()
+          if [[ "$TAG" =~ ^$version\.$version\.$version$prerelease($metadata)?$ ]]; then
+            release_flags+=(--prerelease)
+          elif [[ ! "$TAG" =~ ^$version\.$version\.$version$ ]]; then
             exit 0
           fi
           if gh release view "$TAG" > /dev/null 2>&1; then
             exit 0
           fi
-          gh release create "$TAG" --verify-tag --title "$TAG" --generate-notes
+          gh release create "$TAG" --verify-tag --title "$TAG" --generate-notes "${release_flags[@]}"
