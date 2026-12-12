@@ -15,6 +15,7 @@ internal class AsyncCallQueue(dispatcher: Dispatcher? = null) {
     private val enqueueLock = Any()
     // Compare only the heads of eligible host queues to preserve arrival order.
     private val pendingByHost = linkedMapOf<String, LinkedHashMap<() -> Unit, Long>>()
+    private val needsCapacityPolling = dispatcher != null
     private var nextSequence = 0L
     private var retryScheduled = false
 
@@ -29,7 +30,7 @@ internal class AsyncCallQueue(dispatcher: Dispatcher? = null) {
     private fun enqueuePending(host: String, start: () -> Unit) {
         val wasEmpty = pendingByHost.isEmpty()
         pendingByHost.getOrPut(host) { linkedMapOf() }[start] = nextSequence++
-        if (wasEmpty) admitPending()
+        if (wasEmpty || !needsCapacityPolling) admitPending()
     }
 
     private fun onCapacityAvailable() = synchronized(enqueueLock) { admitPending() }
@@ -52,7 +53,7 @@ internal class AsyncCallQueue(dispatcher: Dispatcher? = null) {
             removePending(host, start)
             start()
         }
-        if (pendingByHost.isNotEmpty() && !retryScheduled) {
+        if (needsCapacityPolling && pendingByHost.isNotEmpty() && !retryScheduled) {
             // Check for capacity changes outside the async executor, such as a raised limit.
             retryScheduled = true
             Schedulers.io().scheduleDirect({
