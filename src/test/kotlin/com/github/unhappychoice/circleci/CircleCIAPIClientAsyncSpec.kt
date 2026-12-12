@@ -10,6 +10,7 @@ import io.reactivex.rxjava3.disposables.Disposable
 import io.reactivex.rxjava3.observers.TestObserver
 import io.reactivex.rxjava3.plugins.RxJavaPlugins
 import io.reactivex.rxjava3.schedulers.Schedulers
+import io.reactivex.rxjava3.schedulers.TestScheduler
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -213,6 +214,72 @@ object CircleCIAPIClientAsyncSpec : Spek({
           }
         } finally {
           releaseResponse.countDown()
+          subscriptions.dispose()
+          awaitIo(io)
+        }
+      }
+    }
+  }
+
+  test("the default dispatcher resumes queued calls on completion without polling") {
+    withSerialIo { io ->
+      val retryClock = TestScheduler()
+      val delayedChecks = AtomicInteger()
+      RxJavaPlugins.setIoSchedulerHandler {
+        object : Scheduler() {
+          override fun createWorker(): Worker = io.createWorker()
+
+          override fun scheduleDirect(run: Runnable, delay: Long, unit: TimeUnit): Disposable {
+            if (delay <= 0) return io.scheduleDirect(run, delay, unit)
+            delayedChecks.incrementAndGet()
+            return retryClock.scheduleDirect(run, delay, unit)
+          }
+        }
+      }
+
+      val releaseFirst = CountDownLatch(1)
+      val releaseOthers = CountDownLatch(1)
+      val subscriptions = CompositeDisposable()
+      MockWebServer().use { server ->
+        server.dispatcher = object : Dispatcher() {
+          override fun dispatch(request: RecordedRequest): MockResponse = when (request.target) {
+            "/api/v2/pipeline/first/workflow", "/api/v2/pipeline/other/workflow" -> {
+              val release = if (request.target == "/api/v2/pipeline/first/workflow") releaseFirst else releaseOthers
+              release.await(10, SECONDS)
+              MockResponse(body = """{"items":[],"next_page_token":null}""")
+            }
+            else -> MockResponse(body = USER_JSON)
+          }
+        }
+        server.start()
+        val client = CircleCIAPIClient.async("test-token", server.url("/api/").toString()).clientV2()
+        try {
+          client.getPipelineWorkflows("first").test().also(subscriptions::add)
+          assertEquals("/api/v2/pipeline/first/workflow", server.takeRequest(5, SECONDS)?.target)
+          val hostLimit = okhttp3.Dispatcher().maxRequestsPerHost
+          repeat(hostLimit - 1) {
+            client.getPipelineWorkflows("other").test().also(subscriptions::add)
+            assertEquals("/api/v2/pipeline/other/workflow", server.takeRequest(5, SECONDS)?.target)
+          }
+
+          val canceled = client.getPipelineWorkflows("canceled").test().also(subscriptions::add)
+          val live = client.getMe().test().also(subscriptions::add)
+          awaitIo(io)
+          canceled.dispose()
+          awaitIo(io)
+          retryClock.advanceTimeBy(1, SECONDS)
+          assertEquals(0, delayedChecks.get())
+          assertEquals(hostLimit, server.requestCount)
+          live.assertEmpty()
+
+          releaseFirst.countDown()
+          assertEquals("/api/v2/me", server.takeRequest(5, SECONDS)?.target)
+          live.awaitDone(5, SECONDS).assertResult(User("user-id", "octocat", "Octocat"))
+          canceled.assertEmpty()
+          assertEquals(hostLimit + 1, server.requestCount)
+        } finally {
+          releaseFirst.countDown()
+          releaseOthers.countDown()
           subscriptions.dispose()
           awaitIo(io)
         }
