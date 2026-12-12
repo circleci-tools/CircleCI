@@ -17,6 +17,8 @@ import org.junit.jupiter.api.Assertions.assertThrows
 import org.spekframework.spek2.Spek
 import retrofit2.HttpException
 import java.util.concurrent.TimeUnit.SECONDS
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 object CircleCIServerSpec : Spek({
     val token = "server-token"
@@ -94,6 +96,26 @@ object CircleCIServerSpec : Spek({
                 listOf("/api/v2/workflow/workflow-id/job", "/api/v2/project/gh%2Forg%2Frepo/job/123").forEach { path ->
                     val request = origin.takeRequest(5, SECONDS)!!
                     assertEquals(path, request.target)
+                    assertEquals(token, request.headers["Circle-Token"])
+                }
+            }
+        }
+
+        test("waits for a workflow with authenticated V2 requests in $mode mode") {
+            MockWebServer().use { origin ->
+                origin.useHttps(serverTls.sslSocketFactory())
+                origin.start()
+                listOf("on_hold", "success").forEach { status ->
+                    origin.enqueue(MockResponse(body = """{"id":"workflow-id","status":"$status"}"""))
+                }
+                val client = CircleCIAPIClient.server(token, origin.url("/").toString(), asynchronous, transport)
+
+                val workflow = client.waitForWorkflow("workflow-id", 1.milliseconds, 5.seconds).blockingGet()
+                assertEquals("success", workflow.status)
+                assertEquals("workflow-id", workflow.id)
+                repeat(2) {
+                    val request = requireNotNull(origin.takeRequest(5, SECONDS))
+                    assertEquals("/api/v2/workflow/workflow-id", request.target)
                     assertEquals(token, request.headers["Circle-Token"])
                 }
             }
