@@ -32,7 +32,7 @@
   "aws" : {
     "keypair" : null
   },
-  "slack_webhook_url" : "https://hooks.slack.com/services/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",
+  "slack_webhook_url" : "https://hooks.example.com/services/test-webhook",
   "irc_channel" : null,
   "parallel" : 1,
   "campfire_subdomain" : null,
