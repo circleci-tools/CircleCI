@@ -13,6 +13,7 @@ import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
 import org.apache.commons.codec.binary.Base64
 import retrofit2.Invocation
@@ -258,7 +259,12 @@ class CircleCIAPIClient private constructor(
         .build()
       val response = it.proceed(request).withoutRequestHeader(header)
       if (response.isSuccessful) response else response.use {
-        it.newBuilder().body(it.peekBody(MAX_ERROR_BODY_BYTES)).build()
+        val body = try {
+          it.peekBody(MAX_ERROR_BODY_BYTES)
+        } catch (_: IOException) {
+          ByteArray(0).toResponseBody()
+        }
+        it.newBuilder().body(body).build()
       }
     }
     .addInterceptor(SameOriginRedirectInterceptor)

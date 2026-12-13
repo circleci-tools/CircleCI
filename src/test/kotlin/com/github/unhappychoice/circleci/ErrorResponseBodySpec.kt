@@ -2,6 +2,7 @@ package com.github.unhappychoice.circleci
 
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import mockwebserver3.SocketEffect
 import okio.Buffer
 import okio.GzipSink
 import okio.buffer
@@ -46,6 +47,20 @@ object ErrorResponseBodySpec : Spek({
 
         assertEquals(502, error.code())
         assertEquals(prefix, requireNotNull(error.response()?.errorBody()).string())
+    }
+
+    test("preserves the HTTP status and Retry-After when the error body is truncated") {
+        val error = getMeError(MockResponse.Builder()
+            .code(429)
+            .addHeader("Retry-After", "60")
+            .body("""{"message":"Rate limit exceeded"}""")
+            .onResponseBody(SocketEffect.CloseSocket())
+            .build())
+
+        assertEquals(429, error.code())
+        val response = requireNotNull(error.response())
+        assertEquals("60", response.headers()["Retry-After"])
+        assertEquals("", requireNotNull(response.errorBody()).string())
     }
 
     test("preserves the complete JSON error body and headers within the limit") {
