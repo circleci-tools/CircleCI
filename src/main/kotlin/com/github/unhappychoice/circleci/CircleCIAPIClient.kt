@@ -229,16 +229,11 @@ class CircleCIAPIClient private constructor(
     authenticatedClient("Authorization", "Basic ${encodedToken(headerToken())}")
   }
   internal val okHttpV2 by lazy {
-    authenticatedClient(CIRCLE_TOKEN_HEADER, headerToken()).withAsyncRequestEncoding()
+    authenticatedClient(CIRCLE_TOKEN_HEADER, headerToken(), encodeAsyncBody = true)
   }
   private val okHttpV3 by lazy {
-    authenticatedClient("Authorization", "Bearer ${headerToken()}").withAsyncRequestEncoding()
+    authenticatedClient("Authorization", "Bearer ${headerToken()}", encodeAsyncBody = true)
   }
-
-  private fun OkHttpClient.withAsyncRequestEncoding(): OkHttpClient =
-    if (asynchronous) newBuilder().apply {
-      interceptors().add(0, ::encodeRequestBody)
-    }.build() else this
 
   private fun headerToken(): String {
     require(token.all { it == '\t' || it in ' '..'~' }) {
@@ -247,22 +242,34 @@ class CircleCIAPIClient private constructor(
     return token
   }
 
-  private fun authenticatedClient(header: String, value: String): OkHttpClient = transport.newBuilder()
-    .callTimeout(transport.callTimeoutMillis.takeIf { it > 0 }?.toLong() ?: DEFAULT_API_CALL_TIMEOUT_MILLIS, MILLISECONDS)
-    .followRedirects(false)
-    .addInterceptor {
-      val request = it.request().newBuilder()
-        .addHeader("Content-Type", "application/json")
-        .addHeader("Accept", "application/json")
-        .addHeader(header, value)
-        .build()
-      val response = it.proceed(request).withoutRequestHeader(header)
-      if (response.isSuccessful) response else response.use {
-        it.newBuilder().body(it.peekBody(MAX_ERROR_BODY_BYTES)).build()
+  private val apiDeadlineDns by lazy { DeadlineDns(transport.dns, apiDnsExecutor) }
+
+  private fun authenticatedClient(header: String, value: String, encodeAsyncBody: Boolean = false): OkHttpClient {
+    val timeoutMillis = transport.callTimeoutMillis.takeIf { it > 0 }?.toLong() ?: DEFAULT_API_CALL_TIMEOUT_MILLIS
+    return transport.newBuilder()
+      .callTimeout(timeoutMillis, MILLISECONDS)
+      .dns(apiDeadlineDns)
+      .apply {
+        if (asynchronous && encodeAsyncBody) interceptors().add(0, ::encodeRequestBody)
+        interceptors().add(0, Interceptor { chain ->
+          apiDeadlineDns.withTimeout(timeoutMillis) { chain.proceed(chain.request()) }
+        })
       }
-    }
-    .addInterceptor(SameOriginRedirectInterceptor)
-    .build()
+      .followRedirects(false)
+      .addInterceptor {
+        val request = it.request().newBuilder()
+          .addHeader("Content-Type", "application/json")
+          .addHeader("Accept", "application/json")
+          .addHeader(header, value)
+          .build()
+        val response = it.proceed(request).withoutRequestHeader(header)
+        if (response.isSuccessful) response else response.use {
+          it.newBuilder().body(it.peekBody(MAX_ERROR_BODY_BYTES)).build()
+        }
+      }
+      .addInterceptor(SameOriginRedirectInterceptor)
+      .build()
+  }
 
   private fun encodeRequestBody(chain: Interceptor.Chain): Response {
     val request = chain.request()
@@ -355,3 +362,6 @@ private fun Response.withoutRequestHeader(header: String): Response = newBuilder
   .build()
 
 private val DEFAULT_ARTIFACT_DOWNLOAD_TIMEOUT = Duration.ofMinutes(5)
+
+// Allow new lookups after a full default dispatcher batch times out with workers still blocked.
+private val apiDnsExecutor = dnsExecutor("CircleCI-api-dns", 128)
