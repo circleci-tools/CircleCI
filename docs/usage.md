@@ -110,21 +110,34 @@ handle replay protection. CircleCI can deliver an event more than once. Use the
 top-level JSON `id` from the verified body as a durable idempotency key. See the
 [CircleCI outbound webhooks documentation](https://circleci.com/docs/guides/integration/outbound-webhooks/#communication-protocol-for-outbound-webhooks).
 
-This receiver example uses application-provided request, JSON, and database helpers.
-`parseWebhookEventOrNull` reads the top-level `id` and returns null for invalid JSON
-or a missing, blank, or non-string ID.
+### Decoding webhook events
+
+Call `decodeWebhookEvent` on the same bytes after signature verification. It
+returns a `WebhookEvent.WorkflowCompleted` or `WebhookEvent.JobCompleted` with
+typed resources, or `null` for an invalid payload. An unrecognized event type
+returns `WebhookEvent.Unknown` with the signed ID and type. The decoder ignores
+extra fields. Job events may omit `workflow`, and providers may omit
+`pipeline.vcs` or `pipeline.triggerParameters`. See the [CircleCI payload reference](https://circleci.com/docs/reference/outbound-webhooks-reference/).
+
+The receiver below uses application-provided request and database helpers.
 
 ```kotlin
+import com.github.unhappychoice.circleci.WebhookEvent
+import com.github.unhappychoice.circleci.decodeWebhookEvent
 import com.github.unhappychoice.circleci.isValidSignature
 
 fun receiveWebhook(request: Request): Int {
     val body = request.readRawBody()
     if (!isValidSignature(body, request.getHeader("circleci-signature"), signingSecret)) return 401
-    val event = parseWebhookEventOrNull(body) ?: return 400
+    val event = decodeWebhookEvent(body) ?: return 400
+    if (event !is WebhookEvent.Completion) return 204
 
     database.transaction {
         if (insertEventIdIfAbsent(event.id)) {
-            applyDatabaseSideEffects(event)
+            when (event) {
+                is WebhookEvent.WorkflowCompleted -> recordWorkflow(event.workflow.id, event.workflow.status)
+                is WebhookEvent.JobCompleted -> recordJob(event.job.id, event.job.status)
+            }
         }
     }
     return 204
