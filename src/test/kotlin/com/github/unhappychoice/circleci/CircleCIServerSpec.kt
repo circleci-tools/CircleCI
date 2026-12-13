@@ -174,7 +174,7 @@ object CircleCIServerSpec : Spek({
             assertEquals(expectedHeaders, headersByUrl)
         }
 
-        test("drops the instance token when a downloaded artifact redirects to another origin in $mode mode") {
+        test("follows an allowed cross-origin artifact redirect without the instance token in $mode mode") {
             MockWebServer().use { origin ->
                 MockWebServer().use { target ->
                     origin.useHttps(serverTls.sslSocketFactory())
@@ -191,12 +191,14 @@ object CircleCIServerSpec : Spek({
                     assertEquals("blob", body)
 
                     assertEquals(token, origin.takeRequest(5, SECONDS)!!.headers["Circle-Token"])
-                    assertNull(target.takeRequest(5, SECONDS)!!.headers["Circle-Token"])
+                    val redirectedRequest = requireNotNull(target.takeRequest(5, SECONDS))
+                    assertEquals("/blob", redirectedRequest.target)
+                    assertNull(redirectedRequest.headers["Circle-Token"])
                 }
             }
         }
 
-        test("blocks a cross-origin HTTPS redirect in $mode mode") {
+        test("V2 API calls stop at a cross-origin HTTPS redirect in $mode mode") {
             MockWebServer().use { origin ->
                 MockWebServer().use { target ->
                     origin.useHttps(serverTls.sslSocketFactory())
