@@ -48,6 +48,7 @@ jobs:
           grep -F 'Verification of Gradle distribution failed!' "$test_dir/wrapper.log"
 
       - name: Build, test, and verify JitPack publication
+        id: publication
         env:
           JITPACK: 'true'
           VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '0.0.0-ci' }}
@@ -67,6 +68,7 @@ jobs:
           if version != expected_version:
               sys.exit(f'Expected POM version {expected_version}, found {version!r}')
           PY
+          printf 'maven_repo=%s\nmaven_version=%s\n' "$maven_repo" "$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
@@ -83,7 +85,12 @@ jobs:
 
       - name: Compile the suspend artifact download examples
         if: github.event_name == 'pull_request' || github.ref == 'refs/heads/master'
-        run: python3 scripts/check-quick-start.py --artifact-downloads
+        env:
+          MAVEN_REPO: ${{ steps.publication.outputs.maven_repo }}
+          MAVEN_VERSION: ${{ steps.publication.outputs.maven_version }}
+        run: |
+          python3 scripts/check-quick-start.py --artifact-downloads \
+            --maven-repo "$MAVEN_REPO" --maven-version "$MAVEN_VERSION"
 
   release:
     needs: test
