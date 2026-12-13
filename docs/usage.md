@@ -83,8 +83,12 @@ outside the `Long` range. Explicit null entries are retained. Use
 Use `createProject(orgSlugOrId, CreateProjectRequest(name))` or
 `createProjectInOrg(orgSlugOrId, CreateProjectRequest(name))` to create a project
 and receive a `Project`. Pass an organization UUID or a slug such as `gh/my-org`.
-The deprecated four-argument `createProject` overload now also uses the organization
-endpoint, which takes the project name from the request body.
+The deprecated four-argument `createProject` overload requires `project` to
+equal `request.name`. When the names match, it uses the organization endpoint
+with the name from the request body. When they differ, it throws
+`IllegalArgumentException` synchronously, before returning an `Observable` or
+sending an HTTP request. If you have a single project name, use the two-argument
+`createProject(orgSlugOrId, CreateProjectRequest(name))` overload shown above.
 
 To keep using the project-scoped endpoint, switch to
 `createProjectLegacy(provider, organization, project, request)`. It returns
