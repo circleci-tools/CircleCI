@@ -72,8 +72,8 @@ object AsyncRequestEncodingSpec : Spek({
                         assertEquals("/api/v2/pipeline/held/workflow", server.takeRequest(5, SECONDS)?.url?.encodedPath)
                         val canceled = PausedEncoding().apply { release() }
                         val admitted = PausedEncoding().apply { release() }
-                        triggerLegacyBuild(api, version, canceled).subscribe(canceledCall)
-                        triggerLegacyBuild(api, version, admitted).subscribe(admittedCall)
+                        triggerLegacyBuild(api, version, canceled.parameters).subscribe(canceledCall)
+                        triggerLegacyBuild(api, version, admitted.parameters).subscribe(admittedCall)
                         awaitIo(io)
                         assertFalse(canceled.hasStarted)
                         assertFalse(admitted.hasStarted)
@@ -96,6 +96,23 @@ object AsyncRequestEncodingSpec : Spek({
                         held.dispose()
                     }
                 }
+            }
+        }
+
+        test("$version delivers JSON encoding failures without sending a request") {
+            val failure = IllegalStateException("Cannot read build parameters")
+            val parameters = object : Map<String, Any> by mapOf("deploy" to true) {
+                override val entries: Set<Map.Entry<String, Any>> get() = throw failure
+            }
+            MockWebServer().use { server ->
+                server.start()
+                val api = CircleCIAPIClient.async("test-token", server.url("/api/").toString())
+
+                triggerLegacyBuild(api, version, parameters).test().awaitDone(5, SECONDS)
+                    .assertError { it is IOException && it.message == "Failed to encode JSON request body" && it.cause === failure }
+                    .assertNoValues()
+                    .assertNotComplete()
+                assertEquals(0, server.requestCount)
             }
         }
     }
@@ -294,8 +311,8 @@ private class PausedEncoding {
 }
 
 @Suppress("DEPRECATION")
-private fun triggerLegacyBuild(api: CircleCIAPIClient, version: String, encoding: PausedEncoding): Observable<Build> {
-    val request = TriggerNewBuildRequest(tag = "rélease", buildParameters = encoding.parameters)
+private fun triggerLegacyBuild(api: CircleCIAPIClient, version: String, parameters: Map<String, Any>): Observable<Build> {
+    val request = TriggerNewBuildRequest(tag = "rélease", buildParameters = parameters)
     return if (version == "v1") api.client().triggerNewBuild("org", "repo", request)
     else api.client1_1().triggerNewBuild("github", "org", "repo", request)
 }
