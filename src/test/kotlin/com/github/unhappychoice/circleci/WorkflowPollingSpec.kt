@@ -1,0 +1,106 @@
+package com.github.unhappychoice.circleci
+
+import com.github.unhappychoice.circleci.v2.response.Workflow
+import io.reactivex.rxjava3.core.Observable
+import io.reactivex.rxjava3.schedulers.TestScheduler
+import io.reactivex.rxjava3.subjects.PublishSubject
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.spekframework.spek2.Spek
+import java.util.concurrent.TimeUnit.SECONDS
+import java.util.concurrent.TimeoutException
+import kotlin.time.Duration.Companion.seconds
+
+object WorkflowPollingSpec : Spek({
+    test("waits for each request to complete and polls through nonterminal statuses") {
+        val scheduler = TestScheduler()
+        val first = PublishSubject.create<Workflow>()
+        val pending = listOf("running", "on_hold", "failing", "future_status")
+        val finished = workflow("failed").copy(stoppedAt = "2026-12-10T00:01:00Z")
+        val client = WorkflowPollingClient(first, *pending.map { Observable.just(workflow(it)) }.toTypedArray(),
+            Observable.just(finished))
+        val wait = client.waitForWorkflow("workflow-id", 2.seconds, 20.seconds, scheduler, scheduler)
+        assertTrue(client.requestedIds.isEmpty())
+        val result = wait.test()
+
+        scheduler.advanceTimeBy(5, SECONDS)
+        first.onNext(workflow("queued"))
+        scheduler.advanceTimeBy(1, SECONDS)
+        assertEquals(listOf("workflow-id"), client.requestedIds)
+        result.assertEmpty()
+
+        first.onComplete()
+        scheduler.advanceTimeBy(9, SECONDS)
+        result.assertEmpty()
+        assertEquals(5, client.requestedIds.size)
+        scheduler.advanceTimeBy(1, SECONDS)
+        result.assertResult(finished)
+        scheduler.advanceTimeBy(30, SECONDS)
+        assertEquals(List(6) { "workflow-id" }, client.requestedIds)
+    }
+
+    listOf("success", "failed", "canceled", "error", "unauthorized", "not_run").forEach { status ->
+        test("returns the first $status workflow snapshot") {
+            val scheduler = TestScheduler()
+            val finished = workflow(status)
+            val client = WorkflowPollingClient(Observable.just(finished))
+            val result = client.waitForWorkflow("workflow-id", 2.seconds, 5.seconds, scheduler, scheduler).test()
+            scheduler.advanceTimeBy(10, SECONDS)
+            result.assertResult(finished)
+            assertEquals(1, client.requestedIds.size)
+        }
+    }
+
+    test("times out and disposes an active request after an unknown status") {
+        val scheduler = TestScheduler()
+        val active = PublishSubject.create<Workflow>()
+        val client = WorkflowPollingClient(Observable.just(workflow("future_status")), active)
+        val result = client.waitForWorkflow("workflow-id", 2.seconds, 5.seconds, scheduler, scheduler).test()
+        scheduler.advanceTimeBy(4, SECONDS)
+        assertTrue(active.hasObservers())
+        result.assertEmpty()
+        scheduler.advanceTimeBy(1, SECONDS)
+        result.assertFailure(TimeoutException::class.java)
+        assertFalse(active.hasObservers())
+        scheduler.advanceTimeBy(10, SECONDS)
+        assertEquals(2, client.requestedIds.size)
+    }
+
+    test("disposal during the interval prevents the next request") {
+        val scheduler = TestScheduler()
+        val client = WorkflowPollingClient(Observable.just(workflow("on_hold")))
+        val result = client.waitForWorkflow("workflow-id", 2.seconds, 5.seconds, scheduler, scheduler).test()
+        scheduler.triggerActions()
+        result.dispose()
+        scheduler.advanceTimeBy(10, SECONDS)
+        result.assertEmpty()
+        assertEquals(1, client.requestedIds.size)
+    }
+
+    test("forwards a request error without polling again") {
+        val scheduler = TestScheduler()
+        val error = IllegalStateException("Request failed")
+        val client = WorkflowPollingClient(Observable.error(error))
+        val result = client.waitForWorkflow("workflow-id", 2.seconds, 5.seconds, scheduler, scheduler).test()
+        scheduler.advanceTimeBy(10, SECONDS)
+        result.assertError(error)
+        assertEquals(1, client.requestedIds.size)
+    }
+})
+
+private class WorkflowPollingClient(vararg responses: Observable<Workflow>) :
+    CircleCIAPIClientV2 by MockCircleCIAPIClientV2() {
+    private val pending = responses.iterator()
+    val requestedIds = mutableListOf<String>()
+
+    override fun getWorkflowById(workflowId: String): Observable<Workflow> {
+        requestedIds.add(workflowId)
+        return pending.next()
+    }
+}
+
+private fun workflow(status: String) = Workflow(
+    "workflow-id", "release", "gh/org/repo", status, "2026-12-10T00:00:00Z",
+    null, null, null, "user-id", null, null, null
+)

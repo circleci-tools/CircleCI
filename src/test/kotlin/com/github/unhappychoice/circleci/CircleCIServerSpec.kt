@@ -17,6 +17,8 @@ import org.junit.jupiter.api.Assertions.assertThrows
 import org.spekframework.spek2.Spek
 import retrofit2.HttpException
 import java.util.concurrent.TimeUnit.SECONDS
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 object CircleCIServerSpec : Spek({
     val token = "server-token"
@@ -99,6 +101,26 @@ object CircleCIServerSpec : Spek({
             }
         }
 
+        test("waits for a workflow with authenticated V2 requests in $mode mode") {
+            MockWebServer().use { origin ->
+                origin.useHttps(serverTls.sslSocketFactory())
+                origin.start()
+                listOf("on_hold", "success").forEach { status ->
+                    origin.enqueue(MockResponse(body = """{"id":"workflow-id","status":"$status"}"""))
+                }
+                val client = CircleCIAPIClient.server(token, origin.url("/").toString(), asynchronous, transport)
+
+                val workflow = client.waitForWorkflow("workflow-id", 1.milliseconds, 5.seconds).blockingGet()
+                assertEquals("success", workflow.status)
+                assertEquals("workflow-id", workflow.id)
+                repeat(2) {
+                    val request = requireNotNull(origin.takeRequest(5, SECONDS))
+                    assertEquals("/api/v2/workflow/workflow-id", request.target)
+                    assertEquals(token, request.headers["Circle-Token"])
+                }
+            }
+        }
+
         test("streams a same-origin artifact from the second page with the instance token in $mode mode") {
             MockWebServer().use { origin ->
                 origin.useHttps(serverTls.sslSocketFactory())
@@ -152,7 +174,7 @@ object CircleCIServerSpec : Spek({
             assertEquals(expectedHeaders, headersByUrl)
         }
 
-        test("drops the instance token when a downloaded artifact redirects to another origin in $mode mode") {
+        test("follows an allowed cross-origin artifact redirect without the instance token in $mode mode") {
             MockWebServer().use { origin ->
                 MockWebServer().use { target ->
                     origin.useHttps(serverTls.sslSocketFactory())
@@ -169,12 +191,14 @@ object CircleCIServerSpec : Spek({
                     assertEquals("blob", body)
 
                     assertEquals(token, origin.takeRequest(5, SECONDS)!!.headers["Circle-Token"])
-                    assertNull(target.takeRequest(5, SECONDS)!!.headers["Circle-Token"])
+                    val redirectedRequest = requireNotNull(target.takeRequest(5, SECONDS))
+                    assertEquals("/blob", redirectedRequest.target)
+                    assertNull(redirectedRequest.headers["Circle-Token"])
                 }
             }
         }
 
-        test("blocks a cross-origin HTTPS redirect in $mode mode") {
+        test("V2 API calls stop at a cross-origin HTTPS redirect in $mode mode") {
             MockWebServer().use { origin ->
                 MockWebServer().use { target ->
                     origin.useHttps(serverTls.sslSocketFactory())

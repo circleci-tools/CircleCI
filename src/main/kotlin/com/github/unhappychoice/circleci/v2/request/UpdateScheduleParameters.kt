@@ -54,7 +54,13 @@ data class UpdateScheduleTimetable(
     @SerializedName("days-of-week") val daysOfWeek: List<String>? = null,
     @SerializedName("days-of-month") val daysOfMonth: List<Int>? = null,
     val months: List<String>? = null
-)
+) {
+    init {
+        require(daysOfWeek == null || daysOfMonth == null) {
+            "daysOfWeek and daysOfMonth are mutually exclusive"
+        }
+    }
+}
 
 internal class UpdateScheduleParametersAdapterFactory : TypeAdapterFactory {
     override fun <T> create(gson: Gson, type: TypeToken<T>): TypeAdapter<T> {

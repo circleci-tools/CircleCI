@@ -29,12 +29,27 @@ object RunResponseCompatibilitySpec : Spek({
 
     test("retains the original run list attributes JVM constructor and copy methods") {
         val original = RunListResponse.Attributes("created", null, "2026-01-01T00:00:00Z", 42L)
-        val withDiagnostics = original.copy(errors = errors, warnings = warnings)
+        val workflows = RunListResponse.WorkflowSummary(
+            listOf(RunListResponse.Workflow("workflow-id")), mapOf("ended" to 1), mapOf("succeeded" to 1), 1, false
+        )
+        val withDiagnostics = original.copy(errors = errors, warnings = warnings, workflows = workflows)
+        val parameterTypes = arrayOf(string, string, string, Long::class.javaPrimitiveType!!)
 
         assertLegacyMethods(
             original, withDiagnostics, withDiagnostics.copy(number = 43L),
-            arrayOf(string, string, string, Long::class.javaPrimitiveType!!),
+            parameterTypes,
             arrayOf<Any?>("created", null, original.createdAt, 42L), arrayOf(null, null, null, 43L), 0b0111
+        )
+        val type = original.javaClass
+        val copy = type.getMethod("copy", *parameterTypes)
+        val copyWithErrors = type.getMethod("copy", *parameterTypes, List::class.java)
+        assertEquals(
+            withDiagnostics.copy(number = 43L),
+            copy.invoke(withDiagnostics, original.phase, original.currentOutcome, original.createdAt, 43L)
+        )
+        assertEquals(
+            withDiagnostics.copy(number = 43L, errors = null),
+            copyWithErrors.invoke(withDiagnostics, original.phase, original.currentOutcome, original.createdAt, 43L, null)
         )
     }
 

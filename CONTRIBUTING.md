@@ -30,9 +30,9 @@ documented Gradle DSLs for Getting Started, resolves dependencies from Maven
 Central and JitPack, and needs no API token.
 
 CI also compiles the README's suspend artifact downloads in a standalone Kotlin
-project against a temporary Maven publication of this checkout. Run
+project against the Maven publication verified earlier in the job. Run
 `python3 scripts/check-quick-start.py --artifact-downloads` to reproduce this
-check locally without an API token.
+check locally with a temporary Maven publication and without an API token.
 
 The Spek tests live in `src/test/kotlin`. When changing an API method, look for
 the corresponding client spec and mock client there.

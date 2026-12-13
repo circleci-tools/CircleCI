@@ -302,6 +302,23 @@ object CircleCIAPIClientV2Spec : Spek({
                 assertNotNull(response.nextPageToken)
                 expectNotNull(response.items.first())
             }
+
+            test("a first-page-only client delegates null job result tokens to the original methods") {
+                val artifacts = client.getJobArtifacts(projectSlug, "job-number").blockingSingle()
+                val tests = client.getTests(projectSlug, "job-number").blockingSingle()
+
+                client.getJobArtifacts(projectSlug, "job-number", null).test().assertResult(artifacts)
+                client.getTests(projectSlug, "job-number", null).test().assertResult(tests)
+            }
+
+            test("a first-page-only client emits an unsupported error for job result tokens") {
+                client.getJobArtifacts(projectSlug, "job-number", "next-page").test()
+                    .assertFailure(UnsupportedOperationException::class.java)
+                    .assertError { it.message == "This client does not support job artifact pagination" }
+                client.getTests(projectSlug, "job-number", "next-page").test()
+                    .assertFailure(UnsupportedOperationException::class.java)
+                    .assertError { it.message == "This client does not support job test pagination" }
+            }
         }
 
         // OIDC endpoints (6)

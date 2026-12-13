@@ -8,6 +8,7 @@ import com.google.gson.GsonBuilder
 import com.google.gson.JsonDeserializer
 import io.reactivex.rxjava3.core.Single
 import okhttp3.Call
+import okhttp3.FormBody
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
@@ -35,6 +36,7 @@ class CircleCIAPIClient private constructor(
   private val allowCloudArtifactHosts: Boolean = true,
   private val artifactDownloadTimeout: Duration = DEFAULT_ARTIFACT_DOWNLOAD_TIMEOUT,
   privateArtifactOrigins: Set<String> = emptySet(),
+  private val maxPendingCalls: Int = DEFAULT_MAX_PENDING_CALLS,
 ) {
   constructor(token: String) : this(token, BASE_URL)
 
@@ -49,6 +51,7 @@ class CircleCIAPIClient private constructor(
     privateArtifactOrigins = privateArtifactOrigins)
 
   init {
+    require(maxPendingCalls >= 0) { "maxPendingCalls must be non-negative" }
     val maxTimeoutMillis = Int.MAX_VALUE.toLong()
     // OkHttp truncates to whole milliseconds. Comparing durations also avoids overflow.
     require(artifactDownloadTimeout >= Duration.ofMillis(1) &&
@@ -73,11 +76,22 @@ class CircleCIAPIClient private constructor(
     privateArtifactOrigins = privateArtifactOrigins)
 
   companion object {
+    private const val DEFAULT_MAX_PENDING_CALLS = 256
     private const val BASE_URL = "https://circleci.com/api/"
     private const val DEFAULT_API_CALL_TIMEOUT_MILLIS = 30_000L
     private const val MAX_ERROR_BODY_BYTES = 64 * 1024L
 
     fun async(token: String): CircleCIAPIClient = async(token, BASE_URL)
+
+    fun async(
+      token: String,
+      maxPendingCalls: Int,
+      artifactDownloadTimeout: Duration = DEFAULT_ARTIFACT_DOWNLOAD_TIMEOUT,
+      privateArtifactOrigins: Set<String> = emptySet(),
+    ): CircleCIAPIClient =
+      CircleCIAPIClient(token, BASE_URL, asynchronous = true,
+        artifactDownloadTimeout = artifactDownloadTimeout, privateArtifactOrigins = privateArtifactOrigins,
+        maxPendingCalls = maxPendingCalls)
 
     fun async(token: String, artifactDownloadTimeout: Duration): CircleCIAPIClient =
       CircleCIAPIClient(token, BASE_URL, asynchronous = true, artifactDownloadTimeout = artifactDownloadTimeout)
@@ -92,6 +106,17 @@ class CircleCIAPIClient private constructor(
     /** Creates an asynchronous client for an HTTPS CircleCI Server origin that also streams artifacts. */
     fun serverAsync(token: String, instanceUrl: String): CircleCIServerClient =
       server(token, instanceUrl, asynchronous = true)
+
+    fun serverAsync(
+      token: String,
+      instanceUrl: String,
+      maxPendingCalls: Int,
+      artifactDownloadTimeout: Duration = DEFAULT_ARTIFACT_DOWNLOAD_TIMEOUT,
+      privateArtifactOrigins: Set<String> = emptySet(),
+    ): CircleCIServerClient =
+      server(token, instanceUrl, asynchronous = true,
+        artifactDownloadTimeout = artifactDownloadTimeout, privateArtifactOrigins = privateArtifactOrigins,
+        maxPendingCalls = maxPendingCalls)
 
     fun serverAsync(token: String, instanceUrl: String, artifactDownloadTimeout: Duration): CircleCIServerClient =
       server(token, instanceUrl, asynchronous = true, artifactDownloadTimeout = artifactDownloadTimeout)
@@ -127,9 +152,10 @@ class CircleCIAPIClient private constructor(
       baseUrl: String,
       transport: OkHttpClient? = null,
       privateArtifactOrigins: Set<String> = emptySet(),
+      maxPendingCalls: Int = DEFAULT_MAX_PENDING_CALLS,
     ): CircleCIAPIClient =
       CircleCIAPIClient(token, baseUrl, asynchronous = true, baseTransport = transport,
-        privateArtifactOrigins = privateArtifactOrigins)
+        privateArtifactOrigins = privateArtifactOrigins, maxPendingCalls = maxPendingCalls)
 
     internal fun server(
       token: String,
@@ -138,6 +164,7 @@ class CircleCIAPIClient private constructor(
       transport: OkHttpClient? = null,
       artifactDownloadTimeout: Duration = DEFAULT_ARTIFACT_DOWNLOAD_TIMEOUT,
       privateArtifactOrigins: Set<String> = emptySet(),
+      maxPendingCalls: Int = DEFAULT_MAX_PENDING_CALLS,
     ): CircleCIServerClient {
       val baseUrl = httpsOrigin(instanceUrl, "CircleCI Server URL") + "api/"
       return CircleCIServerClientImpl(
@@ -146,6 +173,7 @@ class CircleCIAPIClient private constructor(
           allowCloudArtifactHosts = false,
           artifactDownloadTimeout = artifactDownloadTimeout,
           privateArtifactOrigins = privateArtifactOrigins,
+          maxPendingCalls = maxPendingCalls,
         )
       )
     }
@@ -193,7 +221,7 @@ class CircleCIAPIClient private constructor(
     ArtifactDownloader(transport, apiUrl, headerToken(), allowCloudArtifactHosts, artifactDownloadTimeout, permittedOrigins)
   }
 
-  private val asyncCalls by lazy { AsyncCallQueue(baseTransport?.dispatcher) }
+  private val asyncCalls by lazy { AsyncCallQueue(maxPendingCalls, baseTransport?.dispatcher) }
   private val transport by lazy {
     baseTransport ?: OkHttpClient.Builder().apply {
       if (asynchronous) dispatcher(asyncCalls.dispatcher)
@@ -226,19 +254,14 @@ class CircleCIAPIClient private constructor(
     retrofitV2(baseUrl).create(CircleCIAPIClientV2Service::class.java)
 
   internal val okHttpV1 by lazy {
-    authenticatedClient("Authorization", "Basic ${encodedToken(headerToken())}")
+    authenticatedClient("Authorization", "Basic ${encodedToken(headerToken())}", encodeAsyncBody = true)
   }
   internal val okHttpV2 by lazy {
-    authenticatedClient(CIRCLE_TOKEN_HEADER, headerToken()).withAsyncRequestEncoding()
+    authenticatedClient(CIRCLE_TOKEN_HEADER, headerToken(), encodeAsyncBody = true)
   }
   private val okHttpV3 by lazy {
-    authenticatedClient("Authorization", "Bearer ${headerToken()}").withAsyncRequestEncoding()
+    authenticatedClient("Authorization", "Bearer ${headerToken()}", encodeAsyncBody = true)
   }
-
-  private fun OkHttpClient.withAsyncRequestEncoding(): OkHttpClient =
-    if (asynchronous) newBuilder().apply {
-      interceptors().add(0, ::encodeRequestBody)
-    }.build() else this
 
   private fun headerToken(): String {
     require(token.all { it == '\t' || it in ' '..'~' }) {
@@ -247,26 +270,39 @@ class CircleCIAPIClient private constructor(
     return token
   }
 
-  private fun authenticatedClient(header: String, value: String): OkHttpClient = transport.newBuilder()
-    .callTimeout(transport.callTimeoutMillis.takeIf { it > 0 }?.toLong() ?: DEFAULT_API_CALL_TIMEOUT_MILLIS, MILLISECONDS)
-    .followRedirects(false)
-    .addInterceptor {
-      val request = it.request().newBuilder()
-        .addHeader("Content-Type", "application/json")
-        .addHeader("Accept", "application/json")
-        .addHeader(header, value)
-        .build()
-      val response = it.proceed(request).withoutRequestHeader(header)
-      if (response.isSuccessful) response else response.use {
-        it.newBuilder().body(it.peekBody(MAX_ERROR_BODY_BYTES)).build()
+  private val apiDeadlineDns by lazy { DeadlineDns(transport.dns, apiDnsExecutor) }
+
+  private fun authenticatedClient(header: String, value: String, encodeAsyncBody: Boolean = false): OkHttpClient {
+    val timeoutMillis = transport.callTimeoutMillis.takeIf { it > 0 }?.toLong() ?: DEFAULT_API_CALL_TIMEOUT_MILLIS
+    return transport.newBuilder()
+      .callTimeout(timeoutMillis, MILLISECONDS)
+      .dns(apiDeadlineDns)
+      .apply {
+        if (asynchronous && encodeAsyncBody) interceptors().add(0, ::encodeRequestBody)
+        interceptors().add(0, Interceptor { chain ->
+          apiDeadlineDns.withTimeout(timeoutMillis) { chain.proceed(chain.request()) }
+        })
       }
-    }
-    .addInterceptor(SameOriginRedirectInterceptor)
-    .build()
+      .followRedirects(false)
+      .addInterceptor {
+        val request = it.request().newBuilder()
+          .addHeader("Content-Type", "application/json")
+          .addHeader("Accept", "application/json")
+          .addHeader(header, value)
+          .build()
+        val response = it.proceed(request).withoutRequestHeader(header)
+        if (response.isSuccessful) response else response.use {
+          it.newBuilder().body(it.peekBody(MAX_ERROR_BODY_BYTES)).build()
+        }
+      }
+      .addInterceptor(SameOriginRedirectInterceptor)
+      .build()
+  }
 
   private fun encodeRequestBody(chain: Interceptor.Chain): Response {
     val request = chain.request()
     val body = request.body ?: return chain.proceed(request)
+    if (body is FormBody) return chain.proceed(request)
     if (chain.call().isCanceled()) throw IOException("Canceled")
 
     // Buffer after admission so redirects can replay the body and the wire length stays known.
@@ -327,7 +363,7 @@ class CircleCIAPIClient private constructor(
       .setDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSXXX")
       .registerTypeAdapterFactory(StringMapAdapterFactory())
       .create()
-  )
+  ).withAsyncStreaming()
 
   private fun converterV2() = GsonConverterFactory.create(
     GsonBuilder()
@@ -355,3 +391,6 @@ private fun Response.withoutRequestHeader(header: String): Response = newBuilder
   .build()
 
 private val DEFAULT_ARTIFACT_DOWNLOAD_TIMEOUT = Duration.ofMinutes(5)
+
+// Allow new lookups after a full default dispatcher batch times out with workers still blocked.
+private val apiDnsExecutor = dnsExecutor("CircleCI-api-dns", 128)

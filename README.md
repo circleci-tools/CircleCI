@@ -9,8 +9,8 @@
 This is [CircleCI](https://circleci.com) API Client for Kotlin.
 
 The master branch uses RxJava 3 types from `io.reactivex.rxjava3.core`. Most calls
-that return a value use `Observable`, while `downloadArtifact` and `waitForRun`
-return `Single`. Calls that only signal completion return `Completable`.
+that return a value use `Observable`, while `downloadArtifact`, `waitForRun`, and
+`waitForWorkflow` return `Single`. Calls that only signal completion return `Completable`.
 Version `2.1.2`, used below, returns RxJava 2 observables. When upgrading to a version
 that uses RxJava 3, update your imports and reactive integrations to RxJava 3.
 
@@ -73,6 +73,13 @@ client.getMe().subscribe(
 With `CircleCIAPIClient.async(token)`, `subscribe()` returns without waiting for the HTTP response.
 Keep the application running until the success or error callback executes.
 Use `CircleCIAPIClient(token)` for synchronous subscriptions.
+
+Each async client queues up to 256 pending HTTP calls across all hosts. Set
+`maxPendingCalls` on `async` or `serverAsync` to change this limit, for example
+`CircleCIAPIClient.async(token, maxPendingCalls = 64)`. A limit of zero accepts
+only calls that can start immediately. When a call would exceed the pending limit,
+the subscription receives an `AsyncCallOverloadException`. Disposing a queued
+subscription frees its pending slot.
 
 ### CircleCI Cloud API v3
 
@@ -271,7 +278,10 @@ The `async` and `serverAsync` factories accept the same timeout option.
 
 Downloads require HTTPS. For CircleCI Cloud, the client sends `Circle-Token` to
 `circleci.com`, `dl.circleci.com`, and subdomains of `circle-artifacts.com` on port 443.
-It keeps the token on same-origin redirects and drops it when the origin changes.
+For CircleCI Server, the client sends the instance token only to the configured
+Server origin. For both Cloud and Server, the client keeps the token on same-origin
+redirects and drops it when the origin changes. Artifact downloads can follow
+redirects to another HTTPS origin that meets the destination rules below.
 This supports storage redirects such as the [S3 redirects described by CircleCI](https://circleci.com/docs/guides/security/security/).
 
 Artifact downloads use direct connections and require public IP addresses on the
@@ -459,9 +469,29 @@ Use `CircleCIAPIClient.serverAsync(token, instanceUrl)` for asynchronous subscri
 Both factories return a `CircleCIServerClient`, a V2 client that also exposes
 `downloadArtifact` bound to the same instance token and origin, and send requests
 under `/api/v2/`. The instance URL accepts an optional port and trailing slash.
-Reverse-proxy path prefixes are unsupported. The client follows redirects only
-within the same HTTPS origin, and `downloadArtifact` sends the instance token only
-to that origin, dropping it on redirects elsewhere.
+Reverse-proxy path prefixes are unsupported. V2 API calls follow redirects only
+within the same HTTPS origin and stop at a cross-origin redirect.
+See [artifact downloads](#download-a-v2-job-artifact) for the destination and token rules
+used by `downloadArtifact`.
+
+To gate a release on a known workflow ID, wait for the workflow and proceed only
+after it succeeds.
+
+```kotlin
+import com.github.unhappychoice.circleci.waitForWorkflow
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+
+val workflow = client.waitForWorkflow("your-workflow-id", pollInterval = 5.seconds, timeout = 20.minutes)
+    .blockingGet()
+check(workflow.status == "success") { "Release blocked: workflow ${workflow.id} ended with ${workflow.status}" }
+```
+
+The same extension works with `clientV2()` on Cloud. It returns the snapshot for
+`success`, `failed`, `canceled`, `error`, `unauthorized`, or `not_run`. Other
+statuses, including `failing`, `on_hold`, and unrecognized statuses, keep polling
+until a terminal status or the overall timeout. Timeout emits a
+`TimeoutException`, and disposing the subscription stops polling.
 
 Use the Server client from the setup above to find the report across artifact pages.
 

@@ -83,8 +83,12 @@ outside the `Long` range. Explicit null entries are retained. Use
 Use `createProject(orgSlugOrId, CreateProjectRequest(name))` or
 `createProjectInOrg(orgSlugOrId, CreateProjectRequest(name))` to create a project
 and receive a `Project`. Pass an organization UUID or a slug such as `gh/my-org`.
-The deprecated four-argument `createProject` overload now also uses the organization
-endpoint, which takes the project name from the request body.
+The deprecated four-argument `createProject` overload requires `project` to
+equal `request.name`. When the names match, it uses the organization endpoint
+with the name from the request body. When they differ, it throws
+`IllegalArgumentException` synchronously, before returning an `Observable` or
+sending an HTTP request. If you have a single project name, use the two-argument
+`createProject(orgSlugOrId, CreateProjectRequest(name))` overload shown above.
 
 To keep using the project-scoped endpoint, switch to
 `createProjectLegacy(provider, organization, project, request)`. It returns
@@ -110,21 +114,34 @@ handle replay protection. CircleCI can deliver an event more than once. Use the
 top-level JSON `id` from the verified body as a durable idempotency key. See the
 [CircleCI outbound webhooks documentation](https://circleci.com/docs/guides/integration/outbound-webhooks/#communication-protocol-for-outbound-webhooks).
 
-This receiver example uses application-provided request, JSON, and database helpers.
-`parseWebhookEventOrNull` reads the top-level `id` and returns null for invalid JSON
-or a missing, blank, or non-string ID.
+### Decoding webhook events
+
+Call `decodeWebhookEvent` on the same bytes after signature verification. It
+returns a `WebhookEvent.WorkflowCompleted` or `WebhookEvent.JobCompleted` with
+typed resources, or `null` for an invalid payload. An unrecognized event type
+returns `WebhookEvent.Unknown` with the signed ID and type. The decoder ignores
+extra fields. Job events may omit `workflow`, and providers may omit
+`pipeline.vcs` or `pipeline.triggerParameters`. See the [CircleCI payload reference](https://circleci.com/docs/reference/outbound-webhooks-reference/).
+
+The receiver below uses application-provided request and database helpers.
 
 ```kotlin
+import com.github.unhappychoice.circleci.WebhookEvent
+import com.github.unhappychoice.circleci.decodeWebhookEvent
 import com.github.unhappychoice.circleci.isValidSignature
 
 fun receiveWebhook(request: Request): Int {
     val body = request.readRawBody()
     if (!isValidSignature(body, request.getHeader("circleci-signature"), signingSecret)) return 401
-    val event = parseWebhookEventOrNull(body) ?: return 400
+    val event = decodeWebhookEvent(body) ?: return 400
+    if (event !is WebhookEvent.Completion) return 204
 
     database.transaction {
         if (insertEventIdIfAbsent(event.id)) {
-            applyDatabaseSideEffects(event)
+            when (event) {
+                is WebhookEvent.WorkflowCompleted -> recordWorkflow(event.workflow.id, event.workflow.status)
+                is WebhookEvent.JobCompleted -> recordJob(event.job.id, event.job.status)
+            }
         }
     }
     return 204
@@ -302,10 +319,13 @@ for CircleCI Cloud and Server. Each subscription starts at the first page and
 emits individual items in API order through a backpressure-aware `Flowable`.
 The listing fetches pages sequentially and cancellation stops the scan.
 Each subscription allows up to 1,000 pages by default, including the first page
-and any empty pages. Pass a positive `maxPages` to override the limit. If demand
-requires another page after the limit is reached, the stream signals an
-`IllegalStateException` before fetching it. A final page at the limit completes
-normally.
+and any empty pages. Pass a positive `maxPages` to override the limit. After
+emitting all items on the page at the limit, the stream signals an
+`IllegalStateException` if the response has a continuation token, even if the
+subscriber requested exactly those items. A page at the limit with no
+continuation token completes normally. Within the page budget, the stream
+fetches the next page for a valid continuation token only when there is
+outstanding item demand.
 
 Use `firstElement()` after filtering to stop at the first matching artifact.
 

@@ -2,6 +2,7 @@ package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v2.response.Schedule
 import com.github.unhappychoice.circleci.v2.response.ScheduleTimetable
+import com.google.gson.JsonSyntaxException
 import com.sun.net.httpserver.HttpServer
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -12,7 +13,12 @@ import java.net.InetSocketAddress
 object ScheduleResponseSpec : Spek({
     val projectSlug = "gh/example/project"
     val scheduleId = "497f6eca-6276-4993-bfeb-53cbbbba6f08"
-    fun scheduleJson(calendarFields: String, descriptionJson: String, avatarUrlJson: String = "null") = """
+    fun scheduleJson(
+        calendarFields: String,
+        descriptionJson: String,
+        avatarUrlJson: String = "null",
+        parametersJson: String = """{"deploy_token": "dummy-secret"}"""
+    ) = """
         {
           "id": "$scheduleId",
           "created-at": "2019-08-24T14:15:22Z",
@@ -20,7 +26,7 @@ object ScheduleResponseSpec : Spek({
           "project-slug": "$projectSlug",
           "name": "Scheduled build",
           "description": $descriptionJson,
-          "parameters": {"deploy_token": "dummy-secret"},
+          "parameters": $parametersJson,
           "actor": {"id": "$scheduleId", "login": "example", "name": "Example", "avatar_url": $avatarUrlJson},
           "timetable": {
             "per-hour": 2,
@@ -53,6 +59,25 @@ object ScheduleResponseSpec : Spek({
             assertNull(schedule.actor.avatarUrl)
             assertEquals(ScheduleTimetable(2, listOf(8, 16), null, listOf(12), listOf("MAR")), schedule.timetable)
             assertEquals("next-page", response.nextPageToken)
+        }
+    }
+
+    test("rejects a schedule whose parameters cannot be decoded as a map") {
+        val json = scheduleJson(""""days-of-week": ["TUE"]""", "null", parametersJson = "\"invalid\"")
+        withScheduleResponse("/api/v2/schedule/$scheduleId", json) { client ->
+            client.getScheduleById(scheduleId).test()
+                .assertNoValues().assertNotComplete().assertError(JsonSyntaxException::class.java)
+        }
+    }
+
+    test("rejects duplicate nested schedule parameters without exposing the key") {
+        val parameters = """{"deploy":{"dummy-secret":1,"dummy-secret":2}}"""
+        val json = scheduleJson(""""days-of-week": ["TUE"]""", "null", parametersJson = parameters)
+        withScheduleResponse("/api/v2/schedule/$scheduleId", json) { client ->
+            client.getScheduleById(scheduleId).test()
+                .assertNoValues().assertNotComplete().assertError { error ->
+                    error is JsonSyntaxException && error.message == "duplicate key"
+                }
         }
     }
 })

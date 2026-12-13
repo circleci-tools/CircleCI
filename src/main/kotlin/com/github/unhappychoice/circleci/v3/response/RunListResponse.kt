@@ -5,9 +5,12 @@ import com.google.gson.annotations.SerializedName
 
 data class RunListResponse(val data: List<RunSummary>, val page: Page) {
     data class RunSummary(val id: String, val attributes: Attributes, val references: References) {
-        val branch: String? get() = references.event.attributes.vcs?.branch
-        val tag: String? get() = references.event.attributes.vcs?.tag
-        val revision: String? get() = references.event.attributes.vcs?.revision
+        val branch: String? get() = vcs?.branch
+        val tag: String? get() = vcs?.tag
+        val revision: String? get() = vcs?.revision
+
+        private val vcs: RunListResponse.Vcs?
+            get() = runVcs(references, References::event, Event::attributes, EventAttributes::vcs)
     }
 
     @JsonAdapter(RunAttributesAdapterFactory::class)
@@ -30,7 +33,7 @@ data class RunListResponse(val data: List<RunSummary>, val page: Page) {
             currentOutcome: String? = this.currentOutcome,
             createdAt: String = this.createdAt,
             number: Long = this.number
-        ): Attributes = copy(phase, currentOutcome, createdAt, number, errors = this.errors, warnings = this.warnings)
+        ): Attributes = copy(phase, currentOutcome, createdAt, number, errors, warnings, workflows)
 
         @Deprecated("Retained for JVM binary compatibility", level = DeprecationLevel.HIDDEN)
         constructor(
@@ -48,7 +51,7 @@ data class RunListResponse(val data: List<RunSummary>, val page: Page) {
             createdAt: String = this.createdAt,
             number: Long = this.number,
             errors: List<RunError>? = this.errors
-        ): Attributes = copy(phase, currentOutcome, createdAt, number, errors, warnings = this.warnings)
+        ): Attributes = copy(phase, currentOutcome, createdAt, number, errors, warnings, workflows)
 
         @Deprecated("Retained for JVM binary compatibility", level = DeprecationLevel.HIDDEN)
         constructor(

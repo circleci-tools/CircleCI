@@ -16,6 +16,7 @@ import retrofit2.HttpException
 import retrofit2.Invocation
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets.UTF_8
+import java.util.concurrent.TimeUnit.SECONDS
 
 @Suppress("DEPRECATION")
 object LegacyHerokuKeyHttpSpec : Spek({
@@ -39,6 +40,24 @@ object LegacyHerokuKeyHttpSpec : Spek({
           assertEquals(path, request.target)
           assertEquals("apikey=test-key", request.body?.utf8())
         }
+      }
+    }
+
+    test("$version async client sends the Heroku key as form data") {
+      MockWebServer().use { server ->
+        server.start()
+        server.enqueue(MockResponse(code = 204))
+        val client = CircleCIAPIClient.async("test-token", server.url("/api/").toString())
+
+        addHerokuKey(client, key).test().awaitDone(5, SECONDS).assertResult()
+
+        val request = requireNotNull(server.takeRequest(5, SECONDS))
+        assertEquals("POST", request.method)
+        assertEquals(path, request.target)
+        assertEquals("application/x-www-form-urlencoded", request.headers["Content-Type"])
+        val form = requireNotNull(request.body)
+        assertEquals(form.size.toString(), request.headers["Content-Length"])
+        assertEquals("apikey=$key", URLDecoder.decode(form.utf8(), UTF_8))
       }
     }
 

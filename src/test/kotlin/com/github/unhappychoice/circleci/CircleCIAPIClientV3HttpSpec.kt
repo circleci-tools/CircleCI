@@ -251,6 +251,21 @@ object CircleCIAPIClientV3HttpSpec : Spek({
         }
     }
 
+    test("ignores workflows in run details") {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(
+                MockResponse(body = """{"data":{"id":"run-1","attributes":{"phase":"ended","workflows":[]}}}""")
+            )
+
+            val response = server.client().getRun("run-1").blockingSingle()
+
+            assertEquals("run-1", response.data.id)
+            assertEquals("ended", response.data.attributes.phase)
+            assertRequest(server.takeRequest(5, SECONDS)!!, "GET", "/api/v3/runs/run-1")
+        }
+    }
+
     test("preserves tag and revision in list and detail responses") {
         MockWebServer().use { server ->
             server.start()
@@ -581,6 +596,35 @@ object CircleCIAPIClientV3HttpSpec : Spek({
             assertNull(response.data.first().tag)
             assertNull(response.data.first().revision)
             assertNull(response.page.next)
+        }
+    }
+
+    listOf(
+        Triple("omitted references", "", false),
+        Triple("null references", ""","references":null""", false),
+        Triple("omitted event", ""","references":{"project":{"id":"$projectId"}}""", true),
+        Triple("null event", ""","references":{"project":{"id":"$projectId"},"event":null}""", true),
+        Triple("omitted event attributes", ""","references":{"project":{"id":"$projectId"},"event":{}}""", true),
+        Triple("null event attributes", ""","references":{"project":{"id":"$projectId"},"event":{"attributes":null}}""", true)
+    ).forEach { (scenario, referencesField, hasProject) ->
+        test("returns null VCS refs for $scenario in both run listings") {
+            MockWebServer().use { server ->
+                server.start()
+                val body = """
+                    {"data":[{"id":"$runId","attributes":{"phase":"queued","number":1,
+                    "created_at":"2026-11-18T00:00:00Z"}$referencesField}],"page":{}}
+                """.trimIndent()
+                repeat(2) { server.enqueue(MockResponse(body = body)) }
+                val client = server.client()
+
+                listOf(client.listProjectRuns(projectId), client.listMyRuns()).forEach { response ->
+                    val summary = response.blockingSingle().data.single()
+                    assertNull(summary.branch)
+                    assertNull(summary.tag)
+                    assertNull(summary.revision)
+                    if (hasProject) assertEquals(projectId, summary.references.project.id)
+                }
+            }
         }
     }
 
