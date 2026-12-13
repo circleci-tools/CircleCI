@@ -36,6 +36,7 @@ class CircleCIAPIClient private constructor(
   private val allowCloudArtifactHosts: Boolean = true,
   private val artifactDownloadTimeout: Duration = DEFAULT_ARTIFACT_DOWNLOAD_TIMEOUT,
   privateArtifactOrigins: Set<String> = emptySet(),
+  private val maxPendingCalls: Int = DEFAULT_MAX_PENDING_CALLS,
 ) {
   constructor(token: String) : this(token, BASE_URL)
 
@@ -50,6 +51,7 @@ class CircleCIAPIClient private constructor(
     privateArtifactOrigins = privateArtifactOrigins)
 
   init {
+    require(maxPendingCalls >= 0) { "maxPendingCalls must be non-negative" }
     val maxTimeoutMillis = Int.MAX_VALUE.toLong()
     // OkHttp truncates to whole milliseconds. Comparing durations also avoids overflow.
     require(artifactDownloadTimeout >= Duration.ofMillis(1) &&
@@ -74,11 +76,22 @@ class CircleCIAPIClient private constructor(
     privateArtifactOrigins = privateArtifactOrigins)
 
   companion object {
+    private const val DEFAULT_MAX_PENDING_CALLS = 256
     private const val BASE_URL = "https://circleci.com/api/"
     private const val DEFAULT_API_CALL_TIMEOUT_MILLIS = 30_000L
     private const val MAX_ERROR_BODY_BYTES = 64 * 1024L
 
     fun async(token: String): CircleCIAPIClient = async(token, BASE_URL)
+
+    fun async(
+      token: String,
+      maxPendingCalls: Int,
+      artifactDownloadTimeout: Duration = DEFAULT_ARTIFACT_DOWNLOAD_TIMEOUT,
+      privateArtifactOrigins: Set<String> = emptySet(),
+    ): CircleCIAPIClient =
+      CircleCIAPIClient(token, BASE_URL, asynchronous = true,
+        artifactDownloadTimeout = artifactDownloadTimeout, privateArtifactOrigins = privateArtifactOrigins,
+        maxPendingCalls = maxPendingCalls)
 
     fun async(token: String, artifactDownloadTimeout: Duration): CircleCIAPIClient =
       CircleCIAPIClient(token, BASE_URL, asynchronous = true, artifactDownloadTimeout = artifactDownloadTimeout)
@@ -93,6 +106,17 @@ class CircleCIAPIClient private constructor(
     /** Creates an asynchronous client for an HTTPS CircleCI Server origin that also streams artifacts. */
     fun serverAsync(token: String, instanceUrl: String): CircleCIServerClient =
       server(token, instanceUrl, asynchronous = true)
+
+    fun serverAsync(
+      token: String,
+      instanceUrl: String,
+      maxPendingCalls: Int,
+      artifactDownloadTimeout: Duration = DEFAULT_ARTIFACT_DOWNLOAD_TIMEOUT,
+      privateArtifactOrigins: Set<String> = emptySet(),
+    ): CircleCIServerClient =
+      server(token, instanceUrl, asynchronous = true,
+        artifactDownloadTimeout = artifactDownloadTimeout, privateArtifactOrigins = privateArtifactOrigins,
+        maxPendingCalls = maxPendingCalls)
 
     fun serverAsync(token: String, instanceUrl: String, artifactDownloadTimeout: Duration): CircleCIServerClient =
       server(token, instanceUrl, asynchronous = true, artifactDownloadTimeout = artifactDownloadTimeout)
@@ -128,9 +152,10 @@ class CircleCIAPIClient private constructor(
       baseUrl: String,
       transport: OkHttpClient? = null,
       privateArtifactOrigins: Set<String> = emptySet(),
+      maxPendingCalls: Int = DEFAULT_MAX_PENDING_CALLS,
     ): CircleCIAPIClient =
       CircleCIAPIClient(token, baseUrl, asynchronous = true, baseTransport = transport,
-        privateArtifactOrigins = privateArtifactOrigins)
+        privateArtifactOrigins = privateArtifactOrigins, maxPendingCalls = maxPendingCalls)
 
     internal fun server(
       token: String,
@@ -139,6 +164,7 @@ class CircleCIAPIClient private constructor(
       transport: OkHttpClient? = null,
       artifactDownloadTimeout: Duration = DEFAULT_ARTIFACT_DOWNLOAD_TIMEOUT,
       privateArtifactOrigins: Set<String> = emptySet(),
+      maxPendingCalls: Int = DEFAULT_MAX_PENDING_CALLS,
     ): CircleCIServerClient {
       val baseUrl = httpsOrigin(instanceUrl, "CircleCI Server URL") + "api/"
       return CircleCIServerClientImpl(
@@ -147,6 +173,7 @@ class CircleCIAPIClient private constructor(
           allowCloudArtifactHosts = false,
           artifactDownloadTimeout = artifactDownloadTimeout,
           privateArtifactOrigins = privateArtifactOrigins,
+          maxPendingCalls = maxPendingCalls,
         )
       )
     }
@@ -194,7 +221,7 @@ class CircleCIAPIClient private constructor(
     ArtifactDownloader(transport, apiUrl, headerToken(), allowCloudArtifactHosts, artifactDownloadTimeout, permittedOrigins)
   }
 
-  private val asyncCalls by lazy { AsyncCallQueue(baseTransport?.dispatcher) }
+  private val asyncCalls by lazy { AsyncCallQueue(maxPendingCalls, baseTransport?.dispatcher) }
   private val transport by lazy {
     baseTransport ?: OkHttpClient.Builder().apply {
       if (asynchronous) dispatcher(asyncCalls.dispatcher)

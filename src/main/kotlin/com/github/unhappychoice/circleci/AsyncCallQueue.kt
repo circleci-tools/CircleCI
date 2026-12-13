@@ -10,12 +10,13 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.TimeUnit.MILLISECONDS
 import java.util.concurrent.atomic.AtomicBoolean
 
-internal class AsyncCallQueue(dispatcher: Dispatcher? = null) {
+internal class AsyncCallQueue(private val maxPendingCalls: Int, dispatcher: Dispatcher? = null) {
     // Serialize admission and enqueue for Retrofit calls sharing this transport.
     private val enqueueLock = Any()
     // Compare only the heads of eligible host queues to preserve arrival order.
     private val pendingByHost = linkedMapOf<String, LinkedHashMap<() -> Unit, Long>>()
     private val needsCapacityPolling = dispatcher != null
+    private var pendingCount = 0
     private var nextSequence = 0L
     private var retryScheduled = false
 
@@ -30,7 +31,8 @@ internal class AsyncCallQueue(dispatcher: Dispatcher? = null) {
     private fun enqueuePending(host: String, start: () -> Unit) {
         val wasEmpty = pendingByHost.isEmpty()
         pendingByHost.getOrPut(host) { linkedMapOf() }[start] = nextSequence++
-        if (wasEmpty || !needsCapacityPolling) admitPending()
+        pendingCount++
+        if (wasEmpty || !needsCapacityPolling || pendingCount > maxPendingCalls) admitPending()
     }
 
     private fun onCapacityAvailable() = synchronized(enqueueLock) { admitPending() }
@@ -38,6 +40,7 @@ internal class AsyncCallQueue(dispatcher: Dispatcher? = null) {
     private fun removePending(host: String, start: () -> Unit) {
         val calls = pendingByHost.getValue(host)
         calls.remove(start)
+        pendingCount--
         if (calls.isEmpty()) pendingByHost.remove(host)
     }
 
@@ -101,8 +104,13 @@ internal class AsyncCallQueue(dispatcher: Dispatcher? = null) {
                     }
                 }
                 pendingStart = start
+                // Consider the new call alongside older eligible calls before charging it a pending slot.
                 enqueuePending(requestHost, start)
+                if (pendingCount <= maxPendingCalls) return
+                removePending(requestHost, start)
+                pendingStart = null
             }
+            responseCallback.onFailure(this, AsyncCallOverloadException(maxPendingCalls))
         }
 
         override fun cancel() {

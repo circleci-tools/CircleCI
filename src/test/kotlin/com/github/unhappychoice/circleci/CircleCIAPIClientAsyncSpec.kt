@@ -167,6 +167,70 @@ object CircleCIAPIClientAsyncSpec : Spek({
     }
   }
 
+  test("a full async backlog rejects excess calls and reuses canceled slots in arrival order") {
+    withSerialIo { io ->
+      val release = CountDownLatch(1)
+      val subscriptions = CompositeDisposable()
+      val transport = OkHttpClient.Builder()
+        .dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 1 })
+        .build()
+      MockWebServer().use { server ->
+        server.dispatcher = object : Dispatcher() {
+          override fun dispatch(request: RecordedRequest): MockResponse {
+            if (request.target == "/api/v2/me") {
+              release.await(15, SECONDS)
+              return MockResponse(body = USER_JSON)
+            }
+            return MockResponse(body = """{"items":[],"next_page_token":null}""")
+          }
+        }
+        server.start()
+        val client = CircleCIAPIClient.async(
+          "test-token", server.url("/api/").toString(), transport, maxPendingCalls = 2,
+        ).clientV2()
+        fun subscribe(id: String) = client.getPipelineWorkflows(id).test().also(subscriptions::add)
+        fun assertStarted(path: String) {
+          assertEquals("/api/v2/$path", server.takeRequest(5, SECONDS)?.target)
+        }
+        try {
+          val active = client.getMe().test().also(subscriptions::add)
+          assertStarted("me")
+
+          val canceled = subscribe("canceled")
+          val next = subscribe("next")
+          awaitIo(io)
+          repeat(5) {
+            client.getMe().test().also(subscriptions::add)
+              .awaitDone(5, SECONDS).assertFailure(AsyncCallOverloadException::class.java)
+          }
+          canceled.assertEmpty()
+          next.assertEmpty()
+          assertEquals(1, server.requestCount)
+
+          canceled.dispose()
+          awaitIo(io)
+          val replacement = subscribe("replacement")
+          awaitIo(io)
+          replacement.assertEmpty()
+          subscribe("excess").awaitDone(5, SECONDS).assertFailure(AsyncCallOverloadException::class.java)
+
+          release.countDown()
+          assertStarted("pipeline/next/workflow")
+          assertStarted("pipeline/replacement/workflow")
+          active.awaitDone(5, SECONDS).assertResult(User("user-id", "octocat", "Octocat"))
+          next.awaitDone(5, SECONDS).assertComplete().assertNoErrors()
+          replacement.awaitDone(5, SECONDS).assertComplete().assertNoErrors()
+          canceled.assertEmpty()
+          assertEquals(3, server.requestCount)
+        } finally {
+          release.countDown()
+          subscriptions.dispose()
+          awaitIo(io)
+        }
+      }
+    }
+  }
+
   test("calls awaiting HTTP admission do not reserve notification workers") {
     withSerialIo { io ->
       val dedicatedWorkers = AtomicInteger()
@@ -378,7 +442,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
         }
         server.start(InetAddress.getByName("127.0.0.1"), 0)
         val baseUrl = server.url("/api/").newBuilder().host("127.0.0.1").build()
-        val api = CircleCIAPIClient.async("test-token", baseUrl.toString(), transport)
+        val api = CircleCIAPIClient.async("test-token", baseUrl.toString(), transport, maxPendingCalls = 4)
         val client = api.clientV2()
         val otherHost = api.clientV2(server.url("/api/v2/").newBuilder().host("localhost").build().toString())
         fun subscribe(id: String) = client.getPipelineWorkflows(id).test().also(subscriptions::add)
@@ -393,14 +457,15 @@ object CircleCIAPIClientAsyncSpec : Spek({
           val canceledMiddle = subscribe("canceled-middle")
           val newest = subscribe("newest")
           awaitIo(io)
+          // The other host can start immediately even though all pending slots are occupied.
+          val bypass = otherHost.getPipelineWorkflows("bypass").test().also(subscriptions::add)
+          assertStarted("bypass")
+          bypass.awaitDone(5, SECONDS).assertComplete().assertNoErrors()
+
           canceledHead.dispose()
           canceledMiddle.dispose()
           awaitIo(io)
           assertTrue(transport.dispatcher.queuedCalls().isEmpty())
-
-          val bypass = otherHost.getPipelineWorkflows("bypass").test().also(subscriptions::add)
-          assertStarted("bypass")
-          bypass.awaitDone(5, SECONDS).assertComplete().assertNoErrors()
           held.assertEmpty()
           oldest.assertEmpty()
           newest.assertEmpty()
