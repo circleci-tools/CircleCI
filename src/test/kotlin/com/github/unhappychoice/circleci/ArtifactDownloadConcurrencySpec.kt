@@ -195,11 +195,19 @@ object ArtifactDownloadConcurrencySpec : Spek({
     }
 
     test("releases download slots when initial DNS lookups exceed the deadline") {
-        assertQueuedDownloadStartsAfterDnsTimeout(redirect = false)
+        assertQueuedDownloadCompletesWithBlockedDns(redirect = false)
     }
 
     test("releases download slots when redirect DNS lookups exceed the deadline") {
-        assertQueuedDownloadStartsAfterDnsTimeout(redirect = true)
+        assertQueuedDownloadCompletesWithBlockedDns(redirect = true)
+    }
+
+    test("releases download slots when initial DNS lookups are disposed") {
+        assertQueuedDownloadCompletesWithBlockedDns(redirect = false, dispose = true)
+    }
+
+    test("releases download slots when redirect DNS lookups are disposed") {
+        assertQueuedDownloadCompletesWithBlockedDns(redirect = true, dispose = true)
     }
 
     test("cancels a steadily streaming body at the call timeout and starts a queued download") {
@@ -258,16 +266,18 @@ object ArtifactDownloadConcurrencySpec : Spek({
     }
 })
 
-private fun assertQueuedDownloadStartsAfterDnsTimeout(redirect: Boolean) {
+private fun assertQueuedDownloadCompletesWithBlockedDns(redirect: Boolean, dispose: Boolean = false) {
     artifactServer().use { origin ->
         val blockedHost = "blocked.example"
         val blockedUrl = origin.url("/blocked").newBuilder().host(blockedHost).build()
         val entered = CountDownLatch(ARTIFACT_DOWNLOAD_LIMIT)
         val release = CompletableFuture<Unit>()
+        val exited = CountDownLatch(ARTIFACT_DOWNLOAD_LIMIT)
         val transport = artifactTransport().newBuilder().dns { hostname ->
             if (hostname == blockedHost) {
                 entered.countDown()
                 release.join()
+                exited.countDown()
                 throw UnknownHostException(hostname)
             }
             Dns.SYSTEM.lookup(hostname)
@@ -283,7 +293,8 @@ private fun assertQueuedDownloadStartsAfterDnsTimeout(redirect: Boolean) {
         origin.dispatcher = dispatcher
         val baseUrl = origin.url("/api/").toString()
         val allowed = setOf(origin.url("/").toString())
-        val api = CircleCIAPIClient("test-token", baseUrl, transport, Duration.ofSeconds(2), privateArtifactOrigins = allowed)
+        val timeout = if (dispose) Duration.ofMinutes(5) else Duration.ofSeconds(2)
+        val api = CircleCIAPIClient("test-token", baseUrl, transport, timeout, privateArtifactOrigins = allowed)
         val artifact = if (redirect) artifactAt(origin, "/redirect") else Artifact(blockedUrl.toString(), "report", 0)
         val blocked = List(ARTIFACT_DOWNLOAD_LIMIT) { api.downloadArtifact(artifact) { it.read() }.test() }
         try {
@@ -292,14 +303,21 @@ private fun assertQueuedDownloadStartsAfterDnsTimeout(redirect: Boolean) {
             val nextApi = CircleCIAPIClient("test-token", baseUrl, transport, privateArtifactOrigins = allowed)
             val queued = nextApi.downloadArtifact(artifactAt(origin, "/next")) { it.reader().readText() }.test()
             try {
-                blocked.forEach { it.awaitDone(5, SECONDS).assertError(InterruptedIOException::class.java) }
+                if (dispose) {
+                    blocked.forEach { it.dispose() }
+                } else {
+                    blocked.forEach { it.awaitDone(5, SECONDS).assertError(InterruptedIOException::class.java) }
+                }
                 queued.awaitDone(5, SECONDS).assertResult("next")
+                assertEquals(ARTIFACT_DOWNLOAD_LIMIT.toLong(), exited.count)
+                if (dispose) blocked.forEach { it.assertEmpty() }
             } finally {
                 queued.dispose()
             }
         } finally {
             release.complete(Unit)
             blocked.forEach { it.dispose() }
+            if (entered.count == 0L) assertTrue(exited.await(5, SECONDS))
         }
     }
 }
