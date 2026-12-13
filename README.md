@@ -271,7 +271,10 @@ The `async` and `serverAsync` factories accept the same timeout option.
 
 Downloads require HTTPS. For CircleCI Cloud, the client sends `Circle-Token` to
 `circleci.com`, `dl.circleci.com`, and subdomains of `circle-artifacts.com` on port 443.
-It keeps the token on same-origin redirects and drops it when the origin changes.
+For CircleCI Server, the client sends the instance token only to the configured
+Server origin. For both Cloud and Server, the client keeps the token on same-origin
+redirects and drops it when the origin changes. Artifact downloads can follow
+redirects to another HTTPS origin that meets the destination rules below.
 This supports storage redirects such as the [S3 redirects described by CircleCI](https://circleci.com/docs/guides/security/security/).
 
 Artifact downloads use direct connections and require public IP addresses on the
@@ -459,9 +462,10 @@ Use `CircleCIAPIClient.serverAsync(token, instanceUrl)` for asynchronous subscri
 Both factories return a `CircleCIServerClient`, a V2 client that also exposes
 `downloadArtifact` bound to the same instance token and origin, and send requests
 under `/api/v2/`. The instance URL accepts an optional port and trailing slash.
-Reverse-proxy path prefixes are unsupported. The client follows redirects only
-within the same HTTPS origin, and `downloadArtifact` sends the instance token only
-to that origin, dropping it on redirects elsewhere.
+Reverse-proxy path prefixes are unsupported. V2 API calls follow redirects only
+within the same HTTPS origin and stop at a cross-origin redirect.
+See [artifact downloads](#download-a-v2-job-artifact) for the destination and token rules
+used by `downloadArtifact`.
 
 Use the Server client from the setup above to find the report across artifact pages.
 
