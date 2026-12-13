@@ -216,12 +216,14 @@ interface CircleCIAPIClientV2 {
         @Path("job-number") jobNumber: String
     ): Observable<Artifact.ArtifactListResponse>
 
-    @GET("project/{project-slug}/{job-number}/artifacts")
+    /** Custom clients must override this overload to support a non-null page token. */
     fun getJobArtifacts(
-        @Path("project-slug") projectSlug: String,
-        @Path("job-number") jobNumber: String,
-        @Query("page-token") pageToken: String?
-    ): Observable<Artifact.ArtifactListResponse>
+        projectSlug: String,
+        jobNumber: String,
+        pageToken: String?
+    ): Observable<Artifact.ArtifactListResponse> =
+        if (pageToken == null) getJobArtifacts(projectSlug, jobNumber)
+        else Observable.error(UnsupportedOperationException("This client does not support job artifact pagination"))
 
     @GET("project/{project-slug}/{job-number}/tests")
     fun getTests(
@@ -229,12 +231,14 @@ interface CircleCIAPIClientV2 {
         @Path("job-number") jobNumber: String
     ): Observable<TestsResponse>
 
-    @GET("project/{project-slug}/{job-number}/tests")
+    /** Custom clients must override this overload to support a non-null page token. */
     fun getTests(
-        @Path("project-slug") projectSlug: String,
-        @Path("job-number") jobNumber: String,
-        @Query("page-token") pageToken: String?
-    ): Observable<TestsResponse>
+        projectSlug: String,
+        jobNumber: String,
+        pageToken: String?
+    ): Observable<TestsResponse> =
+        if (pageToken == null) getTests(projectSlug, jobNumber)
+        else Observable.error(UnsupportedOperationException("This client does not support job test pagination"))
 
     @POST("project/{project-slug}/job/{job-number}/cancel")
     fun cancelJob(
@@ -781,8 +785,22 @@ internal interface CircleCIAPIClientV2Service : CircleCIAPIClientV2 {
     override fun getJobArtifacts(projectSlug: String, jobNumber: String): Observable<Artifact.ArtifactListResponse> =
         getJobArtifacts(projectSlug, jobNumber, pageToken = null)
 
+    @GET("project/{project-slug}/{job-number}/artifacts")
+    override fun getJobArtifacts(
+        @Path("project-slug") projectSlug: String,
+        @Path("job-number") jobNumber: String,
+        @Query("page-token") pageToken: String?
+    ): Observable<Artifact.ArtifactListResponse>
+
     override fun getTests(projectSlug: String, jobNumber: String): Observable<TestsResponse> =
         getTests(projectSlug, jobNumber, pageToken = null)
+
+    @GET("project/{project-slug}/{job-number}/tests")
+    override fun getTests(
+        @Path("project-slug") projectSlug: String,
+        @Path("job-number") jobNumber: String,
+        @Query("page-token") pageToken: String?
+    ): Observable<TestsResponse>
 
     override fun getProjectCheckoutKeys(projectSlug: String): Observable<CheckoutKeyListResponse> =
         getProjectCheckoutKeys(projectSlug, digest = null, pageToken = null)

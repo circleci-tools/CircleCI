@@ -3,10 +3,9 @@ package com.github.unhappychoice.circleci
 import com.github.unhappychoice.circleci.v2.request.*
 import com.github.unhappychoice.circleci.v2.response.*
 import io.reactivex.rxjava3.core.Observable
-import java.lang.reflect.Proxy
 import java.time.OffsetDateTime
 
-class MockCircleCIAPIClientV2 : CircleCIAPIClientV2 by unsupportedEndpoints() {
+class MockCircleCIAPIClientV2 : CircleCIAPIClientV2 {
     override fun getMe(): Observable<User> = Observable.just(User("id", "login", "name"))
 
     override fun getUser(id: String): Observable<User> = Observable.just(User("id", "login", "name"))
@@ -57,6 +56,9 @@ class MockCircleCIAPIClientV2 : CircleCIAPIClientV2 by unsupportedEndpoints() {
         )
     )
 
+    override fun deleteContext(contextId: String): Observable<MessageResponse> =
+        error("No stub for deleteContext")
+
     override fun listEnvironmentVariablesFromContext(
         contextId: String,
         pageToken: String?
@@ -73,6 +75,24 @@ class MockCircleCIAPIClientV2 : CircleCIAPIClientV2 by unsupportedEndpoints() {
             nextPageToken = "next_page_token"
         )
     )
+
+    override fun addEnvironmentVariableToContext(
+        contextId: String,
+        envVarName: String,
+        request: AddEnvironmentVariableRequest
+    ): Observable<ContextEnvironmentVariableUpdateResult> = error("No stub for addEnvironmentVariableToContext")
+
+    override fun deleteEnvironmentVariableFromContext(contextId: String, envVarName: String): Observable<MessageResponse> =
+        error("No stub for deleteEnvironmentVariableFromContext")
+
+    override fun getContextRestrictions(contextId: String, pageToken: String?): Observable<ContextProjectRestrictionsList> =
+        error("No stub for getContextRestrictions")
+
+    override fun createContextRestriction(contextId: String, request: CreateContextRestrictionRequest): Observable<RestrictionCreated> =
+        error("No stub for createContextRestriction")
+
+    override fun deleteContextRestriction(contextId: String, restrictionId: String): Observable<MessageResponse> =
+        error("No stub for deleteContextRestriction")
 
     // Deploy endpoints
     override fun listComponents(
@@ -257,6 +277,16 @@ class MockCircleCIAPIClientV2 : CircleCIAPIClientV2 by unsupportedEndpoints() {
         )
     )
 
+    override fun getProjectWorkflowJobMetrics(
+        projectSlug: String,
+        workflowName: String,
+        pageToken: String?,
+        allBranches: Boolean?,
+        branch: String?,
+        reportingWindow: String?,
+        jobName: String?
+    ): Observable<JobMetricsResponse> = error("No stub for getProjectWorkflowJobMetrics")
+
     override fun getWorkflowSummary(projectSlug: String, workflowName: String, allBranches: Boolean?, branch: String?): Observable<WorkflowSummary> = Observable.just(
         WorkflowSummary(
             metrics = WorkflowSummary.Metrics(
@@ -280,17 +310,11 @@ class MockCircleCIAPIClientV2 : CircleCIAPIClientV2 by unsupportedEndpoints() {
     override fun getJobDetails(projectSlug: String, jobNumber: String): Observable<JobDetails> =
         Observable.error(UnsupportedOperationException("Job details are covered by the HTTP spec"))
 
-    override fun getJobArtifacts(projectSlug: String, jobNumber: String): Observable<Artifact.ArtifactListResponse> =
-        getJobArtifacts(projectSlug, jobNumber, null)
-
-    override fun getJobArtifacts(projectSlug: String, jobNumber: String, pageToken: String?): Observable<Artifact.ArtifactListResponse> = Observable.just(
+    override fun getJobArtifacts(projectSlug: String, jobNumber: String): Observable<Artifact.ArtifactListResponse> = Observable.just(
         Artifact.ArtifactListResponse(items = listOf(Artifact(path = "path", nodeIndex = 0, url = "url")), nextPageToken = "next_page_token")
     )
 
-    override fun getTests(projectSlug: String, jobNumber: String): Observable<TestsResponse> =
-        getTests(projectSlug, jobNumber, null)
-
-    override fun getTests(projectSlug: String, jobNumber: String, pageToken: String?): Observable<TestsResponse> = Observable.just(
+    override fun getTests(projectSlug: String, jobNumber: String): Observable<TestsResponse> = Observable.just(
         TestsResponse(
             items = listOf(TestsResponse.Test(message = "message", source = "source", runTime = 1.0, file = "file", result = "result", name = "name", classname = "classname")),
             nextPageToken = "next_page_token"
@@ -675,11 +699,4 @@ class MockCircleCIAPIClientV2 : CircleCIAPIClientV2 by unsupportedEndpoints() {
         eventName = "name",
         eventSource = Trigger.EventSource(provider = "schedule")
     )
-}
-
-private fun unsupportedEndpoints(): CircleCIAPIClientV2 {
-    val api = CircleCIAPIClientV2::class.java
-    return api.cast(Proxy.newProxyInstance(api.classLoader, arrayOf(api)) { _, method, _ ->
-        error("No stub for ${method.name}")
-    })
 }
