@@ -71,30 +71,55 @@ def compile_example(
         )
 
 
-def compile_artifact_downloads(readme: str) -> None:
+def compile_artifact_downloads(readme: str, repository: Path, version: str) -> None:
     heading = "#### Awaiting Single results"
-    version = "0.0.0-docs-test"
     dependencies = code_block(readme, heading, "groovy").replace("master-SNAPSHOT", version)
     build_script = (
-        "kotlin { jvmToolchain(21) }\nrepositories { mavenLocal(); mavenCentral() }\n"
+        """\
+kotlin { jvmToolchain(21) }
+repositories {
+    exclusiveContent {
+        forRepository {
+            mavenLocal {
+                metadataSources {
+                    mavenPom()
+                    ignoreGradleMetadataRedirection()
+                }
+            }
+        }
+        filter { includeModule('com.github.circleci-tools', 'circleci') }
+    }
+    mavenCentral()
+}
+"""
         + dependencies
     )
+    compile_example(
+        "README suspend artifact downloads",
+        "build.gradle",
+        build_script,
+        code_block(readme, heading, "kotlin"),
+        (f"-Dmaven.repo.local={repository.resolve()}",),
+    )
+
+
+def publish_and_compile_artifact_downloads(readme: str) -> None:
+    version = "0.0.0-docs-test"
     PROJECT_CACHE.mkdir(exist_ok=True)
-    with TemporaryDirectory(prefix="maven-", dir=PROJECT_CACHE) as repository:
-        repo_option = f"-Dmaven.repo.local={repository}"
+    with TemporaryDirectory(prefix="maven-", dir=PROJECT_CACHE) as directory:
+        repository = Path(directory)
         subprocess.run(
-            [ROOT / "gradlew", "--console=plain", repo_option, "publishToMavenLocal"],
+            [
+                ROOT / "gradlew",
+                "--console=plain",
+                f"-Dmaven.repo.local={repository}",
+                "publishToMavenLocal",
+            ],
             cwd=ROOT,
             env={**os.environ, "JITPACK": "true", "VERSION": version},
             check=True,
         )
-        compile_example(
-            "README suspend artifact downloads",
-            "build.gradle",
-            build_script,
-            code_block(readme, heading, "kotlin"),
-            (repo_option,),
-        )
+        compile_artifact_downloads(readme, repository, version)
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -104,10 +129,22 @@ def main(argv: Sequence[str] | None = None) -> None:
         action="store_true",
         help="Compile the suspend artifact examples against a local publication.",
     )
+    parser.add_argument("--maven-repo", type=Path, help="Path to an existing Maven repository.")
+    parser.add_argument("--maven-version", help="Version of the existing CircleCI publication.")
     args = parser.parse_args(argv)
+    repository, version = args.maven_repo, args.maven_version
+    if repository is not None or version is not None:
+        if not args.artifact_downloads or repository is None or not version:
+            parser.error(
+                "--maven-repo and --maven-version must be used together with --artifact-downloads"
+            )
+
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    if repository is not None and version:
+        compile_artifact_downloads(readme, repository, version)
+        return
     if args.artifact_downloads:
-        compile_artifact_downloads(readme)
+        publish_and_compile_artifact_downloads(readme)
         return
 
     guide = (ROOT / "docs/getting-started.md").read_text(encoding="utf-8")

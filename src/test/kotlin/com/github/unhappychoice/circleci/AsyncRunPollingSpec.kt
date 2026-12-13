@@ -173,7 +173,7 @@ object AsyncRunPollingSpec : Spek({
             server.start()
             val transport = OkHttpClient()
             val url = server.url("/api/v3/runs/cloned")
-            val calls = AsyncCallQueue(transport.dispatcher).callFactory(transport)
+            val calls = AsyncCallQueue(256, transport.dispatcher).callFactory(transport)
             val original = calls.newCall(Request.Builder().url(url).build())
             val clone = original.clone()
             original.cancel()

@@ -13,9 +13,11 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.RejectedExecutionException
 
-object ArtifactDeadlineDnsSpec : Spek({
+object DeadlineDnsSpec : Spek({
+    val worker = dnsExecutor("test-dns", 2)
+
     test("does not start DNS resolution after the deadline expires") {
-        val dns = ArtifactDeadlineDns(Dns { error("Unexpected DNS lookup") })
+        val dns = DeadlineDns(Dns { error("Unexpected DNS lookup") }, worker)
 
         assertThrows(InterruptedIOException::class.java) {
             dns.withTimeout(0) { dns.lookup("storage.example") }
@@ -24,7 +26,7 @@ object ArtifactDeadlineDnsSpec : Spek({
 
     test("propagates the resolver failure to the caller") {
         val failure = UnknownHostException("storage.example")
-        val dns = ArtifactDeadlineDns(Dns { throw failure })
+        val dns = DeadlineDns(Dns { throw failure }, worker)
 
         val error = assertThrows(UnknownHostException::class.java) {
             dns.withTimeout(5_000) { dns.lookup("storage.example") }
@@ -34,7 +36,7 @@ object ArtifactDeadlineDnsSpec : Spek({
 
     test("reports a rejected resolver submission as an I/O failure") {
         val executor = Executor { throw RejectedExecutionException() }
-        val dns = ArtifactDeadlineDns(Dns { error("Unexpected DNS lookup") }, executor)
+        val dns = DeadlineDns(Dns { error("Unexpected DNS lookup") }, executor)
 
         val error = assertThrows(IOException::class.java) {
             dns.withTimeout(5_000) { dns.lookup("storage.example") }
@@ -44,10 +46,10 @@ object ArtifactDeadlineDnsSpec : Spek({
 
     test("preserves the caller's interrupt status when DNS is interrupted") {
         val releaseResolver = CountDownLatch(1)
-        val dns = ArtifactDeadlineDns(Dns {
+        val dns = DeadlineDns(Dns {
             releaseResolver.await()
             listOf(InetAddress.getLoopbackAddress())
-        })
+        }, worker)
 
         Thread.currentThread().interrupt()
         try {
@@ -64,7 +66,7 @@ object ArtifactDeadlineDnsSpec : Spek({
 
     test("restores the outer deadline after a nested call") {
         val addresses = listOf(InetAddress.getLoopbackAddress())
-        val dns = ArtifactDeadlineDns(Dns { addresses })
+        val dns = DeadlineDns(Dns { addresses }, worker)
 
         dns.withTimeout(5_000) {
             assertThrows(InterruptedIOException::class.java) {

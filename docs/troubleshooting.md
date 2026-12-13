@@ -44,11 +44,23 @@ and any reactive integrations to the library version your application uses.
 ## Why does an API request time out before a run finishes?
 
 On master, each HTTP call to the Cloud or Server API has a 30-second call
-timeout. This applies to synchronous and asynchronous clients. For a long-running
-pipeline, use [`waitForRun`](usage.md#v3-clientv3) on CircleCI Cloud to poll for
-completion. Its `timeout` controls the overall wait, while each `getRun` poll
-still has its own HTTP call timeout. A request error ends the wait.
+timeout that includes DNS resolution. This applies to synchronous and asynchronous
+clients. For a long-running pipeline, use [`waitForRun`](usage.md#v3-clientv3) on
+CircleCI Cloud to poll for completion. Its `timeout` controls the overall wait,
+while each `getRun` poll still has its own HTTP call timeout. A request error
+ends the wait.
 
 The public client factories use the same API call timeout.
 `artifactDownloadTimeout` configures the separate
 [`downloadArtifact`](usage.md#downloading-artifacts) call only.
+
+## Why does the client reject my artifact download timeout?
+
+On master, the Cloud and Server clients validate `artifactDownloadTimeout`
+when you create the client. The value is a `java.time.Duration` that must be
+between 1 and 2,147,483,647 milliseconds after truncation to whole milliseconds.
+Zero, negative values, positive values shorter than one millisecond, and
+values above the limit raise `IllegalArgumentException`.
+
+Omit the argument to use the five-minute default, or pass a value in range
+such as `Duration.ofMinutes(20)` for larger artifacts.

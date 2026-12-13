@@ -149,6 +149,28 @@ object ScheduleRequestSpec : Spek({
         }
     }
 
+    test("rejects an update timetable with both day selectors at construction") {
+        assertThrows(IllegalArgumentException::class.java) {
+            UpdateScheduleTimetable(daysOfWeek = listOf("MON"), daysOfMonth = listOf(1))
+        }
+    }
+
+    test("updateSchedule sends only the days of the week when patching a weekly timetable") {
+        val parameters = UpdateScheduleParameters(timetable = UpdateScheduleTimetable(daysOfWeek = listOf("MON")))
+        client.updateSchedule("schedule-id", parameters).blockingFirst()
+
+        assertEquals("PATCH", request.method)
+        assertRequestBody(request, """{"timetable":{"days-of-week":["MON"]}}""")
+    }
+
+    test("updateSchedule sends only the days of the month when patching a monthly timetable") {
+        val parameters = UpdateScheduleParameters(timetable = UpdateScheduleTimetable(daysOfMonth = listOf(1, 15)))
+        client.updateSchedule("schedule-id", parameters).blockingFirst()
+
+        assertEquals("PATCH", request.method)
+        assertRequestBody(request, """{"timetable":{"days-of-month":[1,15]}}""")
+    }
+
     test("updateSchedule sends only the new hours when patching the timetable") {
         val parameters = UpdateScheduleParameters(timetable = UpdateScheduleTimetable(hoursOfDay = listOf(5, 17)))
         client.updateSchedule("schedule-id", parameters).blockingFirst()

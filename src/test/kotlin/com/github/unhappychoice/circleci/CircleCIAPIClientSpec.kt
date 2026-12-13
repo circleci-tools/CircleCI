@@ -13,12 +13,34 @@ import org.spekframework.spek2.Spek
 @Suppress("DEPRECATION")
 object CircleCIAPIClientSpec : Spek({
     val serverOrigin = "https://ci.example.com"
+    val pendingLimitFactories = mapOf<String, (Int) -> Any>(
+        "Cloud async" to { CircleCIAPIClient.async("token", maxPendingCalls = it) },
+        "Server async" to { CircleCIAPIClient.serverAsync("token", serverOrigin, maxPendingCalls = it) },
+    )
+
+    pendingLimitFactories.forEach { (client, create) ->
+        test("$client accepts a zero pending-call limit with default artifact settings") {
+            create(0)
+        }
+
+        test("$client rejects a negative pending-call limit") {
+            val error = assertThrows(IllegalArgumentException::class.java) { create(-1) }
+            assertEquals("maxPendingCalls must be non-negative", error.message)
+        }
+    }
+
     val maxTimeout = Duration.ofMillis(Int.MAX_VALUE.toLong())
     val timeoutFactories = mapOf<String, (Duration) -> Any>(
         "Cloud" to { CircleCIAPIClient("token", it) },
         "Cloud async" to { CircleCIAPIClient.async("token", it) },
         "Server" to { CircleCIAPIClient.server("token", serverOrigin, it) },
         "Server async" to { CircleCIAPIClient.serverAsync("token", serverOrigin, it) },
+        "Cloud async with a pending-call limit" to {
+            CircleCIAPIClient.async("token", maxPendingCalls = 1, artifactDownloadTimeout = it)
+        },
+        "Server async with a pending-call limit" to {
+            CircleCIAPIClient.serverAsync("token", serverOrigin, maxPendingCalls = 1, artifactDownloadTimeout = it)
+        },
     )
 
     timeoutFactories.forEach { (client, create) ->

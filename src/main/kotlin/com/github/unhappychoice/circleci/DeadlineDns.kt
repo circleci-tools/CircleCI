@@ -15,9 +15,10 @@ import java.util.concurrent.TimeUnit.NANOSECONDS
 import java.util.concurrent.TimeUnit.SECONDS
 import java.util.concurrent.TimeoutException
 
-internal class ArtifactDeadlineDns(
+internal class DeadlineDns(
   private val delegate: Dns,
-  private val executor: Executor = artifactDnsExecutor,
+  private val executor: Executor,
+  private val description: String = "DNS",
 ) : Dns {
   override fun lookup(hostname: String): List<InetAddress> {
     val deadline = checkNotNull(callDeadline.get())
@@ -26,7 +27,7 @@ internal class ArtifactDeadlineDns(
     try {
       executor.execute(lookup)
     } catch (error: RejectedExecutionException) {
-      throw IOException("Artifact DNS resolver is busy", error)
+      throw IOException("$description resolver is busy", error)
     }
     try {
       return lookup.get(remainingNanos(deadline), NANOSECONDS)
@@ -36,7 +37,7 @@ internal class ArtifactDeadlineDns(
       throw error.cause!!
     } catch (error: InterruptedException) {
       Thread.currentThread().interrupt()
-      throw InterruptedIOException("Artifact DNS lookup interrupted").apply { initCause(error) }
+      throw InterruptedIOException("$description lookup interrupted").apply { initCause(error) }
     } finally {
       lookup.cancel(true)
     }
@@ -52,7 +53,7 @@ internal class ArtifactDeadlineDns(
     }
   }
 
-  // Synchronous OkHttp lookups run on the call thread. Keep the DNS instance stable for connection reuse.
+  // OkHttp lookups run on the call thread. Keep the DNS instance stable for connection reuse.
   private val callDeadline = ThreadLocal<Long>()
 
   private fun remainingNanos(deadline: Long): Long {
@@ -61,10 +62,9 @@ internal class ArtifactDeadlineDns(
     return remaining
   }
 
-  private fun timeout() = InterruptedIOException("Artifact DNS lookup timed out")
+  private fun timeout() = InterruptedIOException("$description lookup timed out")
 }
 
-// Leave room for fresh lookups when a full batch of stalled resolvers ignores interruption.
-private val artifactDnsExecutor = ThreadPoolExecutor(
-  0, ARTIFACT_DOWNLOAD_LIMIT * 2, 60, SECONDS, SynchronousQueue(),
-) { task -> Thread(task, "CircleCI-artifact-dns").apply { isDaemon = true } }
+internal fun dnsExecutor(name: String, maxWorkers: Int): Executor = ThreadPoolExecutor(
+  0, maxWorkers, 60, SECONDS, SynchronousQueue(),
+) { task -> Thread(task, name).apply { isDaemon = true } }
