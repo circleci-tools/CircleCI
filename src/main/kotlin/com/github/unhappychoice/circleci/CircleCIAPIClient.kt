@@ -254,13 +254,13 @@ class CircleCIAPIClient private constructor(
     retrofitV2(baseUrl).create(CircleCIAPIClientV2Service::class.java)
 
   internal val okHttpV1 by lazy {
-    authenticatedClient("Authorization", "Basic ${encodedToken(headerToken())}", encodeAsyncBody = true)
+    authenticatedClient("Authorization", "Basic ${encodedToken(headerToken())}")
   }
   internal val okHttpV2 by lazy {
-    authenticatedClient(CIRCLE_TOKEN_HEADER, headerToken(), encodeAsyncBody = true)
+    authenticatedClient(CIRCLE_TOKEN_HEADER, headerToken())
   }
   private val okHttpV3 by lazy {
-    authenticatedClient("Authorization", "Bearer ${headerToken()}", encodeAsyncBody = true)
+    authenticatedClient("Authorization", "Bearer ${headerToken()}")
   }
 
   private fun headerToken(): String {
@@ -272,13 +272,13 @@ class CircleCIAPIClient private constructor(
 
   private val apiDeadlineDns by lazy { DeadlineDns(transport.dns, apiDnsExecutor) }
 
-  private fun authenticatedClient(header: String, value: String, encodeAsyncBody: Boolean = false): OkHttpClient {
+  private fun authenticatedClient(header: String, value: String): OkHttpClient {
     val timeoutMillis = transport.callTimeoutMillis.takeIf { it > 0 }?.toLong() ?: DEFAULT_API_CALL_TIMEOUT_MILLIS
     return transport.newBuilder()
       .callTimeout(timeoutMillis, MILLISECONDS)
       .dns(apiDeadlineDns)
       .apply {
-        if (asynchronous && encodeAsyncBody) interceptors().add(0, ::encodeRequestBody)
+        if (asynchronous) interceptors().add(0, ::encodeRequestBody)
         interceptors().add(0, Interceptor { chain ->
           apiDeadlineDns.withTimeout(timeoutMillis) { chain.proceed(chain.request()) }
         })
