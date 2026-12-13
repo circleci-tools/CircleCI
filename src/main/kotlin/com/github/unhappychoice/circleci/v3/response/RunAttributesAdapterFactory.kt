@@ -12,22 +12,24 @@ import com.google.gson.stream.JsonWriter
 internal class RunAttributesAdapterFactory : TypeAdapterFactory {
     @Suppress("UNCHECKED_CAST")
     override fun <T> create(gson: Gson, type: TypeToken<T>): TypeAdapter<T>? {
-        val wireAdapter = gson.getAdapter(RunAttributes::class.java)
         val adapter = when (type.rawType) {
-            RunResponse.Attributes::class.java -> wireAdapter.adapt(RunAttributes::toDetail) {
+            RunResponse.Attributes::class.java -> gson.getAdapter(RunAttributes::class.java).adapt(RunAttributes::toDetail) {
                 RunAttributes(it.phase, it.currentOutcome, it.createdAt, it.number, it.errors, it.warnings)
             }
-            RunListResponse.Attributes::class.java -> wireAdapter.adapt(RunAttributes::toSummary) {
-                RunAttributes(it.phase, it.currentOutcome, it.createdAt, it.number, it.errors, it.warnings, it.workflows)
-            }
+            RunListResponse.Attributes::class.java ->
+                gson.getAdapter(RunListingAttributes::class.java).adapt(RunListingAttributes::toSummary) {
+                    RunListingAttributes(
+                        it.phase, it.currentOutcome, it.createdAt, it.number, it.errors, it.warnings, it.workflows
+                    )
+                }
             else -> return null
         }
         return adapter as TypeAdapter<T>
     }
 
-    private fun <T> TypeAdapter<RunAttributes>.adapt(
-        decode: (RunAttributes) -> T,
-        encode: (T) -> RunAttributes
+    private fun <W, T> TypeAdapter<W>.adapt(
+        decode: (W) -> T,
+        encode: (T) -> W
     ): TypeAdapter<T> = object : TypeAdapter<T>() {
         override fun read(reader: JsonReader): T = decode(this@adapt.read(reader))
 
@@ -35,14 +37,13 @@ internal class RunAttributesAdapterFactory : TypeAdapterFactory {
     }
 }
 
-private data class RunAttributes(
+private open class RunAttributes(
     val phase: String? = null,
     @SerializedName("current_outcome") val currentOutcome: String? = null,
     @SerializedName("created_at") val createdAt: String? = null,
     val number: Long = 0L,
     val errors: List<RunError>? = null,
-    val warnings: List<RunWarning>? = null,
-    val workflows: RunListResponse.WorkflowSummary? = null
+    val warnings: List<RunWarning>? = null
 ) {
     fun toDetail() = RunResponse.Attributes(
         phase = phase.orEmpty(),
@@ -52,7 +53,17 @@ private data class RunAttributes(
         createdAt = createdAt.orEmpty(),
         number = number
     )
+}
 
+private class RunListingAttributes(
+    phase: String? = null,
+    currentOutcome: String? = null,
+    createdAt: String? = null,
+    number: Long = 0L,
+    errors: List<RunError>? = null,
+    warnings: List<RunWarning>? = null,
+    val workflows: RunListResponse.WorkflowSummary? = null
+) : RunAttributes(phase, currentOutcome, createdAt, number, errors, warnings) {
     fun toSummary() = RunListResponse.Attributes(
         phase = phase ?: throw JsonSyntaxException("Expected a phase in run listing attributes"),
         currentOutcome = currentOutcome,
