@@ -74,6 +74,13 @@ With `CircleCIAPIClient.async(token)`, `subscribe()` returns without waiting for
 Keep the application running until the success or error callback executes.
 Use `CircleCIAPIClient(token)` for synchronous subscriptions.
 
+Each async client queues up to 256 pending HTTP calls across all hosts. Set
+`maxPendingCalls` on `async` or `serverAsync` to change this limit, for example
+`CircleCIAPIClient.async(token, maxPendingCalls = 64)`. A limit of zero accepts
+only calls that can start immediately. When a call would exceed the pending limit,
+the subscription receives an `AsyncCallOverloadException`. Disposing a queued
+subscription frees its pending slot.
+
 ### CircleCI Cloud API v3
 
 Use a personal API token and a pipeline definition ID to trigger a run and wait
