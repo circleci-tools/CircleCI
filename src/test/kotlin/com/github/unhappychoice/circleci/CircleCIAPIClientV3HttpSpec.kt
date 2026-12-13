@@ -251,6 +251,21 @@ object CircleCIAPIClientV3HttpSpec : Spek({
         }
     }
 
+    test("ignores workflows in run details") {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(
+                MockResponse(body = """{"data":{"id":"run-1","attributes":{"phase":"ended","workflows":[]}}}""")
+            )
+
+            val response = server.client().getRun("run-1").blockingSingle()
+
+            assertEquals("run-1", response.data.id)
+            assertEquals("ended", response.data.attributes.phase)
+            assertRequest(server.takeRequest(5, SECONDS)!!, "GET", "/api/v3/runs/run-1")
+        }
+    }
+
     test("preserves tag and revision in list and detail responses") {
         MockWebServer().use { server ->
             server.start()
