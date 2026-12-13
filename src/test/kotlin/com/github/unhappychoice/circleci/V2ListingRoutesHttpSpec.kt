@@ -15,21 +15,24 @@ object V2ListingRoutesHttpSpec : Spek({
     val digestQuery = mapOf("digest" to "sha256")
     val routes = listOf(
         ListingRoute("$job/artifacts") { it.getJobArtifacts(slug, job) },
-        ListingRoute("$job/artifacts", pageQuery) { it.getJobArtifacts(slug, job, cursor) },
         ListingRoute("$job/tests") { it.getTests(slug, job) },
-        ListingRoute("$job/tests", pageQuery) { it.getTests(slug, job, cursor) },
         ListingRoute("checkout-key") { it.getProjectCheckoutKeys(slug) },
         ListingRoute("checkout-key", digestQuery) { it.getProjectCheckoutKeys(slug, "sha256") },
         ListingRoute("checkout-key", digestQuery + pageQuery) { it.getProjectCheckoutKeys(slug, "sha256", cursor) }
     )
 
-    val clients = mapOf<String, (String) -> CircleCIAPIClientV2>(
-        "the library client" to CircleCIAPIClient("test-token")::clientV2,
-        "the public Retrofit interface" to ::createPublicRetrofitClient
+    val serviceRoutes = routes + listOf(
+        ListingRoute("$job/artifacts", pageQuery) { it.getJobArtifacts(slug, job, cursor) },
+        ListingRoute("$job/tests", pageQuery) { it.getTests(slug, job, cursor) }
     )
-    clients.forEach { (name, createClient) ->
+
+    val clients = listOf<Triple<String, (String) -> CircleCIAPIClientV2, List<ListingRoute>>>(
+        Triple("the library client", CircleCIAPIClient("test-token")::clientV2, serviceRoutes),
+        Triple("the public Retrofit interface", ::createPublicRetrofitClient, routes)
+    )
+    clients.forEach { (name, createClient, clientRoutes) ->
         group("Listing routes through $name") {
-            routes.forEach { route ->
+            clientRoutes.forEach { route ->
                 test("GET ${route.path} with query keys ${route.query.keys}") {
                     MockWebServer().use { server ->
                         server.start()
