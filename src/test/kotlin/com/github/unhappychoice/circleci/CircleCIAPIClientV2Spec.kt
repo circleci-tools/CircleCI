@@ -1244,8 +1244,7 @@ private fun expectNotNull(envVar: ProjectEnvironmentVariable) {
 }
 
 private fun expectNotNull(settings: ProjectSettings) {
-    assertNotNull(settings.advanced)
-    val advanced = settings.advanced
+    val advanced = requireNotNull(settings.advanced)
     assertNotNull(advanced.autocancelBuilds)
     assertNotNull(advanced.buildForkPrs)
     assertNotNull(advanced.buildPrsOnly)
