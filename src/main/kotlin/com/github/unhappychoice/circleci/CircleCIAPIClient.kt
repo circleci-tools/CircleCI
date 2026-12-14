@@ -251,8 +251,10 @@ class CircleCIAPIClient private constructor(
   internal fun client1_1(baseUrl: String): CircleCIAPIClientV1_1 =
     retrofitV1(baseUrl).create(CircleCIAPIClientV1_1::class.java)
 
-  internal fun clientV2(baseUrl: String): CircleCIAPIClientV2 =
-    retrofitV2(baseUrl).create(CircleCIAPIClientV2Service::class.java)
+  internal fun clientV2(baseUrl: String): CircleCIAPIClientV2 {
+    val service = retrofitV2(baseUrl).create(CircleCIAPIClientV2Service::class.java)
+    return if (asynchronous) service else SynchronousV2Client(service)
+  }
 
   internal val okHttpV1 by lazy {
     authenticatedClient("Authorization", "Basic ${encodedToken(headerToken())}")

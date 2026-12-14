@@ -75,3 +75,12 @@ internal val pollTimerScheduler by lazy {
     }.apply { removeOnCancelPolicy = true }
     Schedulers.from(executor)
 }
+
+internal const val SYNCHRONOUS_POLL_LIMIT = 8
+
+internal val synchronousPollScheduler by lazy {
+    val executor = ScheduledThreadPoolExecutor(SYNCHRONOUS_POLL_LIMIT) { task ->
+        Thread(task, "CircleCI-request-poll").apply { isDaemon = true }
+    }.apply { removeOnCancelPolicy = true }
+    Schedulers.from(executor)
+}

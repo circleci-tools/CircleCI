@@ -1,8 +1,12 @@
 package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v2.response.Artifact
+import io.reactivex.rxjava3.schedulers.Schedulers
+import io.reactivex.rxjava3.schedulers.TestScheduler
+import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
 import okhttp3.Headers.Companion.headersOf
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -16,8 +20,12 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.spekframework.spek2.Spek
 import retrofit2.HttpException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit.MILLISECONDS
 import java.util.concurrent.TimeUnit.SECONDS
+import java.util.concurrent.TimeoutException
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 object CircleCIServerSpec : Spek({
@@ -32,6 +40,67 @@ object CircleCIServerSpec : Spek({
     test("constructs both public V2 clients for an HTTPS origin with an optional port or trailing slash") {
         CircleCIAPIClient.server(token, "https://ci.example.com")
         CircleCIAPIClient.serverAsync(token, "https://ci.example.com:8443/")
+    }
+
+    test("shares synchronous workflow poll slots and skips expired and disposed queued requests") {
+        MockWebServer().use { origin ->
+            val releaseFirst = CountDownLatch(1)
+            val releaseOthers = CountDownLatch(1)
+            val heldIds = List(SYNCHRONOUS_POLL_LIMIT) { "held-$it" }
+            origin.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val id = request.target.substringAfterLast('/')
+                    when (id) {
+                        heldIds.first() -> releaseFirst.await(15, SECONDS)
+                        in heldIds -> releaseOthers.await(15, SECONDS)
+                    }
+                    return MockResponse(body = """{"id":"$id","status":"success"}""")
+                }
+            }
+            origin.useHttps(serverTls.sslSocketFactory())
+            origin.start()
+            val url = origin.url("/").toString()
+            val client = CircleCIAPIClient.server(token, url, asynchronous = false, transport = transport)
+            val otherClient = CircleCIAPIClient.server(token, url, asynchronous = false, transport = transport)
+            val asyncTransport = transport.newBuilder().dispatcher(okhttp3.Dispatcher()).build()
+            val asyncClient = CircleCIAPIClient.server(token, url, asynchronous = true, transport = asyncTransport)
+            val held = heldIds.map { client.waitForWorkflow(it, 1.minutes, 1.minutes).test() }
+            try {
+                assertEquals(
+                    heldIds.map { "/api/v2/workflow/$it" }.toSet(),
+                    heldIds.map { origin.takeRequest(5, SECONDS)?.target }.toSet()
+                )
+                val timers = TestScheduler()
+                val requests = Schedulers.trampoline()
+                val expired = otherClient.waitForWorkflow("expired", 1.minutes, 1.seconds, requests, timers).test()
+                val disposed = otherClient.waitForWorkflow("disposed", 1.minutes, 1.minutes, requests, timers).test()
+                val next = otherClient.waitForWorkflow("next", 1.minutes, 1.minutes, requests, timers).test()
+                try {
+                    assertNull(origin.takeRequest(200, MILLISECONDS))
+                    timers.advanceTimeBy(1, SECONDS)
+                    expired.assertFailure(TimeoutException::class.java)
+                    disposed.dispose()
+
+                    asyncClient.waitForWorkflow("async", 1.minutes, 5.seconds).test()
+                        .awaitDone(5, SECONDS).assertComplete().assertValue { it.id == "async" }
+                    assertEquals("/api/v2/workflow/async", origin.takeRequest(5, SECONDS)?.target)
+
+                    releaseFirst.countDown()
+                    assertEquals("/api/v2/workflow/next", origin.takeRequest(5, SECONDS)?.target)
+                    next.awaitDone(5, SECONDS).assertComplete().assertValue { it.id == "next" }
+                    disposed.assertEmpty()
+                    assertNull(origin.takeRequest(200, MILLISECONDS))
+                } finally {
+                    expired.dispose()
+                    disposed.dispose()
+                    next.dispose()
+                }
+            } finally {
+                releaseFirst.countDown()
+                releaseOthers.countDown()
+                held.forEach { it.awaitDone(5, SECONDS).dispose() }
+            }
+        }
     }
 
     listOf(
