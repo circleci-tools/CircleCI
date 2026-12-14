@@ -7,6 +7,7 @@ import com.google.gson.FieldNamingPolicy
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonDeserializer
 import io.reactivex.rxjava3.core.Single
+import io.reactivex.rxjava3.disposables.SerialDisposable
 import okhttp3.Call
 import okhttp3.FormBody
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -281,7 +282,8 @@ class CircleCIAPIClient private constructor(
       .apply {
         if (asynchronous) interceptors().add(0, ::encodeRequestBody)
         interceptors().add(0, Interceptor { chain ->
-          apiDeadlineDns.withTimeout(timeoutMillis) { chain.proceed(chain.request()) }
+          val pendingLookup = chain.call().request().tag(SerialDisposable::class.java) ?: SerialDisposable()
+          apiDeadlineDns.withTimeout(timeoutMillis, pendingLookup) { chain.proceed(chain.request()) }
         })
       }
       .followRedirects(false)
