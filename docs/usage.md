@@ -319,13 +319,17 @@ for CircleCI Cloud and Server. Each subscription starts at the first page and
 emits individual items in API order through a backpressure-aware `Flowable`.
 The listing fetches pages sequentially and cancellation stops the scan.
 Each subscription allows up to 1,000 pages by default, including the first page
-and any empty pages. Pass a positive `maxPages` to override the limit. After
-emitting all items on the page at the limit, the stream signals an
-`IllegalStateException` if the response has a continuation token, even if the
-subscriber requested exactly those items. A page at the limit with no
-continuation token completes normally. Within the page budget, the stream
-fetches the next page for a valid continuation token only when there is
-outstanding item demand.
+and any empty pages. Pass a positive `maxPages` to override the limit. A
+nonpositive limit signals `IllegalArgumentException` on subscription.
+
+After emitting a page's items, the stream completes if the response has no
+continuation token. If the token has already appeared in the same subscription,
+the stream signals `IllegalStateException` without requesting another page. A
+continuation token on the last allowed page also signals
+`IllegalStateException`. Both errors can occur even when the subscriber
+requested exactly the items already emitted. Within the page budget, the
+stream follows a new continuation token only when there is outstanding item
+demand.
 
 Use `firstElement()` after filtering to stop at the first matching artifact.
 
