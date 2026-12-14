@@ -257,14 +257,16 @@ The download fails if `junit.xml` already exists, including when it is a symboli
 For suspend code, see [Awaiting Single results](#awaiting-single-results) for the
 dependency, import, and download examples for Cloud and Server.
 
-The download starts on subscription and runs the callback on a scheduler shared by all
-`downloadArtifact` calls, limited to eight concurrent downloads. Downloads beyond the
-limit queue until a slot becomes available. A download subscribed to directly on a
+The download starts on subscription and runs the callback on workers shared by all
+`downloadArtifact` calls, limited to eight concurrent downloads. The shared queue holds
+up to 256 pending top-level downloads. A subscription to a full queue receives a
+`RejectedExecutionException`. A download subscribed to directly on a
 download worker runs inline and uses an additional slot. If all eight slots are in
 use, the nested download fails without waiting for a slot.
 Read or copy the stream within the callback. The client closes the response when
 the callback exits, including on failure. The RxJava I/O scheduler delivers the
-result or error, including a `RejectedExecutionException` for a rejected nested download.
+result or error, including a `RejectedExecutionException` when all slots are busy
+and a nested download cannot start.
 Disposing a queued download removes it from the queue without starting it. Disposing an
 active download cancels the HTTP call and interrupts pending network reads.
 
