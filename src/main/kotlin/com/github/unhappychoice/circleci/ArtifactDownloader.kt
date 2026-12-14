@@ -137,7 +137,7 @@ private fun enqueueArtifactDownload(emitter: SingleEmitter<*>, download: () -> U
     executor.remove(task)
   }
   try {
-    if (!task.isCancelled) executor.execute(task)
+    executor.execute(task)
   } catch (_: RejectedExecutionException) {
     emitter.tryOnError(RejectedExecutionException("Artifact download queue is full"))
   }
