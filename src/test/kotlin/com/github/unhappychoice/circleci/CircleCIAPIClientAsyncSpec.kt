@@ -2,6 +2,7 @@ package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v1.request.DeleteSshKeyRequest
 import com.github.unhappychoice.circleci.v2.response.User
+import com.github.unhappychoice.circleci.v2.response.Workflow
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import io.reactivex.rxjava3.core.Observable
@@ -430,6 +431,9 @@ object CircleCIAPIClientAsyncSpec : Spek({
         server.dispatcher = object : Dispatcher() {
           override fun dispatch(request: RecordedRequest): MockResponse {
             releaseResponse.await(10, SECONDS)
+            if (request.target == "/api/v2/workflow/independent") {
+              return MockResponse(body = """{"id":"independent","status":"success"}""")
+            }
             return MockResponse(body = USER_JSON)
           }
         }
@@ -439,10 +443,27 @@ object CircleCIAPIClientAsyncSpec : Spek({
         val delegate = api.clientV2()
         val eager = TestObserver<User>()
         val deferred = TestObserver<User>()
+        val independentWorkflow = TestObserver<Workflow>()
+        val untaggedResponse = CompletableFuture<Int>()
+        val untaggedPath = "/api/v2/untagged"
+        val request = Request.Builder().url(server.url(untaggedPath)).build()
+        val callFactory = api.retrofitV2(server.url("/api/v2/").toString()).callFactory()
+        var untaggedCall: Call? = null
         val cancellation = TestScheduler()
         val decorated = object : CircleCIAPIClientV2 by delegate {
           override fun getWorkflowById(workflowId: String) = Observable.defer {
             delegate.getMe().subscribe(deferred)
+            delegate.getWorkflowById("independent").subscribe(independentWorkflow)
+            val call = callFactory.newCall(request).also { untaggedCall = it }
+            call.enqueue(object : Callback {
+              override fun onFailure(call: Call, e: IOException) {
+                untaggedResponse.completeExceptionally(e)
+              }
+
+              override fun onResponse(call: Call, response: Response) {
+                response.use { untaggedResponse.complete(it.code) }
+              }
+            })
             delegate.getWorkflowById(workflowId).unsubscribeOn(cancellation)
           }.also { delegate.getMe().subscribe(eager) }
         }
@@ -465,18 +486,21 @@ object CircleCIAPIClientAsyncSpec : Spek({
           // Release capacity while disposal of the queued lookup is still scheduled.
           releaseResponse.countDown()
 
-          listOf(eager, deferred).forEach { independent ->
-            assertEquals(userPath, server.takeRequest(5, SECONDS)?.target)
+          val expectedPaths = listOf(userPath, userPath, userPath, "/api/v2/workflow/independent", untaggedPath)
+          val receivedPaths = List(expectedPaths.size) { server.takeRequest(5, SECONDS)?.target }
+          assertEquals(expectedPaths.groupingBy { it }.eachCount(), receivedPaths.groupingBy { it }.eachCount())
+          listOf(eager, deferred, afterPoll, held).forEach { independent ->
             independent.awaitDone(5, SECONDS).assertResult(User("user-id", "octocat", "Octocat"))
           }
-          assertEquals(userPath, server.takeRequest(5, SECONDS)?.target)
-          afterPoll.awaitDone(5, SECONDS).assertComplete().assertNoErrors()
-          held.awaitDone(5, SECONDS).assertComplete().assertNoErrors()
-          assertEquals(4, server.requestCount)
+          independentWorkflow.awaitDone(5, SECONDS).assertValue { it.id == "independent" }.assertComplete()
+          assertEquals(200, untaggedResponse.get(5, SECONDS))
+          assertEquals(6, server.requestCount)
         } finally {
           releaseResponse.countDown()
           eager.dispose()
           deferred.dispose()
+          independentWorkflow.dispose()
+          untaggedCall?.cancel()
           subscriptions.dispose()
           cancellation.triggerActions()
         }
