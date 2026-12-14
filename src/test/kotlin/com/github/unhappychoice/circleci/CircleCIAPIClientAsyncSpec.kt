@@ -4,6 +4,7 @@ import com.github.unhappychoice.circleci.v1.request.DeleteSshKeyRequest
 import com.github.unhappychoice.circleci.v2.response.User
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
+import io.reactivex.rxjava3.core.Observable
 import io.reactivex.rxjava3.core.Scheduler
 import io.reactivex.rxjava3.disposables.CompositeDisposable
 import io.reactivex.rxjava3.disposables.Disposable
@@ -35,7 +36,9 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeUnit.SECONDS
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Duration.Companion.seconds
 
 @Suppress("DEPRECATION")
 object CircleCIAPIClientAsyncSpec : Spek({
@@ -414,6 +417,69 @@ object CircleCIAPIClientAsyncSpec : Spek({
         releaseWorkers.countDown()
         releaseResponse.countDown()
         subscriptions.dispose()
+      }
+    }
+  }
+
+  test("a queued workflow deadline leaves an independent decorator subscription eligible") {
+    withSerialIo { io ->
+      val releaseResponse = CountDownLatch(1)
+      val subscriptions = CompositeDisposable()
+      val userPath = "/api/v2/me"
+      MockWebServer().use { server ->
+        server.dispatcher = object : Dispatcher() {
+          override fun dispatch(request: RecordedRequest): MockResponse {
+            releaseResponse.await(10, SECONDS)
+            return MockResponse(body = USER_JSON)
+          }
+        }
+        server.start()
+        val api = CircleCIAPIClient.async("test-token", server.url("/api/").toString())
+        api.okHttpV2.dispatcher.maxRequests = 1
+        val delegate = api.clientV2()
+        val eager = TestObserver<User>()
+        val deferred = TestObserver<User>()
+        val cancellation = TestScheduler()
+        val decorated = object : CircleCIAPIClientV2 by delegate {
+          override fun getWorkflowById(workflowId: String) = Observable.defer {
+            delegate.getMe().subscribe(deferred)
+            delegate.getWorkflowById(workflowId).unsubscribeOn(cancellation)
+          }.also { delegate.getMe().subscribe(eager) }
+        }
+
+        try {
+          val held = delegate.getMe().test().also(subscriptions::add)
+          assertEquals(userPath, server.takeRequest(5, SECONDS)?.target)
+          val timer = TestScheduler()
+          val wait = decorated.waitForWorkflow(
+            "expired", 1.seconds, 1.seconds, Schedulers.trampoline(), timer
+          ).test().also(subscriptions::add)
+          val afterPoll = delegate.getMe().test().also(subscriptions::add)
+          awaitIo(io)
+          wait.assertEmpty()
+          eager.assertEmpty()
+          deferred.assertEmpty()
+
+          timer.advanceTimeBy(1, SECONDS)
+          wait.assertFailure(TimeoutException::class.java)
+          // Release capacity while disposal of the queued lookup is still scheduled.
+          releaseResponse.countDown()
+
+          listOf(eager, deferred).forEach { independent ->
+            assertEquals(userPath, server.takeRequest(5, SECONDS)?.target)
+            independent.awaitDone(5, SECONDS).assertResult(User("user-id", "octocat", "Octocat"))
+          }
+          assertEquals(userPath, server.takeRequest(5, SECONDS)?.target)
+          afterPoll.awaitDone(5, SECONDS).assertComplete().assertNoErrors()
+          held.awaitDone(5, SECONDS).assertComplete().assertNoErrors()
+          assertEquals(4, server.requestCount)
+        } finally {
+          releaseResponse.countDown()
+          eager.dispose()
+          deferred.dispose()
+          subscriptions.dispose()
+          cancellation.triggerActions()
+        }
       }
     }
   }

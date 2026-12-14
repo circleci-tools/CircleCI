@@ -4,6 +4,7 @@ import io.reactivex.rxjava3.core.Observable
 import io.reactivex.rxjava3.core.Scheduler
 import io.reactivex.rxjava3.core.Single
 import io.reactivex.rxjava3.schedulers.Schedulers
+import okhttp3.Request
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit.NANOSECONDS
 import java.util.concurrent.atomic.AtomicBoolean
@@ -57,9 +58,17 @@ internal fun <T : Any> pollUntilTerminal(
     }
 }
 
-internal val pollStopCondition = ThreadLocal<() -> Boolean>()
+internal class PollStopCondition(
+    val isStopped: () -> Boolean,
+    val matches: (Request) -> Boolean = { true }
+)
 
-internal fun <T> withPollStopCondition(pollingStopped: () -> Boolean, action: () -> T): T {
+internal val pollStopCondition = ThreadLocal<PollStopCondition>()
+
+internal fun <T> withPollStopCondition(pollingStopped: () -> Boolean, action: () -> T): T =
+    withPollStopCondition(PollStopCondition(pollingStopped), action)
+
+internal fun <T> withPollStopCondition(pollingStopped: PollStopCondition, action: () -> T): T {
     val previous = pollStopCondition.get()
     pollStopCondition.set(pollingStopped)
     return try {

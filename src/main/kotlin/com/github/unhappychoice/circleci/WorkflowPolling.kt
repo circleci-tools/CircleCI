@@ -5,6 +5,7 @@ import io.reactivex.rxjava3.core.Observable
 import io.reactivex.rxjava3.core.Scheduler
 import io.reactivex.rxjava3.core.Single
 import io.reactivex.rxjava3.schedulers.Schedulers
+import retrofit2.Invocation
 import java.util.concurrent.TimeUnit.NANOSECONDS
 import java.util.concurrent.TimeoutException
 import kotlin.time.Duration
@@ -35,13 +36,23 @@ internal fun CircleCIAPIClientV2.waitForWorkflow(
 ): Single<Workflow> = pollUntilTerminal(
     pollInterval, timeout, requestScheduler, timerScheduler, timeoutScheduler, notifyScheduler, nanoTime,
     timeoutError = { TimeoutException("Workflow $workflowId did not finish within $timeout") },
-    request = { pollingStopped ->
+    request = { pollingStopped -> workflowLookup(workflowId, pollingStopped) }
+) { workflow -> workflow.status in terminalWorkflowStatuses }
+
+private fun CircleCIAPIClientV2.workflowLookup(workflowId: String, pollingStopped: () -> Boolean): Observable<Workflow> =
+    Observable.defer {
+        val lookup = getWorkflowById(workflowId)
+        val stopCondition = PollStopCondition(pollingStopped) { request ->
+            val invocation = request.tag(Invocation::class.java)
+            invocation?.method() == workflowLookupMethod && invocation.arguments().singleOrNull() == workflowId
+        }
         Observable.unsafeCreate { observer ->
-            withPollStopCondition(pollingStopped) {
-                Observable.defer { getWorkflowById(workflowId) }.subscribe(observer)
+            withPollStopCondition(stopCondition) {
+                lookup.subscribe(observer)
             }
         }
     }
-) { workflow -> workflow.status in terminalWorkflowStatuses }
 
 private val terminalWorkflowStatuses = setOf("success", "failed", "canceled", "error", "unauthorized", "not_run")
+
+private val workflowLookupMethod = CircleCIAPIClientV2::class.java.getMethod("getWorkflowById", String::class.java)
