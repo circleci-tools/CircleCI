@@ -19,7 +19,8 @@ object ProjectSettingsHttpSpec : Spek({
             server.enqueue(MockResponse(body = """{"advanced":{"build_prs_only":true,"pr_only_branch_overrides":["main"]}}"""))
             val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
 
-            val settings = client.getProjectSettings("github", "example", "project").blockingSingle().advanced
+            val response = client.getProjectSettings("github", "example", "project").blockingSingle()
+            val settings = requireNotNull(response.advanced)
 
             val request = requireNotNull(server.takeRequest(1, SECONDS))
             assertEquals("GET", request.method)
@@ -37,8 +38,8 @@ object ProjectSettingsHttpSpec : Spek({
             server.enqueue(MockResponse(body = settingsJson))
             val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
 
-            val settings = client.patchProjectSettings("github", "example", "project", partialSettings)
-                .blockingSingle().advanced
+            val response = client.patchProjectSettings("github", "example", "project", partialSettings).blockingSingle()
+            val settings = requireNotNull(response.advanced)
 
             val request = requireNotNull(server.takeRequest(1, SECONDS))
             assertEquals("PATCH", request.method)
@@ -46,6 +47,30 @@ object ProjectSettingsHttpSpec : Spek({
             assertEquals(JsonParser.parseString(settingsJson), JsonParser.parseString(requireNotNull(request.body).utf8()))
             assertEquals(false, settings.buildPrsOnly)
             assertEquals(emptyList<String>(), settings.prOnlyBranchOverrides)
+        }
+    }
+
+    test("getProjectSettings decodes an omitted advanced object as null") {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse(body = "{}"))
+            val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
+
+            val settings = client.getProjectSettings("github", "example", "project").blockingSingle()
+
+            assertNull(settings.advanced)
+        }
+    }
+
+    test("patchProjectSettings decodes an omitted advanced object as null") {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse(body = "{}"))
+            val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
+
+            val settings = client.patchProjectSettings("github", "example", "project", partialSettings).blockingSingle()
+
+            assertNull(settings.advanced)
         }
     }
 

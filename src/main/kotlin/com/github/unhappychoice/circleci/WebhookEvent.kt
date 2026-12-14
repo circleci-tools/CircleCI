@@ -69,5 +69,7 @@ data class WebhookPipeline(
     val createdAt: String,
     val triggerType: String,
     val vcs: Map<String, Any?>?,
-    val triggerParameters: Map<String, Any?>?
-)
+    @Redacted val triggerParameters: Map<String, Any?>?
+) {
+    override fun toString() = redactedToString(this)
+}

@@ -6,8 +6,32 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.spekframework.spek2.Spek
 import retrofit2.HttpException
+import java.util.concurrent.TimeUnit.SECONDS
+import kotlin.time.Duration.Companion.seconds
 
 object WorkflowHttpSpec : Spek({
+    mapOf("omitted" to null, "null" to "null", "empty" to "\"\"", "whitespace-only" to "\" \\t\"")
+        .forEach { (name, statusJson) ->
+            test("waitForWorkflow rejects a $name status after one request") {
+                MockWebServer().use { server ->
+                    server.start()
+                    val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
+                    server.enqueue(MockResponse(body = workflowJson("workflow-id", statusJson = statusJson)))
+                    server.enqueue(MockResponse(body = workflowJson("workflow-id")))
+
+                    val result = client.waitForWorkflow("workflow-id", 1.seconds, 5.seconds)
+                        .test()
+                        .awaitDone(10, SECONDS)
+
+                    result.assertNoValues().assertNotComplete().assertError { error ->
+                        error is IllegalStateException &&
+                            error.message == "Workflow workflow-id response must contain a non-blank status"
+                    }
+                    assertEquals(1, server.requestCount)
+                }
+            }
+        }
+
     test("getWorkflowById decodes workflows with and without automatic rerun metadata") {
         MockWebServer().use { server ->
             server.start()
@@ -89,15 +113,16 @@ object WorkflowHttpSpec : Spek({
     }
 })
 
-private fun workflowJson(id: String, includeRerunMetadata: Boolean = false): String {
+private fun workflowJson(id: String, includeRerunMetadata: Boolean = false, statusJson: String? = "\"success\""): String {
     val rerunMetadata = if (includeRerunMetadata) """"auto_rerun_number": 1, "max_auto_reruns": 5,""" else ""
+    val statusField = statusJson?.let { """"status": $it,""" }.orEmpty()
     return """
         {
           $rerunMetadata
           "id": "$id",
           "name": "build",
           "project_slug": "gh/example/project",
-          "status": "success",
+          $statusField
           "created_at": "2026-01-01T00:00:00Z",
           "stopped_at": "2026-01-01T00:01:00Z",
           "pipeline_id": "pipeline-id",

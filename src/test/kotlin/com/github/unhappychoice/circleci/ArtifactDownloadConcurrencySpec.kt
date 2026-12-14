@@ -146,7 +146,7 @@ object ArtifactDownloadConcurrencySpec : Spek({
         }
     }
 
-    test("keeps active downloads at the limit while bodies are paused, and releasing one starts the next queued download") {
+    test("bounds pending downloads while all active response bodies are paused") {
         artifactServer().use { origin ->
             val heldTargets = (0 until ARTIFACT_DOWNLOAD_LIMIT).map { "/held-$it" }
             val resumeGates = heldTargets.associateWith { CountDownLatch(1) }
@@ -164,21 +164,43 @@ object ArtifactDownloadConcurrencySpec : Spek({
                 val seen = held.map { origin.takeRequest(5, SECONDS)?.target }.toSet()
                 assertEquals(heldTargets.toSet(), seen)
 
-                val queued = api.downloadArtifact(artifactAt(origin, "/queued")) { it.readBytes() }.test()
+                val queuedTargets = List(ARTIFACT_DOWNLOAD_PENDING_LIMIT) { "/queued-$it" }
+                val queued = queuedTargets.map { target ->
+                    api.downloadArtifact(artifactAt(origin, target)) { it.reader().readText() }.test()
+                }
                 try {
-                    assertNull(origin.takeRequest(200, MILLISECONDS))
+                    api.downloadArtifact(artifactAt(origin, "/overflow")) { it.readBytes() }.test()
+                        .awaitDone(5, SECONDS).assertError(RejectedExecutionException::class.java)
 
-                    resumeGates.values.first().countDown()
-                    held.first().awaitDone(5, SECONDS).assertComplete().assertNoErrors()
+                    queued.first().dispose()
+                    val replacement = api.downloadArtifact(artifactAt(origin, "/replacement")) {
+                        it.reader().readText()
+                    }.test()
+                    try {
+                        api.downloadArtifact(artifactAt(origin, "/overflow-again")) { it.readBytes() }.test()
+                            .awaitDone(5, SECONDS).assertError(RejectedExecutionException::class.java)
+                        replacement.assertEmpty()
+                        assertNull(origin.takeRequest(200, MILLISECONDS))
 
-                    assertEquals("/queued", origin.takeRequest(5, SECONDS)?.target)
-                    queued.awaitDone(5, SECONDS).assertComplete().assertNoErrors()
+                        resumeGates.getValue(heldTargets.first()).countDown()
+                        held.first().awaitDone(5, SECONDS).assertComplete().assertNoErrors()
+
+                        assertEquals(queuedTargets[1], origin.takeRequest(5, SECONDS)?.target)
+                        queued.drop(1).forEach { it.awaitDone(5, SECONDS).assertResult("ok") }
+                        replacement.awaitDone(5, SECONDS).assertResult("ok")
+                        (queuedTargets.drop(2) + "/replacement").forEach { target ->
+                            assertEquals(target, origin.takeRequest(5, SECONDS)?.target)
+                        }
+                        assertEquals(ARTIFACT_DOWNLOAD_LIMIT + ARTIFACT_DOWNLOAD_PENDING_LIMIT, origin.requestCount)
+                    } finally {
+                        replacement.dispose()
+                    }
                 } finally {
-                    queued.dispose()
+                    queued.forEach { it.dispose() }
                 }
             } finally {
                 resumeGates.values.forEach { it.countDown() }
-                held.forEach { it.dispose() }
+                held.forEach { it.awaitDone(5, SECONDS).dispose() }
             }
         }
     }
