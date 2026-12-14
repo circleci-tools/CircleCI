@@ -13,7 +13,8 @@ import kotlin.time.Duration
  * Polls [CircleCIAPIClientV2.getWorkflowById] on subscription and returns the first terminal snapshot.
  * The first poll is scheduled immediately and subsequent polls wait [pollInterval] after completion.
  * Both durations must be positive and finite. [timeout] includes queueing and requests.
- * Unknown statuses continue polling until a known terminal status or the deadline.
+ * Unknown nonblank statuses continue polling until a known terminal status or the deadline.
+ * A response with a missing, null, or blank status emits an [IllegalStateException].
  * A timeout emits a [TimeoutException]. Request errors are forwarded and disposing stops polling.
  */
 fun CircleCIAPIClientV2.waitForWorkflow(workflowId: String, pollInterval: Duration, timeout: Duration): Single<Workflow> =
@@ -42,6 +43,10 @@ internal fun CircleCIAPIClientV2.waitForWorkflow(
             }
         }
     }
-) { workflow -> workflow.status in terminalWorkflowStatuses }
+) { workflow ->
+    val status: String? = workflow.status
+    check(!status.isNullOrBlank()) { "Workflow $workflowId response must contain a non-blank status" }
+    status in terminalWorkflowStatuses
+}
 
 private val terminalWorkflowStatuses = setOf("success", "failed", "canceled", "error", "unauthorized", "not_run")
