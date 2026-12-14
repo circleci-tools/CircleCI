@@ -22,6 +22,7 @@ import org.spekframework.spek2.Spek
 import retrofit2.HttpException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit.MILLISECONDS
+import java.util.concurrent.TimeUnit.NANOSECONDS
 import java.util.concurrent.TimeUnit.SECONDS
 import java.util.concurrent.TimeoutException
 import kotlin.time.Duration.Companion.milliseconds
@@ -71,14 +72,16 @@ object CircleCIServerSpec : Spek({
                     heldIds.map { origin.takeRequest(5, SECONDS)?.target }.toSet()
                 )
                 val timers = TestScheduler()
+                val clock = TestScheduler()
                 val requests = Schedulers.trampoline()
-                val expired = otherClient.waitForWorkflow("expired", 1.minutes, 1.seconds, requests, timers).test()
+                val expired = otherClient.waitForWorkflow(
+                    "expired", 1.minutes, 1.seconds, requests, timers, nanoTime = { clock.now(NANOSECONDS) }
+                ).test()
                 val disposed = otherClient.waitForWorkflow("disposed", 1.minutes, 1.minutes, requests, timers).test()
                 val next = otherClient.waitForWorkflow("next", 1.minutes, 1.minutes, requests, timers).test()
                 try {
                     assertNull(origin.takeRequest(200, MILLISECONDS))
-                    timers.advanceTimeBy(1, SECONDS)
-                    expired.assertFailure(TimeoutException::class.java)
+                    clock.advanceTimeBy(1, SECONDS)
                     disposed.dispose()
 
                     asyncClient.waitForWorkflow("async", 1.minutes, 5.seconds).test()
@@ -88,6 +91,9 @@ object CircleCIServerSpec : Spek({
                     releaseFirst.countDown()
                     assertEquals("/api/v2/workflow/next", origin.takeRequest(5, SECONDS)?.target)
                     next.awaitDone(5, SECONDS).assertComplete().assertValue { it.id == "next" }
+                    expired.assertEmpty()
+                    timers.advanceTimeBy(1, SECONDS)
+                    expired.assertFailure(TimeoutException::class.java)
                     disposed.assertEmpty()
                     assertNull(origin.takeRequest(200, MILLISECONDS))
                 } finally {
