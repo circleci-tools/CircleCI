@@ -1,6 +1,7 @@
 package com.github.unhappychoice.circleci
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.spekframework.spek2.Spek
 
@@ -38,6 +39,18 @@ object WebhookEventDecoderSpec : Spek({
                 WebhookJob("job-id", 136, "test", "success", "2022-05-27T16:20:10Z", null),
                 event.job
             )
+        }
+    }
+
+    listOf("workflow-completed", "job-completed").forEach { type ->
+        test("redacts trigger parameters from $type strings") {
+            val secret = "synthetic-trigger-secret"
+            val body = payload(type, """"trigger_parameters":{"credential":"$secret"}""")
+            val event = decodeWebhookEvent(body) as WebhookEvent.Completion
+
+            assertEquals(secret, event.pipeline.triggerParameters?.get("credential"))
+            assertFalse(event.pipeline.toString().contains(secret))
+            assertFalse(event.toString().contains(secret))
         }
     }
 

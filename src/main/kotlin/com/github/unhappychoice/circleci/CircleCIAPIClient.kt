@@ -7,6 +7,7 @@ import com.google.gson.FieldNamingPolicy
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonDeserializer
 import io.reactivex.rxjava3.core.Single
+import io.reactivex.rxjava3.disposables.SerialDisposable
 import okhttp3.Call
 import okhttp3.FormBody
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -205,11 +206,13 @@ class CircleCIAPIClient private constructor(
 
   /**
    * Consumes a V2 artifact with at most [ARTIFACT_DOWNLOAD_LIMIT] downloads, including [consume],
-   * running at once. Top-level downloads queue when the limit is reached.
+   * running at once. The shared queue holds up to [ARTIFACT_DOWNLOAD_PENDING_LIMIT] pending
+   * top-level downloads. If the queue is full, the subscription receives a
+   * [java.util.concurrent.RejectedExecutionException].
    * A download subscribed to directly from [consume] runs inline and uses an additional slot.
    * If all slots are busy, it receives a [java.util.concurrent.RejectedExecutionException].
    * The stream is valid only during [consume] and is closed before success or failure is
-   * delivered on the RxJava I/O scheduler. Disposing a queued download never starts it.
+   * delivered on the RxJava I/O scheduler. Disposing a queued download frees its queue slot.
    * Disposing an active download cancels the call. The HTTP call timeout defaults to five
    * minutes and covers redirects and body reads after a download slot is acquired.
    */
@@ -281,7 +284,8 @@ class CircleCIAPIClient private constructor(
       .apply {
         if (asynchronous) interceptors().add(0, ::encodeRequestBody)
         interceptors().add(0, Interceptor { chain ->
-          apiDeadlineDns.withTimeout(timeoutMillis) { chain.proceed(chain.request()) }
+          val pendingLookup = chain.call().request().tag(SerialDisposable::class.java) ?: SerialDisposable()
+          apiDeadlineDns.withTimeout(timeoutMillis, pendingLookup) { chain.proceed(chain.request()) }
         })
       }
       .followRedirects(false)

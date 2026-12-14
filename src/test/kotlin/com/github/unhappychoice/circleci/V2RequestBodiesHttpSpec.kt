@@ -116,7 +116,7 @@ object V2RequestBodiesHttpSpec : Spek({
             response = MockResponse(code = 201, body = legacySettingsResponse)
         ) { client ->
             client.createProjectLegacy("gh", "example", "project", CreateProjectRequest("project"))
-                .doOnNext { assertEquals(true, it.advanced.autocancelBuilds) }
+                .doOnNext { assertEquals(true, it.advanced?.autocancelBuilds) }
         }
     }
 

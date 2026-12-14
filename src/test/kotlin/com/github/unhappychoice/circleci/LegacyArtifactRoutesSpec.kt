@@ -46,4 +46,16 @@ object LegacyArtifactRoutesSpec : Spek({
       it.client1_1().getArtifacts("bitbucket", "example-org", "example-project", 42)
     }
   }
+
+  test("V1 GET decodes latest artifacts and omits absent filters") {
+    assertArtifactRoute("/api/v1/project/example-org/example-project/latest/artifacts") {
+      it.client().getLatestArtifacts("example-org", "example-project")
+    }
+  }
+
+  test("V1.1 GET decodes latest artifacts and sends the branch and filter") {
+    assertArtifactRoute("/api/v1.1/project/bitbucket/example-org/example-project/latest/artifacts?branch=main&filter=successful") {
+      it.client1_1().getLatestArtifacts("bitbucket", "example-org", "example-project", branch = "main", filter = "successful")
+    }
+  }
 })
