@@ -3,7 +3,10 @@ name: CI
 on:
   push:
     branches: [master]
-    tags: ['[0-9]+.[0-9]+.[0-9]+', '[0-9]+.[0-9]+.[0-9]+-*']
+    tags:
+      - '[0-9]+.[0-9]+.[0-9]+'
+      - '[0-9]+.[0-9]+.[0-9]+-*'
+      - '[0-9]+.[0-9]+.[0-9]+\+*'
   pull_request:
     branches: [master]
 
@@ -117,7 +120,7 @@ jobs:
           release_flags=()
           if [[ "$TAG" =~ ^$version\.$version\.$version$prerelease($metadata)?$ ]]; then
             release_flags+=(--prerelease)
-          elif [[ ! "$TAG" =~ ^$version\.$version\.$version$ ]]; then
+          elif [[ ! "$TAG" =~ ^$version\.$version\.$version($metadata)?$ ]]; then
             exit 0
           fi
           if gh release view "$TAG" > /dev/null 2>&1; then
