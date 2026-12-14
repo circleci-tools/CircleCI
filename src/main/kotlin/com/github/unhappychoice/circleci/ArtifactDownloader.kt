@@ -2,6 +2,7 @@ package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v2.response.Artifact
 import io.reactivex.rxjava3.core.Single
+import io.reactivex.rxjava3.core.SingleEmitter
 import io.reactivex.rxjava3.disposables.SerialDisposable
 import io.reactivex.rxjava3.exceptions.Exceptions
 import io.reactivex.rxjava3.schedulers.Schedulers
@@ -18,9 +19,12 @@ import java.io.InputStream
 import java.net.ProtocolException
 import java.net.Proxy
 import java.time.Duration
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.FutureTask
 import java.util.concurrent.RejectedExecutionException
-import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.Semaphore
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 internal class ArtifactDownloader(
   transport: OkHttpClient,
@@ -30,37 +34,46 @@ internal class ArtifactDownloader(
   private val timeout: Duration,
   privateArtifactOrigins: List<HttpUrl>,
 ) {
-  fun <T : Any> download(artifact: Artifact, consume: (InputStream) -> T): Single<T> = Single.defer {
-    val onDownloadWorker = Thread.currentThread() is ArtifactDownloadThread
-    val download = Single.create<T> { emitter ->
-      val result = try {
-        withDownloadSlot(onDownloadWorker) {
-          if (emitter.isDisposed) return@create
-          val call = client.newCall(artifactRequest(artifact))
-          val pendingLookup = SerialDisposable()
-          emitter.setCancellable {
-            try {
-              call.cancel()
-            } finally {
-              pendingLookup.dispose()
-            }
-          }
-          if (emitter.isDisposed) return@create
-          deadlineDns.withTimeout(timeout.toMillis(), pendingLookup, call::execute).use {
-            if (emitter.isDisposed) return@create
-            if (!it.isSuccessful) throw IOException("Artifact download failed with HTTP ${it.code}")
-            consume(it.body.byteStream())
+  fun <T : Any> download(artifact: Artifact, consume: (InputStream) -> T): Single<T> = Single.create<T> { emitter ->
+    if (Thread.currentThread() is ArtifactDownloadThread) {
+      download(artifact, consume, emitter, onDownloadWorker = true)
+    } else {
+      enqueueArtifactDownload(emitter) { download(artifact, consume, emitter, onDownloadWorker = false) }
+    }
+  }.observeOn(Schedulers.io())
+
+  private fun <T : Any> download(
+    artifact: Artifact,
+    consume: (InputStream) -> T,
+    emitter: SingleEmitter<T>,
+    onDownloadWorker: Boolean,
+  ) {
+    val result = try {
+      withDownloadSlot(onDownloadWorker) {
+        if (emitter.isDisposed) return
+        val call = client.newCall(artifactRequest(artifact))
+        val pendingLookup = SerialDisposable()
+        emitter.setCancellable {
+          try {
+            call.cancel()
+          } finally {
+            pendingLookup.dispose()
           }
         }
-      } catch (error: Throwable) {
-        Exceptions.throwIfFatal(error)
-        emitter.tryOnError(error)
-        return@create
+        if (emitter.isDisposed) return
+        deadlineDns.withTimeout(timeout.toMillis(), pendingLookup, call::execute).use {
+          if (emitter.isDisposed) return
+          if (!it.isSuccessful) throw IOException("Artifact download failed with HTTP ${it.code}")
+          consume(it.body.byteStream())
+        }
       }
-      emitter.onSuccess(result)
+    } catch (error: Throwable) {
+      Exceptions.throwIfFatal(error)
+      emitter.tryOnError(error)
+      return
     }
-    if (onDownloadWorker) download else download.subscribeOn(artifactDownloadScheduler)
-  }.observeOn(Schedulers.io())
+    emitter.onSuccess(result)
+  }
 
   private fun artifactRequest(artifact: Artifact): Request {
     val url = artifact.url.toHttpUrlOrNull()
@@ -84,6 +97,7 @@ internal class ArtifactDownloader(
 }
 
 internal const val ARTIFACT_DOWNLOAD_LIMIT = 8
+internal const val ARTIFACT_DOWNLOAD_PENDING_LIMIT = 256
 
 // Leave room for fresh lookups when a full batch of stalled resolvers ignores interruption.
 private val artifactDnsExecutor = dnsExecutor("CircleCI-artifact-dns", ARTIFACT_DOWNLOAD_LIMIT * 2)
@@ -105,11 +119,30 @@ private inline fun <T> withDownloadSlot(onDownloadWorker: Boolean, download: () 
   }
 }
 
-private val artifactDownloadScheduler by lazy {
-  val executor = ScheduledThreadPoolExecutor(ARTIFACT_DOWNLOAD_LIMIT) { task ->
+private val artifactDownloadExecutor by lazy {
+  ThreadPoolExecutor(
+    ARTIFACT_DOWNLOAD_LIMIT, ARTIFACT_DOWNLOAD_LIMIT, 0L, TimeUnit.MILLISECONDS,
+    ArrayBlockingQueue(ARTIFACT_DOWNLOAD_PENDING_LIMIT),
+  ) { task ->
     ArtifactDownloadThread(task).apply { isDaemon = true }
-  }.apply { removeOnCancelPolicy = true }
-  Schedulers.from(executor)
+  }
+}
+
+private fun enqueueArtifactDownload(emitter: SingleEmitter<*>, download: () -> Unit) {
+  if (emitter.isDisposed) return
+  val executor = artifactDownloadExecutor
+  val task = FutureTask(Runnable { download() }, Unit)
+  emitter.setCancellable {
+    task.cancel(false)
+    executor.remove(task)
+  }
+  try {
+    if (!task.isCancelled) executor.execute(task)
+  } catch (_: RejectedExecutionException) {
+    emitter.tryOnError(RejectedExecutionException("Artifact download queue is full"))
+  }
+  // Disposal can remove the task before execute puts it in the queue.
+  if (task.isCancelled) executor.remove(task)
 }
 
 private class ArtifactDownloadThread(task: Runnable) : Thread(task, "CircleCI-artifact-download")
