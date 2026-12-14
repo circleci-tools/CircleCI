@@ -35,7 +35,12 @@ project against the Maven publication verified earlier in the job. Run
 check locally with a temporary Maven publication and without an API token.
 
 The Spek tests live in `src/test/kotlin`. When changing an API method, look for
-the corresponding client spec and mock client there.
+the corresponding client spec and mock client there. Gradle applies `--tests`
+filters to Spek scopes. Select a spec by class name to run all its cases:
+
+```sh
+./gradlew test --tests 'com.github.unhappychoice.circleci.SshKeySpec'
+```
 
 See the [architecture guide](docs/architecture.md) for the client structure and
 where to start when changing an endpoint.
