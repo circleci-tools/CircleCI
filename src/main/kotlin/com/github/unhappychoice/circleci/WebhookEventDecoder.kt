@@ -1,14 +1,12 @@
 package com.github.unhappychoice.circleci
 
 import com.google.gson.GsonBuilder
-import com.google.gson.JsonElement
-import com.google.gson.JsonObject
 import com.google.gson.JsonParseException
-import com.google.gson.Strictness
 import com.google.gson.ToNumberPolicy
 import com.google.gson.reflect.TypeToken
-import java.nio.ByteBuffer
-import java.nio.charset.CharacterCodingException
+import com.google.gson.stream.JsonReader
+import com.google.gson.stream.JsonToken
+import java.io.IOException
 
 /**
  * Decodes a UTF-8 CircleCI webhook body, returning null for invalid JSON or invalid required fields.
@@ -16,84 +14,105 @@ import java.nio.charset.CharacterCodingException
  * [payload] with [isValidSignature] before calling this function in a webhook receiver.
  */
 fun decodeWebhookEvent(payload: ByteArray): WebhookEvent? = try {
-    val json = Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(payload)).toString()
-    val event = webhookGson.fromJson(json, JsonObject::class.java)
-    event?.toEvent()
-} catch (_: CharacterCodingException) {
+    payload.validateWebhookStrings()
+    // Resolve the type first so even metadata preceding an unknown type can be skipped.
+    val envelope = payload.readWebhook { fields("id", "type") }
+    val id = envelope.required("id")
+    when (val type = envelope.required("type")) {
+        "workflow-completed" -> payload.readWebhook { completion(id, isJob = false) }
+        "job-completed" -> payload.readWebhook { completion(id, isJob = true) }
+        else -> WebhookEvent.Unknown(id, type)
+    }
+} catch (_: IOException) {
     null
 } catch (_: JsonParseException) {
     null
 }
 
-private val webhookGson = GsonBuilder()
-    .setStrictness(Strictness.STRICT)
-    .setObjectToNumberStrategy(ToNumberPolicy.BIG_DECIMAL)
-    .create()
-private val metadataType = object : TypeToken<Map<String, Any?>>() {}
-
-private fun JsonObject.toEvent(): WebhookEvent {
-    val id = requiredText("id")
-    return when (val type = requiredText("type")) {
-        "workflow-completed" -> WebhookEvent.WorkflowCompleted(
-            id, requiredText("happened_at"), resource("webhook"), project(), resource("organization"),
-            pipeline(), requiredObject("workflow").toWorkflow(statusRequired = true)
-        )
-        "job-completed" -> WebhookEvent.JobCompleted(
-            id, requiredText("happened_at"), resource("webhook"), project(), resource("organization"),
-            pipeline(), optionalObject("workflow")?.toWorkflow(statusRequired = false), job()
-        )
-        else -> WebhookEvent.Unknown(id, type)
+private fun JsonReader.completion(id: String, isJob: Boolean): WebhookEvent.Completion {
+    var webhook: WebhookResource? = null
+    var project: WebhookProject? = null
+    var organization: WebhookResource? = null
+    var pipeline: WebhookPipeline? = null
+    var workflow: WebhookWorkflow? = null
+    var job: WebhookJob? = null
+    val event = fields("happened_at") { key ->
+        when (key) {
+            "webhook" -> webhook = resource()
+            "project" -> project = project()
+            "organization" -> organization = resource()
+            "pipeline" -> pipeline = pipeline()
+            "workflow" -> workflow = if (readNull()) null else workflow(isJob)
+            "job" -> if (isJob) job = job() else skipValue()
+            else -> skipValue()
+        }
+    }
+    val happenedAt = event.required("happened_at")
+    val hook = webhook ?: throw invalidField("webhook")
+    val repo = project ?: throw invalidField("project")
+    val org = organization ?: throw invalidField("organization")
+    val run = pipeline ?: throw invalidField("pipeline")
+    return if (isJob) {
+        WebhookEvent.JobCompleted(id, happenedAt, hook, repo, org, run, workflow, job ?: throw invalidField("job"))
+    } else {
+        WebhookEvent.WorkflowCompleted(id, happenedAt, hook, repo, org, run, workflow ?: throw invalidField("workflow"))
     }
 }
 
-private fun JsonObject.resource(key: String) = requiredObject(key).run {
-    WebhookResource(requiredText("id"), requiredText("name"))
+private fun JsonReader.resource() = fields("id", "name").run {
+    WebhookResource(required("id"), required("name"))
 }
 
-private fun JsonObject.project() = requiredObject("project").run {
-    WebhookProject(requiredText("id"), requiredText("name"), requiredText("slug"))
+private fun JsonReader.project() = fields("id", "name", "slug").run {
+    WebhookProject(required("id"), required("name"), required("slug"))
 }
 
-private fun JsonObject.pipeline() = requiredObject("pipeline").run {
-    WebhookPipeline(
-        requiredText("id"), requiredNumber("number"), requiredText("created_at"),
-        requiredObject("trigger").requiredText("type"), metadata("vcs"), metadata("trigger_parameters")
+private fun JsonReader.workflow(isJob: Boolean) =
+    fields("id", "name", "created_at", "url", "status", "stopped_at").run {
+        WebhookWorkflow(
+            required("id"), required("name"), required("created_at"), required("url"),
+            if (isJob) get("status") else required("status"), get("stopped_at")
+        )
+    }
+
+private fun JsonReader.job(): WebhookJob {
+    var number: Long? = null
+    val job = fields("id", "name", "status", "started_at", "stopped_at") { key ->
+        if (key == "number") number = readNumber() else skipValue()
+    }
+    return WebhookJob(
+        job.required("id"), number ?: throw invalidField("number"), job.required("name"),
+        job.required("status"), job.required("started_at"), job["stopped_at"]
     )
 }
 
-private fun JsonObject.toWorkflow(statusRequired: Boolean) =
-    WebhookWorkflow(
-        requiredText("id"), requiredText("name"), requiredText("created_at"), requiredText("url"),
-        if (statusRequired) requiredText("status") else optionalText("status"), optionalText("stopped_at")
+private fun JsonReader.pipeline(): WebhookPipeline {
+    var number: Long? = null
+    var triggerType: String? = null
+    var vcs: Map<String, Any?>? = null
+    var triggerParameters: Map<String, Any?>? = null
+    val pipeline = fields("id", "created_at") { key ->
+        when (key) {
+            "number" -> number = readNumber()
+            "trigger" -> triggerType = fields("type").required("type")
+            "vcs" -> vcs = metadata(key)
+            "trigger_parameters" -> triggerParameters = metadata(key)
+            else -> skipValue()
+        }
+    }
+    return WebhookPipeline(
+        pipeline.required("id"), number ?: throw invalidField("number"), pipeline.required("created_at"),
+        triggerType ?: throw invalidField("trigger"), vcs, triggerParameters
     )
-
-private fun JsonObject.job() = requiredObject("job").run {
-    WebhookJob(
-        requiredText("id"), requiredNumber("number"), requiredText("name"), requiredText("status"),
-        requiredText("started_at"), optionalText("stopped_at")
-    )
 }
 
-private fun JsonObject.requiredText(key: String): String =
-    optionalText(key)?.takeIf(String::isNotBlank) ?: throw invalidField(key)
+private val metadataAdapter = GsonBuilder()
+    .setObjectToNumberStrategy(ToNumberPolicy.BIG_DECIMAL)
+    .create()
+    .getAdapter(object : TypeToken<Map<String, Any?>>() {})
 
-private fun JsonObject.optionalText(key: String): String? = presentValue(key)?.let { value ->
-    if (value.isJsonPrimitive && value.asJsonPrimitive.isString) value.asString else throw invalidField(key)
+private fun JsonReader.metadata(key: String): Map<String, Any?>? = when {
+    readNull() -> null
+    peek() == JsonToken.BEGIN_OBJECT -> metadataAdapter.read(this)
+    else -> throw invalidField(key)
 }
-
-private fun JsonObject.requiredNumber(key: String): Long =
-    get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }
-        ?.let { it.asString.toLongOrNull() } ?: throw invalidField(key)
-
-private fun JsonObject.requiredObject(key: String): JsonObject = optionalObject(key) ?: throw invalidField(key)
-
-private fun JsonObject.optionalObject(key: String): JsonObject? = presentValue(key)?.let {
-    if (it.isJsonObject) it.asJsonObject else throw invalidField(key)
-}
-
-private fun JsonObject.presentValue(key: String): JsonElement? = get(key)?.takeUnless { it.isJsonNull }
-
-private fun JsonObject.metadata(key: String): Map<String, Any?>? =
-    optionalObject(key)?.let { webhookGson.fromJson(it, metadataType) }
-
-private fun invalidField(key: String) = JsonParseException("Invalid webhook field: $key")

@@ -4,7 +4,6 @@ import io.reactivex.rxjava3.core.Observable
 import io.reactivex.rxjava3.core.Scheduler
 import io.reactivex.rxjava3.core.Single
 import io.reactivex.rxjava3.schedulers.Schedulers
-import okhttp3.Request
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit.NANOSECONDS
 import java.util.concurrent.atomic.AtomicBoolean
@@ -60,7 +59,7 @@ internal fun <T : Any> pollUntilTerminal(
 
 internal class PollStopCondition(
     val isStopped: () -> Boolean,
-    val matches: (Request) -> Boolean = { true }
+    val workflowId: String? = null
 )
 
 internal val pollStopCondition = ThreadLocal<PollStopCondition>()
@@ -81,6 +80,15 @@ internal fun <T> withPollStopCondition(pollingStopped: PollStopCondition, action
 internal val pollTimerScheduler by lazy {
     val executor = ScheduledThreadPoolExecutor(1) { task ->
         Thread(task, "CircleCI-poll-timer").apply { isDaemon = true }
+    }.apply { removeOnCancelPolicy = true }
+    Schedulers.from(executor)
+}
+
+internal const val SYNCHRONOUS_POLL_LIMIT = 8
+
+internal val synchronousPollScheduler by lazy {
+    val executor = ScheduledThreadPoolExecutor(SYNCHRONOUS_POLL_LIMIT) { task ->
+        Thread(task, "CircleCI-request-poll").apply { isDaemon = true }
     }.apply { removeOnCancelPolicy = true }
     Schedulers.from(executor)
 }

@@ -1,9 +1,11 @@
 package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v1.request.AddSshKeyRequest
+import io.reactivex.rxjava3.core.Completable
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit.MILLISECONDS
 import java.util.concurrent.TimeUnit.SECONDS
@@ -12,6 +14,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -90,7 +93,18 @@ object CoroutineExtensionsSpec : Spek({
         }
     }
 
-    test("asynchronous Observable and Completable await complete while all synchronous workers are busy") {
+    test("an already cancelled coroutine skips worker submission") {
+        val submitted = awaitExecutor.taskCount
+        runBlocking {
+            launch {
+                cancel()
+                Completable.complete().await()
+            }.join()
+        }
+        assertEquals(submitted, awaitExecutor.taskCount)
+    }
+
+    test("both awaits reject excess subscriptions while direct asynchronous calls bypass the full queue") {
         val capacity = 8
         val releaseResponses = Semaphore(0)
         val userBody = """{"id":"user-id","login":"octocat","name":"The Octocat"}"""
@@ -115,6 +129,19 @@ object CoroutineExtensionsSpec : Spek({
                     }
                     try {
                         repeat(capacity) { assertEquals("GET", syncServer.takeRequest(5, SECONDS)?.method) }
+                        val pending = List(AWAIT_PENDING_LIMIT) {
+                            async(start = CoroutineStart.UNDISPATCHED) { syncClient.getMe().await() }
+                        }
+                        assertOverloaded { syncClient.getMe().await() }
+                        assertOverloaded { syncClient.getMe().ignoreElements().await() }
+                        pending.last().cancelAndJoin()
+                        assertEquals(AWAIT_PENDING_LIMIT - 1, awaitExecutor.queue.size)
+                        val replacement = async(start = CoroutineStart.UNDISPATCHED) {
+                            syncClient.getMe().ignoreElements().await()
+                        }
+                        assertEquals(AWAIT_PENDING_LIMIT, awaitExecutor.queue.size)
+                        assertOverloaded { syncClient.getMe().await() }
+
                         withTimeout(5_000) {
                             assertEquals("octocat", asyncClient.clientV2().getMe().await().login)
                         }
@@ -125,8 +152,16 @@ object CoroutineExtensionsSpec : Spek({
                         assertEquals("GET", asyncServer.takeRequest(5, SECONDS)?.method)
                         assertEquals("POST", asyncServer.takeRequest(5, SECONDS)?.method)
                         assertTrue(blockedCalls.all { it.isActive })
-                    } finally {
+                        assertEquals(capacity, syncServer.requestCount)
+
+                        pending.forEach { it.cancelAndJoin() }
+                        releaseResponses.release()
+                        assertEquals("GET", syncServer.takeRequest(5, SECONDS)?.method)
                         releaseResponses.release(capacity)
+                        withTimeout(5_000) { replacement.await() }
+                        assertEquals(capacity + 1, syncServer.requestCount)
+                    } finally {
+                        releaseResponses.release(capacity + AWAIT_PENDING_LIMIT)
                     }
                     withTimeout(5_000) { blockedCalls.awaitAll() }
                 }
@@ -235,6 +270,11 @@ object CoroutineExtensionsSpec : Spek({
         }
     }
 })
+
+private suspend fun assertOverloaded(awaitRequest: suspend () -> Unit) {
+    val error = runCatching { withTimeout(1_000) { awaitRequest() } }.exceptionOrNull()
+    assertTrue(error is RejectedExecutionException, "Expected rejection, got $error")
+}
 
 private fun assertPendingRequestCanBeCancelled(
     method: String,

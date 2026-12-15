@@ -19,6 +19,7 @@ import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.Dns
 import okhttp3.EventListener
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -32,6 +33,7 @@ import retrofit2.HttpException
 import java.io.IOException
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.Proxy
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -101,6 +103,44 @@ object CircleCIAPIClientAsyncSpec : Spek({
       subscriber.dispose()
       server.stop(0)
       subscribingThread.shutdownNow()
+    }
+  }
+
+  test("disposing an API call during DNS lookup frees its dispatcher slot") {
+    val lookupStarted = CountDownLatch(1)
+    val releaseLookup = CompletableFuture<Unit>()
+    val loopback = InetAddress.getByName("127.0.0.1")
+    val transport = OkHttpClient.Builder()
+      .dispatcher(okhttp3.Dispatcher().apply { maxRequests = 1 })
+      .dns(Dns { host ->
+        if (host == "blocked.example") {
+          lookupStarted.countDown()
+          releaseLookup.join()
+        }
+        listOf(loopback)
+      })
+      .proxy(Proxy.NO_PROXY)
+      .build()
+    val subscriptions = CompositeDisposable()
+    MockWebServer().use { server ->
+      server.enqueue(MockResponse(body = USER_JSON))
+      server.start(loopback, 0)
+      val baseUrl = server.url("/api/v2/")
+      val blockedUrl = baseUrl.newBuilder().host("blocked.example").build()
+      val liveUrl = baseUrl.newBuilder().host("live.example").build()
+      val client = CircleCIAPIClient.async("test-token", baseUrl.toString(), transport)
+      try {
+        val first = client.clientV2(blockedUrl.toString()).getMe().test().also(subscriptions::add)
+        assertTrue(lookupStarted.await(5, SECONDS))
+        first.dispose()
+
+        val second = client.clientV2(liveUrl.toString()).getMe().test().also(subscriptions::add)
+        second.awaitDone(5, SECONDS).assertResult(User("user-id", "octocat", "Octocat"))
+        first.assertEmpty()
+      } finally {
+        subscriptions.dispose()
+        releaseLookup.complete(Unit)
+      }
     }
   }
 

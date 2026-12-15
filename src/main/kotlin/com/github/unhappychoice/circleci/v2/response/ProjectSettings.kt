@@ -3,7 +3,7 @@ package com.github.unhappychoice.circleci.v2.response
 import com.google.gson.annotations.SerializedName
 
 data class ProjectSettings(
-    val advanced: AdvancedSettings
+    val advanced: AdvancedSettings?
 ) {
     data class AdvancedSettings(
         @SerializedName("autocancel_builds")

@@ -1,9 +1,11 @@
 package com.github.unhappychoice.circleci
 
+import io.reactivex.rxjava3.disposables.SerialDisposable
 import io.reactivex.rxjava3.schedulers.Schedulers
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.Dispatcher
+import okhttp3.Request
 import okhttp3.Response
 import java.io.IOException
 import java.util.concurrent.ExecutorService
@@ -26,7 +28,13 @@ internal class AsyncCallQueue(private val maxPendingCalls: Int, dispatcher: Disp
 
     fun callFactory(delegate: Call.Factory): Call.Factory = Call.Factory { request ->
         val pollingStopped = pollStopCondition.get()?.takeIf { it.matches(request) }?.isStopped
-        QueuedCall(delegate.newCall(request), pollingStopped)
+        newQueuedCall(delegate, request, pollingStopped)
+    }
+
+    private fun newQueuedCall(delegate: Call.Factory, request: Request, pollingStopped: (() -> Boolean)?): Call {
+        val pendingLookup = SerialDisposable()
+        val taggedRequest = request.newBuilder().tag(SerialDisposable::class.java, pendingLookup).build()
+        return QueuedCall(delegate.newCall(taggedRequest), delegate, pendingLookup, pollingStopped)
     }
 
     private fun enqueuePending(host: String, start: () -> Unit) {
@@ -71,6 +79,8 @@ internal class AsyncCallQueue(private val maxPendingCalls: Int, dispatcher: Disp
 
     private inner class QueuedCall(
         private val call: Call,
+        private val delegate: Call.Factory,
+        private val pendingLookup: SerialDisposable,
         private val pollingStopped: (() -> Boolean)?
     ) : Call by call {
         private val executed = AtomicBoolean()
@@ -124,7 +134,7 @@ internal class AsyncCallQueue(private val maxPendingCalls: Int, dispatcher: Disp
             }
         }
 
-        override fun clone(): Call = QueuedCall(call.clone(), pollingStopped)
+        override fun clone(): Call = newQueuedCall(delegate, call.request(), pollingStopped)
 
         private fun shouldSkip(): Boolean {
             if (canceled) return true
@@ -136,7 +146,11 @@ internal class AsyncCallQueue(private val maxPendingCalls: Int, dispatcher: Disp
 
         private fun cancelTransport() {
             canceled = true
-            call.cancel()
+            try {
+                call.cancel()
+            } finally {
+                pendingLookup.dispose()
+            }
         }
 
         private fun notifyCanceled(callback: Callback) {

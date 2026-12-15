@@ -1379,10 +1379,10 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         }
     }
 
-    test("getTrigger preserves numeric parameters when passed unchanged to updateTrigger") {
+    test("getTrigger preserves null and numeric parameters when passed unchanged to updateTrigger") {
         MockWebServer().use { server ->
             server.start()
-            val parametersJson = """{"replicas":2,"marker":9007199254740993}"""
+            val parametersJson = """{"replicas":2,"marker":9007199254740993,"optional":null}"""
             server.enqueue(
                 MockResponse(
                     body = """
@@ -1402,6 +1402,8 @@ object CircleCIAPIClientV2HttpSpec : Spek({
 
             val trigger = client.getTrigger("project-id", "trigger-id").blockingSingle()
             val parameters = requireNotNull(trigger.parameters)
+            assertNull(parameters.getValue("optional"))
+            assertEquals(1, parameters.values.count { it == null })
             assertEquals("2", (parameters.getValue("replicas") as Number).toString())
             assertEquals("9007199254740993", (parameters.getValue("marker") as Number).toString())
             server.takeRequest(1, SECONDS)
@@ -1411,6 +1413,8 @@ object CircleCIAPIClientV2HttpSpec : Spek({
             assertEquals("PATCH", request.method)
             val body = JsonParser.parseString(requireNotNull(request.body).utf8()).asJsonObject
             val sentParameters = body.getAsJsonObject("parameters")
+            assertTrue(sentParameters.has("optional"))
+            assertTrue(sentParameters.get("optional").isJsonNull)
             assertEquals("2", sentParameters.get("replicas").toString())
             assertEquals("9007199254740993", sentParameters.get("marker").toString())
         }

@@ -1,10 +1,13 @@
 package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v2.response.User
+import io.reactivex.rxjava3.observers.TestObserver
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import okhttp3.Call
 import okhttp3.Dispatcher
 import okhttp3.Dns
+import okhttp3.EventListener
 import okhttp3.OkHttpClient
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -74,6 +77,45 @@ object ApiCallTimeoutSpec : Spek({
             } finally {
                 dns.release.release()
             }
+        }
+    }
+
+    test("disposing a synchronous V2 call releases the subscriber while DNS remains blocked") {
+        MockWebServer().use { server ->
+            val dns = StalledFirstLookup()
+            val transport = dns.transport().newBuilder().callTimeout(0, MILLISECONDS).build()
+            val api = CircleCIAPIClient("test-token", server.dnsTestUrl(), transport)
+            val observer = TestObserver<User>()
+            try {
+                val subscription = CompletableFuture.runAsync { api.clientV2().getMe().subscribe(observer) }
+                assertTrue(dns.started.await(5, SECONDS))
+
+                observer.dispose()
+
+                subscription.get(5, SECONDS)
+                assertEquals(1L, dns.finished.count)
+                observer.assertEmpty()
+            } finally {
+                dns.release.release()
+            }
+        }
+    }
+
+    test("disposing a synchronous V2 call at DNS start skips resolver submission") {
+        MockWebServer().use { server ->
+            val observer = TestObserver<User>()
+            val dns = StalledFirstLookup()
+            dns.release.release()
+            val transport = dns.transport().newBuilder().eventListener(object : EventListener() {
+                override fun dnsStart(call: Call, domainName: String) = observer.dispose()
+            }).build()
+            val api = CircleCIAPIClient("test-token", server.dnsTestUrl(), transport)
+
+            api.clientV2().getMe().subscribe(observer)
+
+            assertTrue(observer.isDisposed)
+            assertEquals(1L, dns.started.count)
+            observer.assertEmpty()
         }
     }
 
