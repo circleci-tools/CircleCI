@@ -1,6 +1,5 @@
 package com.github.unhappychoice.circleci
 
-import io.reactivex.rxjava3.schedulers.TestScheduler
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -20,9 +19,9 @@ object WorkflowHttpSpec : Spek({
                     server.enqueue(MockResponse(body = workflowJson("workflow-id", statusJson = statusJson)))
                     server.enqueue(MockResponse(body = workflowJson("workflow-id")))
 
-                    val scheduler = TestScheduler()
-                    val result = client.waitForWorkflow("workflow-id", 1.seconds, 5.seconds, scheduler, scheduler).test()
-                    scheduler.advanceTimeBy(5, SECONDS)
+                    val result = client.waitForWorkflow("workflow-id", 1.seconds, 5.seconds)
+                        .test()
+                        .awaitDone(10, SECONDS)
 
                     result.assertNoValues().assertNotComplete().assertError { error ->
                         error is IllegalStateException &&

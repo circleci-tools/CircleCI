@@ -5,7 +5,6 @@ import io.reactivex.rxjava3.core.Observable
 import io.reactivex.rxjava3.core.Scheduler
 import io.reactivex.rxjava3.core.Single
 import io.reactivex.rxjava3.schedulers.Schedulers
-import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit.NANOSECONDS
 import java.util.concurrent.TimeoutException
 import kotlin.time.Duration
@@ -66,13 +65,4 @@ internal class SynchronousV3Client(private val delegate: CircleCIAPIClientV3) : 
             if (pollingStopped()) Observable.never() else delegate.getRun(id)
         }.subscribeOn(synchronousPollScheduler)
     }
-}
-
-internal const val SYNCHRONOUS_POLL_LIMIT = 8
-
-private val synchronousPollScheduler by lazy {
-    val executor = ScheduledThreadPoolExecutor(SYNCHRONOUS_POLL_LIMIT) { task ->
-        Thread(task, "CircleCI-run-poll").apply { isDaemon = true }
-    }.apply { removeOnCancelPolicy = true }
-    Schedulers.from(executor)
 }
