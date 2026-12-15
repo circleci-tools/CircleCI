@@ -68,6 +68,32 @@ object ScheduleRequestSpec : Spek({
         ))
     }
 
+    test("Gson round-trips omitted, null, and string schedule descriptions") {
+        val gson = Gson()
+        mapOf(
+            "{}" to UpdateScheduleParameters(),
+            """{"description":null}""" to UpdateScheduleParameters(clearDescription = true),
+            """{"description":"Nightly build"}""" to UpdateScheduleParameters(description = "Nightly build")
+        ).forEach { (json, expected) ->
+            val decoded = gson.fromJson(json, UpdateScheduleParameters::class.java)
+            assertEquals(expected, decoded)
+            assertEquals(json, gson.toJson(decoded))
+        }
+    }
+
+    test("updateSchedule sends a decoded null description alone and with other fields") {
+        listOf(
+            """{"description":null}""",
+            """{"description":null,"name":"Nightly","timetable":{"hours-of-day":[8]}}"""
+        ).forEach { json ->
+            val parameters = Gson().fromJson(json, UpdateScheduleParameters::class.java)
+            client.updateSchedule("schedule-id", parameters).blockingFirst()
+
+            assertEquals("PATCH", request.method)
+            assertRequestBody(request, json)
+        }
+    }
+
     test("Gson reads schedule update fields and ignores the local clear flag") {
         val json = """{"description":"Nightly build","timetable":{"hours-of-day":[8]},"clearDescription":true}"""
         val expected = UpdateScheduleParameters(
