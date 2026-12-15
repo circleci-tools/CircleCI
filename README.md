@@ -312,8 +312,10 @@ that return a `Completable`, such as `addSshKey` on the legacy clients, `await()
 waits for completion without returning a response value, like `blockingAwait()`.
 
 With the default synchronous client, each blocking HTTP call occupies a worker in a
-shared pool of eight until it returns. Independent subscriptions queue until a worker
-is free, and the calling coroutine's dispatcher remains available. A nested `await()`
+shared pool of eight until it returns. Both `await()` extensions share a queue of up to
+256 pending subscriptions. When the queue is full, additional calls fail immediately
+with `RejectedExecutionException` without blocking the calling coroutine's dispatcher.
+Cancelling a queued call frees its slot immediately. A nested `await()`
 called on an await worker subscribes inline. Calling `await()`
 directly on an asynchronous client result enqueues the call with OkHttp without using
 the worker pool. Sources produced by RxJava operators use the shared pool.
