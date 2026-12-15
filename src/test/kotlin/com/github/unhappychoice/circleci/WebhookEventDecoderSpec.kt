@@ -54,6 +54,43 @@ object WebhookEventDecoderSpec : Spek({
         }
     }
 
+    listOf("workflow-completed", "job-completed", "future-event").forEach { type ->
+        test("skips 100,000 ignored objects before a late $type discriminator") {
+            val original = payload(type, """"vcs":{"branch":"main"}""")
+            val ignored = """{"n":1},""".repeat(99_999) + """{"n":1}"""
+            val reordered = original.decodeToString()
+                .replace(""""type":"$type",""", "")
+                .replace(""""future_field":[]""", """"future_field":[$ignored],"type":"$type"""")
+            assertEquals(decodeWebhookEvent(original), decodeWebhookEvent(reordered.toByteArray()))
+        }
+
+        test("rejects malformed ignored fields for $type") {
+            val body = payload(type, """"vcs":{}""").decodeToString()
+            listOf("[1,]", """{"key":}""", """"bad\q"""", "\"raw\nline\"", """{"bad${'\t'}key":0}""").forEach {
+                assertNull(decodeWebhookEvent(body.replace("[]", it).toByteArray()), it)
+            }
+            val invalid = body.replace("[]", "\"marker\"").toByteArray()
+            invalid[invalid.lastIndexOf('m'.code.toByte())] = 0xff.toByte()
+            assertNull(decodeWebhookEvent(invalid))
+        }
+    }
+
+    test("skips completion fields with unrelated shapes before an unknown type") {
+        val body = """{"pipeline":{"vcs":[1]},"workflow":false,"type":"future","id":"delivery-id"}"""
+        assertEquals(WebhookEvent.Unknown("delivery-id", "future"), decodeWebhookEvent(body.toByteArray()))
+    }
+
+    test("preserves exact numbers and nested metadata") {
+        val decimal = "9007199254740993.1234567890123456789"
+        val metadata = """"vcs":{"values":[$decimal,null,true]},"trigger_parameters":{"n":$decimal}"""
+        val body = payload("job-completed", metadata).decodeToString()
+            .replace("\"number\":130", "\"number\":${Long.MAX_VALUE}")
+        val event = decodeWebhookEvent(body.toByteArray()) as WebhookEvent.JobCompleted
+        assertEquals(Long.MAX_VALUE, event.pipeline.number)
+        assertEquals(listOf(decimal.toBigDecimal(), null, true), event.pipeline.vcs?.get("values"))
+        assertEquals(decimal.toBigDecimal(), event.pipeline.triggerParameters?.get("n"))
+    }
+
     test("retains the signed envelope for unfamiliar event types") {
         val body = """{"id":"delivery-id","type":"pipeline-completed","project":42}"""
         assertEquals(WebhookEvent.Unknown("delivery-id", "pipeline-completed"), decodeWebhookEvent(body.toByteArray()))
