@@ -1,6 +1,7 @@
 package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v1.request.AddSshKeyRequest
+import io.reactivex.rxjava3.core.Completable
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.Executors
@@ -13,6 +14,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -89,6 +91,17 @@ object CoroutineExtensionsSpec : Spek({
 
             assertEquals("POST", server.takeRequest().method)
         }
+    }
+
+    test("an already cancelled coroutine skips worker submission") {
+        val submitted = awaitExecutor.taskCount
+        runBlocking {
+            launch {
+                cancel()
+                Completable.complete().await()
+            }.join()
+        }
+        assertEquals(submitted, awaitExecutor.taskCount)
     }
 
     test("both awaits reject excess subscriptions while direct asynchronous calls bypass the full queue") {
