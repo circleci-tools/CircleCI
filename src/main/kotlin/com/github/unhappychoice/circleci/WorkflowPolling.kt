@@ -13,6 +13,7 @@ import kotlin.time.Duration
  * Polls [CircleCIAPIClientV2.getWorkflowById] on subscription and returns the first terminal snapshot.
  * The first poll is scheduled immediately and subsequent polls wait [pollInterval] after completion.
  * Both durations must be positive and finite. [timeout] includes queueing and requests.
+ * Synchronous workflow and run polls share up to eight request workers across clients.
  * Unknown nonblank statuses continue polling until a known terminal status or the deadline.
  * A response with a missing, null, or blank status emits an [IllegalStateException].
  * A timeout emits a [TimeoutException]. Request errors are forwarded and disposing stops polling.
@@ -47,6 +48,15 @@ internal fun CircleCIAPIClientV2.waitForWorkflow(
     val status: String? = workflow.status
     check(!status.isNullOrBlank()) { "Workflow $workflowId response must contain a non-blank status" }
     status in terminalWorkflowStatuses
+}
+
+internal class SynchronousV2Client(private val delegate: CircleCIAPIClientV2) : CircleCIAPIClientV2 by delegate {
+    override fun getWorkflowById(workflowId: String): Observable<Workflow> = Observable.defer {
+        val pollingStopped = pollStopCondition.get() ?: return@defer delegate.getWorkflowById(workflowId)
+        Observable.defer {
+            if (pollingStopped()) Observable.never() else delegate.getWorkflowById(workflowId)
+        }.subscribeOn(synchronousPollScheduler)
+    }
 }
 
 private val terminalWorkflowStatuses = setOf("success", "failed", "canceled", "error", "unauthorized", "not_run")

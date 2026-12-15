@@ -19,17 +19,23 @@ import java.util.concurrent.TimeoutException
 internal class CallDeadline(timeoutMillis: Long, private val pending: SerialDisposable) {
   private val deadline = System.nanoTime() + MILLISECONDS.toNanos(timeoutMillis)
 
-  fun <T> run(executor: Executor, operation: String, busyMessage: String, work: () -> T): T {
+  fun <T> run(
+    executor: Executor,
+    operation: String,
+    busyMessage: String,
+    cancellationMessage: String = "$operation cancelled",
+    work: () -> T,
+  ): T {
     remainingNanos(operation)
     val task = FutureTask { work() }
     try {
-      if (!pending.set(Disposable.fromFuture(task, true))) throw InterruptedIOException("$operation cancelled")
+      if (!pending.set(Disposable.fromFuture(task, true))) throw InterruptedIOException(cancellationMessage)
       executor.execute(task)
       return task.get(remainingNanos(operation), NANOSECONDS).also { remainingNanos(operation) }
     } catch (error: RejectedExecutionException) {
       throw IOException(busyMessage, error)
     } catch (error: CancellationException) {
-      throw InterruptedIOException("$operation cancelled").apply { initCause(error) }
+      throw InterruptedIOException(cancellationMessage).apply { initCause(error) }
     } catch (error: TimeoutException) {
       throw InterruptedIOException("$operation timed out").apply { initCause(error) }
     } catch (error: ExecutionException) {

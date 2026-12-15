@@ -4,6 +4,7 @@ import com.github.unhappychoice.circleci.v2.request.CreateProjectRequest
 import com.github.unhappychoice.circleci.v2.request.TriggerPipelineRunRequest
 import com.github.unhappychoice.circleci.v2.request.UpdateScheduleParameters
 import com.github.unhappychoice.circleci.v2.request.UpdateScheduleTimetable
+import com.github.unhappychoice.circleci.v2.request.UpdateTriggerRequest
 import com.github.unhappychoice.circleci.v2.request.UpdateWebhookRequest
 import com.github.unhappychoice.circleci.v2.response.Project
 import com.google.gson.Gson
@@ -153,6 +154,15 @@ object V2RequestBodiesHttpSpec : Spek({
         assertRequest("PATCH", "/api/v2/schedule/schedule-id", """{"description":null,"timetable":{"hours-of-day":[8]}}""") {
             it.updateSchedule("schedule-id", params)
         }
+    }
+
+    test("UpdateTriggerRequest preserves explicit null parameters on a JSON round trip") {
+        val gson = Gson()
+        val json = """{"parameters":{"optional":null,"deploy":true}}"""
+        val request = gson.fromJson(json, UpdateTriggerRequest::class.java)
+
+        assertEquals(mapOf("optional" to null, "deploy" to true), request.parameters)
+        assertEquals(JsonParser.parseString(json), gson.toJsonTree(request))
     }
 
     test("updateWebhook sends the supplied fields and omits unspecified fields") {

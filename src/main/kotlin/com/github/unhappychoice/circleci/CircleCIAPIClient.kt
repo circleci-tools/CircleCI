@@ -9,6 +9,7 @@ import com.google.gson.JsonDeserializer
 import io.reactivex.rxjava3.core.Single
 import io.reactivex.rxjava3.disposables.SerialDisposable
 import okhttp3.Call
+import okhttp3.EventListener
 import okhttp3.FormBody
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
@@ -254,8 +255,10 @@ class CircleCIAPIClient private constructor(
   internal fun client1_1(baseUrl: String): CircleCIAPIClientV1_1 =
     retrofitV1(baseUrl).create(CircleCIAPIClientV1_1::class.java)
 
-  internal fun clientV2(baseUrl: String): CircleCIAPIClientV2 =
-    retrofitV2(baseUrl).create(CircleCIAPIClientV2Service::class.java)
+  internal fun clientV2(baseUrl: String): CircleCIAPIClientV2 {
+    val service = retrofitV2(baseUrl).create(CircleCIAPIClientV2Service::class.java)
+    return if (asynchronous) service else SynchronousV2Client(service)
+  }
 
   internal val okHttpV1 by lazy {
     authenticatedClient("Authorization", "Basic ${encodedToken(headerToken())}")
@@ -283,7 +286,7 @@ class CircleCIAPIClient private constructor(
       .dns(apiDeadlineDns)
       .apply {
         interceptors().add(0, Interceptor { chain ->
-          val pendingLookup = chain.call().request().tag(SerialDisposable::class.java) ?: SerialDisposable()
+          val pendingLookup = chain.call().pendingDnsLookup()
           apiDeadlineDns.withTimeout(timeoutMillis, pendingLookup) { deadline ->
             if (asynchronous) encodeRequestBody(chain, deadline) else chain.proceed(chain.request())
           }
@@ -310,6 +313,17 @@ class CircleCIAPIClient private constructor(
       .build()
   }
 
+  private fun Call.pendingDnsLookup(): SerialDisposable {
+    request().tag(SerialDisposable::class.java)?.let { return it }
+    val pendingLookup = SerialDisposable()
+    addEventListener(object : EventListener() {
+      override fun canceled(call: Call) = pendingLookup.dispose()
+    })
+    // Cancellation may have raced with listener registration.
+    if (isCanceled()) pendingLookup.dispose()
+    return pendingLookup
+  }
+
   private fun encodeRequestBody(chain: Interceptor.Chain, deadline: CallDeadline): Response {
     val request = chain.request()
     val body = request.body ?: return chain.proceed(request)
@@ -317,7 +331,7 @@ class CircleCIAPIClient private constructor(
     if (chain.call().isCanceled()) throw IOException("Canceled")
 
     // Buffer after admission so redirects can replay the body and the wire length stays known.
-    val encoded = deadline.run(apiEncodingExecutor, "JSON encoding", "JSON encoder is busy") {
+    val encoded = deadline.run(apiEncodingExecutor, "JSON encoding", "JSON encoder is busy", cancellationMessage = "Canceled") {
       try {
         val bytes = Buffer()
         body.writeTo(bytes)
