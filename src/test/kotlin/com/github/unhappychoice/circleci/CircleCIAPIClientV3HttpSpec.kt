@@ -567,7 +567,7 @@ object CircleCIAPIClientV3HttpSpec : Spek({
                 RunListResponse.Attributes("queued", null, "2026-11-18T00:00:00Z", 2147483648L),
                 summary.attributes
             )
-            assertEquals(projectId, summary.references.project.id)
+            assertEquals(projectId, summary.references?.project?.id)
             assertEquals("main", summary.branch)
             assertEquals("abc123", summary.revision)
             assertEquals(cursor, first.page.next)
@@ -599,15 +599,17 @@ object CircleCIAPIClientV3HttpSpec : Spek({
         }
     }
 
+    val projectOnly = RunListResponse.References(null, RunListResponse.Project(projectId))
+    val emptyEvent = projectOnly.copy(event = RunListResponse.Event(null))
     listOf(
-        Triple("omitted references", "", false),
-        Triple("null references", ""","references":null""", false),
-        Triple("omitted event", ""","references":{"project":{"id":"$projectId"}}""", true),
-        Triple("null event", ""","references":{"project":{"id":"$projectId"},"event":null}""", true),
-        Triple("omitted event attributes", ""","references":{"project":{"id":"$projectId"},"event":{}}""", true),
-        Triple("null event attributes", ""","references":{"project":{"id":"$projectId"},"event":{"attributes":null}}""", true)
-    ).forEach { (scenario, referencesField, hasProject) ->
-        test("returns null VCS refs for $scenario in both run listings") {
+        Triple("omitted references", "", null),
+        Triple("null references", ""","references":null""", null),
+        Triple("omitted event", ""","references":{"project":{"id":"$projectId"}}""", projectOnly),
+        Triple("null event", ""","references":{"project":{"id":"$projectId"},"event":null}""", projectOnly),
+        Triple("omitted event attributes", ""","references":{"project":{"id":"$projectId"},"event":{}}""", emptyEvent),
+        Triple("null event attributes", ""","references":{"project":{"id":"$projectId"},"event":{"attributes":null}}""", emptyEvent)
+    ).forEach { (scenario, referencesField, expectedReferences) ->
+        test("copies runs and returns null VCS refs for $scenario in both run listings") {
             MockWebServer().use { server ->
                 server.start()
                 val body = """
@@ -619,10 +621,14 @@ object CircleCIAPIClientV3HttpSpec : Spek({
 
                 listOf(client.listProjectRuns(projectId), client.listMyRuns()).forEach { response ->
                     val summary = response.blockingSingle().data.single()
+                    val copy = summary.copy()
+                    assertEquals(summary, copy)
+                    assertEquals(summary.hashCode(), copy.hashCode())
                     assertNull(summary.branch)
                     assertNull(summary.tag)
                     assertNull(summary.revision)
-                    if (hasProject) assertEquals(projectId, summary.references.project.id)
+                    assertEquals(expectedReferences, summary.references?.copy())
+                    assertEquals(expectedReferences?.event, summary.references?.event?.copy())
                 }
             }
         }

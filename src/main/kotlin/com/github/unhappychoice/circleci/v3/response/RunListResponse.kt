@@ -4,7 +4,7 @@ import com.google.gson.annotations.JsonAdapter
 import com.google.gson.annotations.SerializedName
 
 data class RunListResponse(val data: List<RunSummary>, val page: Page) {
-    data class RunSummary(val id: String, val attributes: Attributes, val references: References) {
+    data class RunSummary(val id: String, val attributes: Attributes, val references: References?) {
         val branch: String? get() = vcs?.branch
         val tag: String? get() = vcs?.tag
         val revision: String? get() = vcs?.revision
@@ -84,9 +84,9 @@ data class RunListResponse(val data: List<RunSummary>, val page: Page) {
 
     data class Workflow(val id: String)
 
-    data class References(val event: Event, val project: Project)
+    data class References(val event: Event?, val project: Project)
 
-    data class Event(val attributes: EventAttributes)
+    data class Event(val attributes: EventAttributes?)
 
     data class EventAttributes(val vcs: Vcs?)
 
