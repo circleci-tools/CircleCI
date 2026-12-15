@@ -67,7 +67,14 @@ internal class UpdateScheduleParametersAdapterFactory : TypeAdapterFactory {
         val delegate = gson.getDelegateAdapter(this, type)
         val jsonAdapter = gson.getAdapter(JsonElement::class.java)
         return object : TypeAdapter<T>() {
-            override fun read(reader: JsonReader): T = delegate.read(reader)
+            override fun read(reader: JsonReader): T {
+                val fields = jsonAdapter.read(reader)
+                val value = delegate.fromJsonTree(fields)
+                if (fields.asJsonObject.get("description")?.isJsonNull != true) return value
+
+                @Suppress("UNCHECKED_CAST")
+                return (value as UpdateScheduleParameters).copy(clearDescription = true) as T
+            }
 
             override fun write(writer: JsonWriter, value: T) {
                 val params = value as UpdateScheduleParameters
