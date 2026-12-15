@@ -5,6 +5,8 @@ import io.reactivex.rxjava3.core.Observable
 import io.reactivex.rxjava3.core.Scheduler
 import io.reactivex.rxjava3.core.Single
 import io.reactivex.rxjava3.schedulers.Schedulers
+import okhttp3.Request
+import retrofit2.Invocation
 import java.util.concurrent.TimeUnit.NANOSECONDS
 import java.util.concurrent.TimeoutException
 import kotlin.time.Duration
@@ -37,26 +39,40 @@ internal fun CircleCIAPIClientV2.waitForWorkflow(
 ): Single<Workflow> = pollUntilTerminal(
     pollInterval, timeout, requestScheduler, timerScheduler, timeoutScheduler, notifyScheduler, nanoTime,
     timeoutError = { TimeoutException("Workflow $workflowId did not finish within $timeout") },
-    request = { pollingStopped ->
-        Observable.unsafeCreate { observer ->
-            withPollStopCondition(pollingStopped) {
-                Observable.defer { getWorkflowById(workflowId) }.subscribe(observer)
-            }
-        }
-    }
+    request = { pollingStopped -> workflowLookup(workflowId, pollingStopped) }
 ) { workflow ->
     val status: String? = workflow.status
     check(!status.isNullOrBlank()) { "Workflow $workflowId response must contain a non-blank status" }
     status in terminalWorkflowStatuses
 }
 
+private fun CircleCIAPIClientV2.workflowLookup(workflowId: String, pollingStopped: () -> Boolean): Observable<Workflow> =
+    Observable.defer {
+        val lookup = getWorkflowById(workflowId)
+        val stopCondition = PollStopCondition(pollingStopped, workflowId)
+        Observable.unsafeCreate { observer ->
+            withPollStopCondition(stopCondition) {
+                lookup.subscribe(observer)
+            }
+        }
+    }
+
 internal class SynchronousV2Client(private val delegate: CircleCIAPIClientV2) : CircleCIAPIClientV2 by delegate {
     override fun getWorkflowById(workflowId: String): Observable<Workflow> = Observable.defer {
-        val pollingStopped = pollStopCondition.get() ?: return@defer delegate.getWorkflowById(workflowId)
+        val pollingStopped = pollStopCondition.get()?.takeIf { it.workflowId == workflowId }?.isStopped
+            ?: return@defer delegate.getWorkflowById(workflowId)
         Observable.defer {
             if (pollingStopped()) Observable.never() else delegate.getWorkflowById(workflowId)
         }.subscribeOn(synchronousPollScheduler)
     }
 }
 
+internal fun PollStopCondition.matches(request: Request): Boolean {
+    if (workflowId == null) return true
+    val invocation = request.tag(Invocation::class.java) ?: return false
+    return invocation.method() == workflowLookupMethod && invocation.arguments().singleOrNull() == workflowId
+}
+
 private val terminalWorkflowStatuses = setOf("success", "failed", "canceled", "error", "unauthorized", "not_run")
+
+private val workflowLookupMethod = CircleCIAPIClientV2::class.java.getMethod("getWorkflowById", String::class.java)

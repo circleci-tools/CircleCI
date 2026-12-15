@@ -32,6 +32,19 @@ object WorkflowHttpSpec : Spek({
             }
         }
 
+    test("an expired poll leaves a different synchronous workflow lookup eligible") {
+        MockWebServer().use { server ->
+            server.start()
+            val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
+            server.enqueue(MockResponse(body = workflowJson("independent")))
+
+            withPollStopCondition(PollStopCondition({ true }, "expired")) {
+                client.getWorkflowById("independent").test().assertComplete().assertValue { it.id == "independent" }
+            }
+            assertEquals("/api/v2/workflow/independent", server.takeRequest(5, SECONDS)?.target)
+        }
+    }
+
     test("getWorkflowById decodes workflows with and without automatic rerun metadata") {
         MockWebServer().use { server ->
             server.start()

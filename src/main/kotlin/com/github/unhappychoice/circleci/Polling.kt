@@ -57,9 +57,17 @@ internal fun <T : Any> pollUntilTerminal(
     }
 }
 
-internal val pollStopCondition = ThreadLocal<() -> Boolean>()
+internal class PollStopCondition(
+    val isStopped: () -> Boolean,
+    val workflowId: String? = null
+)
 
-internal fun <T> withPollStopCondition(pollingStopped: () -> Boolean, action: () -> T): T {
+internal val pollStopCondition = ThreadLocal<PollStopCondition>()
+
+internal fun <T> withPollStopCondition(pollingStopped: () -> Boolean, action: () -> T): T =
+    withPollStopCondition(PollStopCondition(pollingStopped), action)
+
+internal fun <T> withPollStopCondition(pollingStopped: PollStopCondition, action: () -> T): T {
     val previous = pollStopCondition.get()
     pollStopCondition.set(pollingStopped)
     return try {

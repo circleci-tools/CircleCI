@@ -2,8 +2,10 @@ package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v1.request.DeleteSshKeyRequest
 import com.github.unhappychoice.circleci.v2.response.User
+import com.github.unhappychoice.circleci.v2.response.Workflow
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
+import io.reactivex.rxjava3.core.Observable
 import io.reactivex.rxjava3.core.Scheduler
 import io.reactivex.rxjava3.disposables.CompositeDisposable
 import io.reactivex.rxjava3.disposables.Disposable
@@ -37,7 +39,9 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeUnit.SECONDS
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Duration.Companion.seconds
 
 @Suppress("DEPRECATION")
 object CircleCIAPIClientAsyncSpec : Spek({
@@ -454,6 +458,92 @@ object CircleCIAPIClientAsyncSpec : Spek({
         releaseWorkers.countDown()
         releaseResponse.countDown()
         subscriptions.dispose()
+      }
+    }
+  }
+
+  test("a queued workflow deadline leaves an independent decorator subscription eligible") {
+    withSerialIo { io ->
+      val releaseResponse = CountDownLatch(1)
+      val subscriptions = CompositeDisposable()
+      val userPath = "/api/v2/me"
+      MockWebServer().use { server ->
+        server.dispatcher = object : Dispatcher() {
+          override fun dispatch(request: RecordedRequest): MockResponse {
+            releaseResponse.await(10, SECONDS)
+            if (request.target == "/api/v2/workflow/independent") {
+              return MockResponse(body = """{"id":"independent","status":"success"}""")
+            }
+            return MockResponse(body = USER_JSON)
+          }
+        }
+        server.start()
+        val api = CircleCIAPIClient.async("test-token", server.url("/api/").toString())
+        api.okHttpV2.dispatcher.maxRequests = 1
+        val delegate = api.clientV2()
+        val eager = TestObserver<User>()
+        val deferred = TestObserver<User>()
+        val independentWorkflow = TestObserver<Workflow>()
+        val untaggedResponse = CompletableFuture<Int>()
+        val untaggedPath = "/api/v2/untagged"
+        val request = Request.Builder().url(server.url(untaggedPath)).build()
+        val callFactory = api.retrofitV2(server.url("/api/v2/").toString()).callFactory()
+        var untaggedCall: Call? = null
+        val cancellation = TestScheduler()
+        val decorated = object : CircleCIAPIClientV2 by delegate {
+          override fun getWorkflowById(workflowId: String) = Observable.defer {
+            delegate.getMe().subscribe(deferred)
+            delegate.getWorkflowById("independent").subscribe(independentWorkflow)
+            val call = callFactory.newCall(request).also { untaggedCall = it }
+            call.enqueue(object : Callback {
+              override fun onFailure(call: Call, e: IOException) {
+                untaggedResponse.completeExceptionally(e)
+              }
+
+              override fun onResponse(call: Call, response: Response) {
+                response.use { untaggedResponse.complete(it.code) }
+              }
+            })
+            delegate.getWorkflowById(workflowId).unsubscribeOn(cancellation)
+          }.also { delegate.getMe().subscribe(eager) }
+        }
+
+        try {
+          val held = delegate.getMe().test().also(subscriptions::add)
+          assertEquals(userPath, server.takeRequest(5, SECONDS)?.target)
+          val timer = TestScheduler()
+          val wait = decorated.waitForWorkflow(
+            "expired", 1.seconds, 1.seconds, Schedulers.trampoline(), timer
+          ).test().also(subscriptions::add)
+          val afterPoll = delegate.getMe().test().also(subscriptions::add)
+          awaitIo(io)
+          wait.assertEmpty()
+          eager.assertEmpty()
+          deferred.assertEmpty()
+
+          timer.advanceTimeBy(1, SECONDS)
+          wait.assertFailure(TimeoutException::class.java)
+          // Release capacity while disposal of the queued lookup is still scheduled.
+          releaseResponse.countDown()
+
+          val expectedPaths = listOf(userPath, userPath, userPath, "/api/v2/workflow/independent", untaggedPath)
+          val receivedPaths = List(expectedPaths.size) { server.takeRequest(5, SECONDS)?.target }
+          assertEquals(expectedPaths.groupingBy { it }.eachCount(), receivedPaths.groupingBy { it }.eachCount())
+          listOf(eager, deferred, afterPoll, held).forEach { independent ->
+            independent.awaitDone(5, SECONDS).assertResult(User("user-id", "octocat", "Octocat"))
+          }
+          independentWorkflow.awaitDone(5, SECONDS).assertValue { it.id == "independent" }.assertComplete()
+          assertEquals(200, untaggedResponse.get(5, SECONDS))
+          assertEquals(6, server.requestCount)
+        } finally {
+          releaseResponse.countDown()
+          eager.dispose()
+          deferred.dispose()
+          independentWorkflow.dispose()
+          untaggedCall?.cancel()
+          subscriptions.dispose()
+          cancellation.triggerActions()
+        }
       }
     }
   }

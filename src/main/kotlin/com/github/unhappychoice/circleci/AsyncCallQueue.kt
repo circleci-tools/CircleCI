@@ -27,7 +27,8 @@ internal class AsyncCallQueue(private val maxPendingCalls: Int, dispatcher: Disp
     )
 
     fun callFactory(delegate: Call.Factory): Call.Factory = Call.Factory { request ->
-        newQueuedCall(delegate, request, pollStopCondition.get())
+        val pollingStopped = pollStopCondition.get()?.takeIf { it.matches(request) }?.isStopped
+        newQueuedCall(delegate, request, pollingStopped)
     }
 
     private fun newQueuedCall(delegate: Call.Factory, request: Request, pollingStopped: (() -> Boolean)?): Call {

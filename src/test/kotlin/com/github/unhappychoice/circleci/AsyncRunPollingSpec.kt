@@ -46,12 +46,12 @@ object AsyncRunPollingSpec : Spek({
         withPollStopCondition(outerStopped) {
             val error = assertThrows(IOException::class.java) {
                 withPollStopCondition(innerStopped) {
-                    assertSame(innerStopped, pollStopCondition.get())
+                    assertSame(innerStopped, pollStopCondition.get()?.isStopped)
                     throw failure
                 }
             }
             assertSame(failure, error)
-            assertSame(outerStopped, pollStopCondition.get())
+            assertSame(outerStopped, pollStopCondition.get()?.isStopped)
         }
         assertNull(pollStopCondition.get())
     }
