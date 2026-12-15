@@ -2,12 +2,16 @@
 
 ## How much of an HTTP error body is available?
 
-Across all API versions, `HttpException.response()?.errorBody()` retains up to
-the first 64 KiB (65,536 bytes) of the error body after any transparent gzip
-decompression. The original HTTP status and response headers are preserved.
-Bodies within the limit are complete. Truncated bodies may contain incomplete
-JSON or text, and the original `Content-Length` header may exceed the retained
-body size.
+On master, all API versions retain up to the first 64 KiB (65,536 bytes) of
+the error body in `HttpException.response()?.errorBody()` after any transparent
+gzip decompression. This limit can cut off a character or leave JSON incomplete.
+The original `Content-Length` header may exceed the retained body size.
+
+If reading the error body throws an `IOException` (for example, because the
+connection closes early), the client returns an empty error body and preserves
+the HTTP status and response headers. For example, if `error.code()` returns
+429, you can still check `error.response()?.headers()?.get("Retry-After")`
+even when there is no JSON message to parse.
 
 ## Why does `getMe()` return HTTP 401?
 
