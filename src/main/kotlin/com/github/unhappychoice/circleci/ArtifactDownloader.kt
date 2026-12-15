@@ -61,7 +61,7 @@ internal class ArtifactDownloader(
           }
         }
         if (emitter.isDisposed) return
-        deadlineDns.withTimeout(timeout.toMillis(), pendingLookup, call::execute).use {
+        deadlineDns.withTimeout(timeout.toMillis(), pendingLookup) { call.execute() }.use {
           if (emitter.isDisposed) return
           if (!it.isSuccessful) throw IOException("Artifact download failed with HTTP ${it.code}")
           consume(it.body.byteStream())
@@ -100,7 +100,7 @@ internal const val ARTIFACT_DOWNLOAD_LIMIT = 8
 internal const val ARTIFACT_DOWNLOAD_PENDING_LIMIT = 256
 
 // Leave room for fresh lookups when a full batch of stalled resolvers ignores interruption.
-private val artifactDnsExecutor = dnsExecutor("CircleCI-artifact-dns", ARTIFACT_DOWNLOAD_LIMIT * 2)
+private val artifactDnsExecutor = deadlineExecutor("CircleCI-artifact-dns", ARTIFACT_DOWNLOAD_LIMIT * 2)
 
 private val artifactDownloadSlots = Semaphore(ARTIFACT_DOWNLOAD_LIMIT)
 

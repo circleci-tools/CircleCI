@@ -16,7 +16,7 @@ import java.util.concurrent.Executor
 import java.util.concurrent.RejectedExecutionException
 
 object DeadlineDnsSpec : Spek({
-    val worker = dnsExecutor("test-dns", 2)
+    val worker = deadlineExecutor("test-dns", 2)
 
     test("does not submit DNS resolution for an already disposed download") {
         val pendingLookup = SerialDisposable().apply { dispose() }

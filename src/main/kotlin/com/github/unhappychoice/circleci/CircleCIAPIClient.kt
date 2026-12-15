@@ -282,10 +282,11 @@ class CircleCIAPIClient private constructor(
       .callTimeout(timeoutMillis, MILLISECONDS)
       .dns(apiDeadlineDns)
       .apply {
-        if (asynchronous) interceptors().add(0, ::encodeRequestBody)
         interceptors().add(0, Interceptor { chain ->
           val pendingLookup = chain.call().request().tag(SerialDisposable::class.java) ?: SerialDisposable()
-          apiDeadlineDns.withTimeout(timeoutMillis, pendingLookup) { chain.proceed(chain.request()) }
+          apiDeadlineDns.withTimeout(timeoutMillis, pendingLookup) { deadline ->
+            if (asynchronous) encodeRequestBody(chain, deadline) else chain.proceed(chain.request())
+          }
         })
       }
       .followRedirects(false)
@@ -309,21 +310,23 @@ class CircleCIAPIClient private constructor(
       .build()
   }
 
-  private fun encodeRequestBody(chain: Interceptor.Chain): Response {
+  private fun encodeRequestBody(chain: Interceptor.Chain, deadline: CallDeadline): Response {
     val request = chain.request()
     val body = request.body ?: return chain.proceed(request)
     if (body is FormBody) return chain.proceed(request)
     if (chain.call().isCanceled()) throw IOException("Canceled")
 
     // Buffer after admission so redirects can replay the body and the wire length stays known.
-    val bytes = Buffer()
-    try {
-      body.writeTo(bytes)
-    } catch (e: RuntimeException) {
-      throw IOException("Failed to encode JSON request body", e)
+    val encoded = deadline.run(apiEncodingExecutor, "JSON encoding", "JSON encoder is busy") {
+      try {
+        val bytes = Buffer()
+        body.writeTo(bytes)
+        bytes.readByteString().toRequestBody(body.contentType())
+      } catch (e: RuntimeException) {
+        throw IOException("Failed to encode JSON request body", e)
+      }
     }
     if (chain.call().isCanceled()) throw IOException("Canceled")
-    val encoded = bytes.readByteString().toRequestBody(body.contentType())
     return chain.proceed(request.newBuilder().method(request.method, encoded).build())
   }
 
@@ -402,5 +405,6 @@ private fun Response.withoutRequestHeader(header: String): Response = newBuilder
 
 private val DEFAULT_ARTIFACT_DOWNLOAD_TIMEOUT = Duration.ofMinutes(5)
 
-// Allow new lookups after a full default dispatcher batch times out with workers still blocked.
-private val apiDnsExecutor = dnsExecutor("CircleCI-api-dns", 128)
+// Keep capacity for another dispatcher batch if timed-out workers remain blocked.
+private val apiDnsExecutor = deadlineExecutor("CircleCI-api-dns", 128)
+private val apiEncodingExecutor = deadlineExecutor("CircleCI-api-encoding", 128)
