@@ -9,6 +9,7 @@ import com.google.gson.JsonDeserializer
 import io.reactivex.rxjava3.core.Single
 import io.reactivex.rxjava3.disposables.SerialDisposable
 import okhttp3.Call
+import okhttp3.EventListener
 import okhttp3.FormBody
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
@@ -284,7 +285,7 @@ class CircleCIAPIClient private constructor(
       .apply {
         if (asynchronous) interceptors().add(0, ::encodeRequestBody)
         interceptors().add(0, Interceptor { chain ->
-          val pendingLookup = chain.call().request().tag(SerialDisposable::class.java) ?: SerialDisposable()
+          val pendingLookup = chain.call().pendingDnsLookup()
           apiDeadlineDns.withTimeout(timeoutMillis, pendingLookup) { chain.proceed(chain.request()) }
         })
       }
@@ -307,6 +308,17 @@ class CircleCIAPIClient private constructor(
       }
       .addInterceptor(SameOriginRedirectInterceptor)
       .build()
+  }
+
+  private fun Call.pendingDnsLookup(): SerialDisposable {
+    request().tag(SerialDisposable::class.java)?.let { return it }
+    val pendingLookup = SerialDisposable()
+    addEventListener(object : EventListener() {
+      override fun canceled(call: Call) = pendingLookup.dispose()
+    })
+    // Cancellation may have raced with listener registration.
+    if (isCanceled()) pendingLookup.dispose()
+    return pendingLookup
   }
 
   private fun encodeRequestBody(chain: Interceptor.Chain): Response {
