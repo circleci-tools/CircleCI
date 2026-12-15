@@ -1,8 +1,10 @@
 package com.github.unhappychoice.circleci
 
+import com.google.gson.JsonParseException
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.spekframework.spek2.Spek
 
 object WebhookEventDecoderSpec : Spek({
@@ -105,6 +107,12 @@ object WebhookEventDecoderSpec : Spek({
         assertEquals("new-status", event.workflow.status)
     }
 
+    test("rejects a webhook reader that leaves object fields unread") {
+        assertThrows(JsonParseException::class.java) {
+            """{"id":"delivery-id"}""".toByteArray().readWebhook { beginObject() }
+        }
+    }
+
     test("rejects invalid JSON and invalid envelopes") {
         listOf(
             "", "{", "[]", "null", """{"id":"  ","type":"new"}""", """{"id":42,"type":"new"}""",
@@ -113,6 +121,33 @@ object WebhookEventDecoderSpec : Spek({
             """{"id":"delivery-id","type":"new"} {}"""
         ).forEach { assertNull(decodeWebhookEvent(it.toByteArray()), it) }
         assertNull(decodeWebhookEvent(byteArrayOf(0xc3.toByte(), 0x28)))
+    }
+
+    listOf("webhook", "project", "organization", "pipeline", "trigger", "job").forEach { field ->
+        test("rejects a job completion without $field") {
+            val body = payload("job-completed", """"vcs":{}""").decodeToString()
+            val missing = body.replace("\"$field\":", "\"ignored\":")
+            assertNull(decodeWebhookEvent(missing.toByteArray()))
+        }
+    }
+
+    test("rejects a job without its own number") {
+        val body = payload("job-completed", """"vcs":{}""").decodeToString()
+        assertNull(decodeWebhookEvent(body.replace("\"number\":136,", "").toByteArray()))
+    }
+
+    test("accepts a null workflow and skips unknown job and pipeline fields") {
+        val body = payload("job-completed", """"vcs":{}""", includeWorkflow = false)
+        val extended = body.decodeToString()
+            .replace("\"job\":{", """"workflow":null,"job":{"extra":[1],""")
+            .replace("\"pipeline\":{", """"pipeline":{"extra":{"nested":true},""")
+        assertEquals(decodeWebhookEvent(body), decodeWebhookEvent(extended.toByteArray()))
+    }
+
+    test("ignores an unrelated job field on workflow completions") {
+        val body = payload("workflow-completed", """"vcs":{}""")
+        val extended = body.decodeToString().replace("\"future_field\":[]", "\"job\":[]")
+        assertEquals(decodeWebhookEvent(body), decodeWebhookEvent(extended.toByteArray()))
     }
 
     test("rejects missing or incorrectly typed completion fields") {
