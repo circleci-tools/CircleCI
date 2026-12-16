@@ -1151,7 +1151,19 @@ object CircleCIAPIClientAsyncSpec : Spek({
     }
   }
 
-  test("create can await a queued same-ID lookup after the poll expires") {
+  test("a completion callback alone does not establish ownership of a queued lookup") {
+    val monitored = TestObserver<Workflow>()
+    val wrapper = object : Observer<Workflow> by monitored {}
+    val lookup = LambdaObserver<Workflow>({}, {}, monitored::onComplete, {})
+    assertFalse(monitored.hasIndependentOwner())
+    assertFalse(LambdaObserver<Workflow>({}, {}, wrapper::onComplete, {}).hasIndependentOwner())
+    assertFalse(lookup.hasIndependentOwner())
+    monitored.onSubscribe(lookup)
+    assertTrue(lookup.hasIndependentOwner())
+    monitored.dispose()
+  }
+
+  fun assertQueuedLookupBeforeRegistration(queueForwarded: Boolean) {
     withSerialIo { io ->
       val release = CountDownLatch(1)
       val clock = TestScheduler()
@@ -1175,6 +1187,8 @@ object CircleCIAPIClientAsyncSpec : Spek({
         val decorated = object : CircleCIAPIClientV2 by client {
           override fun getWorkflowById(workflowId: String) = Observable.create<Workflow> { emitter ->
             val lookup = client.getWorkflowById(workflowId)
+            fun forward() = lookup.subscribe(emitter::onNext, emitter::onError, emitter::onComplete)
+            val forwarded = if (queueForwarded) forward() else null
             logged.onSubscribe(lookup.subscribe(
               { logged.onNext(emitter.isDisposed) }, logged::onError, logged::onComplete
             ))
@@ -1182,7 +1196,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
             clock.advanceTimeBy(1, SECONDS)
             release.countDown()
             logged.awaitDone(5, SECONDS)
-            emitter.setDisposable(lookup.subscribe(emitter::onNext, emitter::onError, emitter::onComplete))
+            emitter.setDisposable(forwarded ?: forward())
           }
         }
         try {
@@ -1204,6 +1218,14 @@ object CircleCIAPIClientAsyncSpec : Spek({
         }
       }
     }
+  }
+
+  test("create can await a queued same-ID lookup after the poll expires") {
+    assertQueuedLookupBeforeRegistration(queueForwarded = false)
+  }
+
+  test("only the independent queued lookup starts when the poll expires before setDisposable") {
+    assertQueuedLookupBeforeRegistration(queueForwarded = true)
   }
 
   test("reading the poll emitter for logging leaves an independent same-ID lookup eligible") {

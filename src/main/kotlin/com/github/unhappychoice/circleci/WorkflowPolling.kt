@@ -10,6 +10,7 @@ import io.reactivex.rxjava3.core.Single
 import io.reactivex.rxjava3.disposables.CompositeDisposable
 import io.reactivex.rxjava3.disposables.Disposable
 import io.reactivex.rxjava3.disposables.SerialDisposable
+import io.reactivex.rxjava3.functions.Action
 import io.reactivex.rxjava3.internal.disposables.CancellableDisposable
 import io.reactivex.rxjava3.internal.disposables.SequentialDisposable
 import io.reactivex.rxjava3.internal.observers.DisposableLambdaObserver
@@ -166,13 +167,23 @@ private class WorkflowPoll(
                     else -> disposed.observeOn(scheduler).andThen(Single.fromCallable(canceled))
                 }
             }.subscribeOn(scheduler)
-            // Initial admission can race setDisposable on any I/O worker.
-            // A queue worker must still finish a lookup that create is awaiting.
-            if (queued && currentPoll.get() !== this) checkDisposal else registered.andThen(checkDisposal)
+            // Even a queued call can reach a worker before create calls setDisposable.
+            // Only bypass registration when create can be awaiting a separately owned lookup.
+            if (queued && !registered.hasComplete() && observer.hasIndependentOwner()) checkDisposal
+            else registered.andThen(checkDisposal)
         }
     }
 
     fun scoped(action: () -> Unit) = currentPoll.scoped(this, action)
+}
+
+internal fun Observer<*>.hasIndependentOwner(): Boolean {
+    val lookup = downstreamChain().last() as? LambdaObserver<*>
+    val complete = lookup?.singleInstanceFieldValue(Action::class.java) ?: return false
+    val owner = complete.readableCaptures(Observer::class.java)?.singleOrNull()?.get(complete) ?: return false
+    // A callback may merely log another observer's state. Verify it owns this subscription.
+    val upstream = owner.singleInstanceFieldValue(AtomicReference::class.java) as? AtomicReference<*>
+    return upstream?.get() === lookup
 }
 
 private class TrackedDisposal(val upstream: Disposable) : Disposable by upstream {
