@@ -3,6 +3,7 @@ package com.github.unhappychoice.circleci
 import com.github.unhappychoice.circleci.v2.response.Workflow
 import io.reactivex.rxjava3.core.Observable
 import io.reactivex.rxjava3.core.Observer
+import io.reactivex.rxjava3.disposables.CompositeDisposable
 import io.reactivex.rxjava3.disposables.SerialDisposable
 import io.reactivex.rxjava3.observers.DefaultObserver
 import io.reactivex.rxjava3.observers.TestObserver
@@ -93,6 +94,20 @@ object WorkflowPollingSpec : Spek({
                 emitter.onComplete()
             }
         }
+    }
+
+    test("a poll composite leaves a separate same-ID subscription independent") {
+        val child = SerialDisposable()
+        assertIndependentLookup { lookup ->
+            Observable.create { emitter ->
+                emitter.setDisposable(CompositeDisposable(child))
+                lookup.test().assertResult(workflow("running"))
+                assertFalse(child.isDisposed)
+                emitter.onNext(workflow("success"))
+                emitter.onComplete()
+            }
+        }
+        assertTrue(child.isDisposed)
     }
 
     test("a same-ID lookup inside a map stays independent") {

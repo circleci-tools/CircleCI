@@ -6,6 +6,7 @@ import io.reactivex.rxjava3.core.ObservableEmitter
 import io.reactivex.rxjava3.core.Observer
 import io.reactivex.rxjava3.core.Scheduler
 import io.reactivex.rxjava3.core.Single
+import io.reactivex.rxjava3.disposables.CompositeDisposable
 import io.reactivex.rxjava3.disposables.Disposable
 import io.reactivex.rxjava3.disposables.SerialDisposable
 import io.reactivex.rxjava3.functions.Action
@@ -108,6 +109,17 @@ private fun Any.upstreams(): Sequence<Any> = sequence {
     }
 }
 
+private fun Sequence<Any>.owns(subscription: Disposable): Boolean = any { upstream ->
+    upstream === subscription || upstream is CompositeDisposable && upstream.containsSubscription(subscription)
+}
+
+// CompositeDisposable has no membership query. delete leaves the child active,
+// and holding the composite's lock prevents clear or dispose between the two calls.
+private fun CompositeDisposable.containsSubscription(subscription: Disposable): Boolean = synchronized(this) {
+    if (!delete(subscription)) return@synchronized false
+    add(subscription)
+}
+
 // RxJava stores upstreams in inherited fields, atomic references and (for zip
 // and flatMap) arrays of inner observers. Custom disposables may delegate disposal.
 private fun Any.upstreamFields(): Sequence<Any> =
@@ -130,7 +142,7 @@ private fun Observable<Workflow>.withEmitterDeadline(
     if (this !is AsyncCallSource || chain.none { it is ObservableEmitter<*> }) return this
     // create assigns the returned disposable after subscribe returns. Check its
     // identity at queue admission, when the deadline would actually cancel a call.
-    val stopped = { condition.isStopped() && chain.any { it === subscription } }
+    val stopped = { condition.isStopped() && chain.owns(subscription) }
     return Observable.unsafeCreate { observer ->
         withPollStopCondition(PollStopCondition(stopped, condition.workflowId)) { subscribe(observer) }
     }
@@ -149,7 +161,7 @@ internal class PollingV2Client(
             val candidate = currentPoll.get()?.takeIf { it.condition.workflowId == workflowId }
             observer.onSubscribe(subscription)
             val chain = candidate?.root?.upstreams()
-            val poll = candidate?.takeIf { chain?.any { it === subscription } == true }
+            val poll = candidate?.takeIf { chain?.owns(subscription) == true }
             val condition = poll?.condition
             val request = Observable.defer {
                 val source = delegate.getWorkflowById(workflowId)
