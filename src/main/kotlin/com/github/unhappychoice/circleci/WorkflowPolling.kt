@@ -9,6 +9,7 @@ import io.reactivex.rxjava3.core.Scheduler
 import io.reactivex.rxjava3.core.Single
 import io.reactivex.rxjava3.disposables.Disposable
 import io.reactivex.rxjava3.disposables.SerialDisposable
+import io.reactivex.rxjava3.internal.disposables.CancellableDisposable
 import io.reactivex.rxjava3.internal.disposables.SequentialDisposable
 import io.reactivex.rxjava3.internal.observers.LambdaObserver
 import io.reactivex.rxjava3.internal.operators.observable.ObservableUnsubscribeOn
@@ -146,12 +147,13 @@ private class WorkflowPoll(
         // retry announces an empty holder, then replaces its contents on each attempt.
         // Capture the active attempt before disposal clears the holder.
         val retry = root.operatorChain(Disposable::class.java).last() as? SequentialDisposable
-        val disposed = retry?.let { trackDisposal(it.get() ?: return null) } ?: rootDisposal
+        val attempt = retry?.let { it.get() ?: return null } ?: root
+        val disposed = if (retry == null) rootDisposal else trackDisposal(attempt) ?: rootDisposal
         return PollStopCondition(condition.isStopped, condition.workflowId) { scheduler ->
             val checkDisposal = Single.defer {
                 synchronized(this) { root.dispose() }
                 val canceled = { subscription.isDisposed || observer.disposalRequested() }
-                val forwarded = root.forwardedLookup()
+                val forwarded = attempt.forwardedLookup()
                 when {
                     canceled() -> Single.just(true)
                     forwarded != null -> Single.just(forwarded === subscription)
@@ -183,8 +185,21 @@ private class TrackedDisposal(val upstream: Disposable) : Disposable by upstream
 // by subscribe. Only a direct lambda subscription identifies the lookup here.
 private fun Disposable.forwardedLookup(): SerialDisposable? {
     val emitter = operatorChain(Disposable::class.java).last() as? ObservableEmitter<*> ?: return null
-    val observer = (emitter as? AtomicReference<*>)?.get() as? LambdaObserver<*> ?: return null
+    val resource = (emitter as? AtomicReference<*>)?.get()
+    val observer = when (resource) {
+        is LambdaObserver<*> -> resource
+        is CancellableDisposable -> resource.boundObserver()
+        else -> null
+    } ?: return null
     return observer.get() as? SerialDisposable
+}
+
+// setCancellable(forwarded::dispose) captures the subscription as its sole receiver.
+// Leave custom cleanup and callbacks with multiple captures to scheduled disposal.
+private fun CancellableDisposable.boundObserver(): LambdaObserver<*>? {
+    val callback = get() ?: return null
+    if (!callback.javaClass.isSynthetic || callback.javaClass.declaredFields.size != 1) return null
+    return callback.singleInstanceFieldValue(Disposable::class.java) as? LambdaObserver<*>
 }
 
 private fun Observer<*>.downstreamChain() = operatorChain(Observer::class.java, Subscriber::class.java)

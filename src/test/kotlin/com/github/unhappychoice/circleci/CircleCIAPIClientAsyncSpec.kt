@@ -624,9 +624,12 @@ object CircleCIAPIClientAsyncSpec : Spek({
     ) { it }
   }
 
-  test("expiry cancels only the forwarded same-ID lookup within a retry attempt") {
+  fun assertIndependentCancellableWorkflow(afterUnsubscribeOn: (Observable<Workflow>) -> Observable<Workflow>) {
     assertIndependentWorkflow(
-      afterUnsubscribeOn = { it.retry(1) },
+      beforeCleanup = { independent ->
+        independent.awaitDone(5, SECONDS).assertValue { it.id == "independent" }.assertComplete().assertNoErrors()
+      },
+      afterUnsubscribeOn = afterUnsubscribeOn,
       subscribe = { lookup, independent ->
         Observable.create { emitter ->
           lookup.subscribe(independent)
@@ -635,6 +638,14 @@ object CircleCIAPIClientAsyncSpec : Spek({
         }
       }
     ) { it }
+  }
+
+  test("a same-ID subscription inside create completes before setCancellable cleanup runs") {
+    assertIndependentCancellableWorkflow { it }
+  }
+
+  test("expiry cancels only the forwarded same-ID lookup within a retry attempt") {
+    assertIndependentCancellableWorkflow { it.retry(1) }
   }
 
   fun assertCancellableWorkflow(afterUnsubscribeOn: (Observable<Workflow>) -> Observable<Workflow>) {
