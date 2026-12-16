@@ -214,12 +214,10 @@ private fun ObservableEmitter<*>.forwardedLookup(
 // Custom cleanup can own several resources. Identify the subscriber by all three
 // signal callbacks so merely logging the emitter state does not claim the deadline.
 private fun LambdaObserver<*>.forwardsTo(emitter: ObservableEmitter<*>): Boolean =
-    javaClass.declaredFields.filter { it.name in setOf("onNext", "onError", "onComplete") }
-        .let { callbacks ->
-            callbacks.size == 3 && callbacks.all {
-                it.trySetAccessible() && it.get(this).singleInstanceFieldValue(ObservableEmitter::class.java) === emitter
-            }
-        }
+    javaClass.declaredFields.asSequence()
+        .filter { it.name in setOf("onNext", "onError", "onComplete") }
+        .filter { it.trySetAccessible() }
+        .count { it.get(this).singleInstanceFieldValue(ObservableEmitter::class.java) === emitter } == 3
 
 // setCancellable(forwarded::dispose) also works with wrapped signal callbacks.
 private fun CancellableDisposable.boundObserver(): LambdaObserver<*>? {

@@ -659,6 +659,39 @@ object CircleCIAPIClientAsyncSpec : Spek({
     assertIndependentCancellableWorkflow { it.retry(1) }
   }
 
+  test("retry ignores the previous emitter's forwarded subscription when checking cleanup") {
+    assertIndependentWorkflow(
+      beforeCleanup = { it.assertEmpty() },
+      subscribe = { lookup, independent ->
+        var firstAttempt = true
+        Observable.create<Workflow> { emitter ->
+          if (firstAttempt) {
+            firstAttempt = false
+            emitter.setDisposable(lookup.subscribe(emitter::onNext, emitter::onError, emitter::onComplete))
+            emitter.onError(IOException("Retry the workflow lookup"))
+          } else {
+            lookup.subscribe(independent)
+            emitter.setCancellable {}
+          }
+        }.retry(1)
+      }
+    ) { it }
+  }
+
+  test("a bound cancellable identifies the forwarded lookup through a serialized emitter") {
+    assertIndependentWorkflow(
+      beforeCleanup = { it.awaitDone(5, SECONDS).assertComplete().assertNoErrors() },
+      subscribe = { lookup, independent ->
+        Observable.create { emitter ->
+          lookup.subscribe(independent)
+          val serialized = emitter.serialize()
+          val forwarded = lookup.subscribe(serialized::onNext, serialized::onError, serialized::onComplete)
+          emitter.setCancellable(forwarded::dispose)
+        }
+      }
+    ) { it }
+  }
+
   fun assertCancellableWorkflow(afterUnsubscribeOn: (Observable<Workflow>) -> Observable<Workflow>) {
     assertIndependentWorkflow(afterUnsubscribeOn = afterUnsubscribeOn) { lookup ->
       Observable.create { emitter ->
@@ -728,6 +761,31 @@ object CircleCIAPIClientAsyncSpec : Spek({
 
   test("a cleared cancellable leaves the independent lookup eligible after scheduled cleanup") {
     assertIndependentAfterCleanup(CancellableDisposable {}.apply { dispose() })
+  }
+
+  test("a custom cancellable waits for scheduled cleanup when no lookup forwards signals") {
+    val extra = Disposable.empty()
+    assertIndependentAfterCleanup(CancellableDisposable(object : Cancellable {
+      override fun cancel() = extra.dispose()
+    }))
+    assertTrue(extra.isDisposed)
+  }
+
+  test("a cancellable with multiple resources leaves the independent lookup eligible") {
+    val first = Disposable.empty()
+    val second = Disposable.empty()
+    assertIndependentAfterCleanup(CancellableDisposable {
+      first.dispose()
+      second.dispose()
+    })
+    assertTrue(first.isDisposed)
+    assertTrue(second.isDisposed)
+  }
+
+  test("a cancellable bound to an unrelated composite leaves the independent lookup eligible") {
+    val resources: Disposable = CompositeDisposable()
+    assertIndependentAfterCleanup(CancellableDisposable(resources::dispose))
+    assertTrue(resources.isDisposed)
   }
 
   test("an observer without an upstream leaves the independent lookup eligible after scheduled cleanup") {
