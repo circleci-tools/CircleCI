@@ -108,7 +108,7 @@ private class WorkflowPoll(
         private set
 
     private val registered = CompletableSubject.create()
-    private lateinit var rootDisposal: Completable
+    private var rootDisposal = Completable.complete()
 
     fun subscribe(lookup: Observable<Workflow>) {
         try {

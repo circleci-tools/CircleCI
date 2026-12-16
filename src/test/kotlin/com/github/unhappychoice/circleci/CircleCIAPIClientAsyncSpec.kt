@@ -12,6 +12,8 @@ import io.reactivex.rxjava3.core.Observer
 import io.reactivex.rxjava3.core.Scheduler
 import io.reactivex.rxjava3.disposables.CompositeDisposable
 import io.reactivex.rxjava3.disposables.Disposable
+import io.reactivex.rxjava3.functions.Cancellable
+import io.reactivex.rxjava3.internal.disposables.CancellableDisposable
 import io.reactivex.rxjava3.observers.TestObserver
 import io.reactivex.rxjava3.plugins.RxJavaPlugins
 import io.reactivex.rxjava3.schedulers.Schedulers
@@ -655,6 +657,57 @@ object CircleCIAPIClientAsyncSpec : Spek({
         emitter.setCancellable(forwarded::dispose)
       }
     }
+  }
+
+  fun assertScheduledCleanup(cleanup: (Disposable) -> Cancellable) {
+    assertIndependentWorkflow(
+      beforeCleanup = { it.assertEmpty() },
+      subscribe = { lookup, independent ->
+        Observable.create { emitter ->
+          lookup.subscribe(independent)
+          val forwarded = lookup.subscribe(emitter::onNext, emitter::onError, emitter::onComplete)
+          emitter.setCancellable(cleanup(forwarded))
+        }
+      }
+    ) { it }
+  }
+
+  test("a custom cancellable defers the independent lookup until scheduled cleanup") {
+    assertScheduledCleanup { forwarded ->
+      object : Cancellable {
+        override fun cancel() = forwarded.dispose()
+      }
+    }
+  }
+
+  test("a cancellable with multiple captures disposes both resources on scheduled cleanup") {
+    val extra = Disposable.empty()
+    assertScheduledCleanup { forwarded ->
+      Cancellable {
+        forwarded.dispose()
+        extra.dispose()
+      }
+    }
+    assertTrue(extra.isDisposed)
+  }
+
+  test("a cancellable bound to a composite waits for scheduled cleanup") {
+    assertScheduledCleanup { forwarded ->
+      val resources: Disposable = CompositeDisposable(forwarded)
+      Cancellable(resources::dispose)
+    }
+  }
+
+  test("a cleared cancellable leaves the independent lookup eligible after scheduled cleanup") {
+    assertIndependentWorkflow(
+      beforeCleanup = { it.assertEmpty() },
+      subscribe = { lookup, independent ->
+        Observable.create { emitter ->
+          lookup.subscribe(independent)
+          emitter.setDisposable(CancellableDisposable {}.apply { dispose() })
+        }
+      }
+    ) { it }
   }
 
   test("retry after unsubscribeOn waits for setCancellable to dispose the expired lookup") {
