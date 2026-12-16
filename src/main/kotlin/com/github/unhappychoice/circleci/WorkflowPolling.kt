@@ -99,10 +99,9 @@ private fun Disposable.forwards(subscription: Disposable): Boolean {
 
 // subscribeOn stores the scheduled task in the inherited reference and the subscription in a separate field.
 private fun Disposable.upstreamDisposables(): List<Disposable> {
-    if (!javaClass.name.startsWith("io.reactivex.rxjava3.internal.")) return emptyList()
     val referenced = (this as? AtomicReference<*>)?.get() as? Disposable
     return listOfNotNull(referenced) + generateSequence<Class<*>>(javaClass) { it.superclass }
-        .takeWhile { it.name.startsWith("io.reactivex.rxjava3.internal.") }
+        .takeWhile { Disposable::class.java.isAssignableFrom(it) }
         .flatMap { it.declaredFields.asSequence() }
         .filterNot { Modifier.isStatic(it.modifiers) }
         .flatMap { it.subscriptions(this) }

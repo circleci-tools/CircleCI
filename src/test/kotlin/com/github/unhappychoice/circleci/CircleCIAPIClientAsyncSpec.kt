@@ -575,6 +575,17 @@ object CircleCIAPIClientAsyncSpec : Spek({
     assertIndependentWorkflow { it.retry(1) }
   }
 
+  test("retry preserves the queued deadline through a custom forwarding disposable") {
+    assertIndependentWorkflow { lookup ->
+      fun <T : Any> wrap(observer: Observer<T>) = object : Observer<T> by observer {
+        override fun onSubscribe(d: Disposable) {
+          observer.onSubscribe(object : Disposable by d {})
+        }
+      }
+      lookup.lift<Workflow> { downstream -> wrap(downstream) }.retry(1)
+    }
+  }
+
   test("subscribeOn keeps the expired poll off the server while the independent same-ID lookup proceeds") {
     assertIndependentWorkflow { it.subscribeOn(Schedulers.trampoline()) }
   }
