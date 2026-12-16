@@ -4,6 +4,7 @@ import com.github.unhappychoice.circleci.v2.response.Workflow
 import io.reactivex.rxjava3.core.Observable
 import io.reactivex.rxjava3.core.Observer
 import io.reactivex.rxjava3.disposables.CompositeDisposable
+import io.reactivex.rxjava3.disposables.Disposable
 import io.reactivex.rxjava3.disposables.SerialDisposable
 import io.reactivex.rxjava3.observers.DefaultObserver
 import io.reactivex.rxjava3.observers.TestObserver
@@ -118,6 +119,23 @@ object WorkflowPollingSpec : Spek({
                 }
             }
             assertTrue(disposable.isDisposed)
+        }
+    }
+
+    test("a forwarding disposable can observe an independent subscription during onSubscribe") {
+        assertIndependentLookup { lookup ->
+            Observable.create { emitter ->
+                val independent = TestObserver<Workflow>()
+                lookup.doOnSubscribe { monitored ->
+                    val forwarded = Disposable.empty()
+                    emitter.setDisposable(object : Disposable by forwarded {
+                        val observed = monitored
+                    })
+                }.subscribe(independent)
+                independent.assertResult(workflow("running"))
+                emitter.onNext(workflow("success"))
+                emitter.onComplete()
+            }
         }
     }
 

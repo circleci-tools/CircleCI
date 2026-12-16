@@ -576,6 +576,19 @@ object CircleCIAPIClientAsyncSpec : Spek({
     assertIndependentWorkflow { it }
   }
 
+  test("a forwarding disposable can monitor an independent same-ID subscription without canceling it") {
+    assertIndependentWorkflow(subscribe = { lookup, independent ->
+      Observable.create { emitter ->
+        val monitored = lookup.subscribe(independent::onNext, independent::onError, independent::onComplete)
+        independent.onSubscribe(monitored)
+        val forwarded = lookup.subscribe(emitter::onNext, emitter::onError, emitter::onComplete)
+        emitter.setDisposable(object : Disposable by forwarded {
+          val observed = monitored
+        })
+      }
+    }) { it }
+  }
+
   test("create forwards the deadline through lambdas while an independent same-ID lookup completes") {
     assertIndependentWorkflow { lookup ->
       Observable.create { emitter ->
