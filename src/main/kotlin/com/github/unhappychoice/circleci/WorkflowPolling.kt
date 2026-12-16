@@ -190,6 +190,7 @@ private class TrackedDisposal(val upstream: Disposable) : Disposable by upstream
 private fun ObservableEmitter<*>.forwardedLookup(): Disposable? {
     val observer = when (val resource = (this as? AtomicReference<*>)?.get()) {
         is LambdaObserver<*> -> resource
+        is CompositeDisposable -> resource.resourcesSnapshot().filterIsInstance<LambdaObserver<*>>().singleOrNull()
         is CancellableDisposable -> resource.boundObserver()
         else -> null
     } ?: return null

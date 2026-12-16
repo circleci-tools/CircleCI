@@ -613,7 +613,10 @@ object CircleCIAPIClientAsyncSpec : Spek({
     assertSame(Thread.currentThread(), disposed.get(5, SECONDS))
   }
 
-  fun assertIndependentCreateWorkflow(forward: (Observable<Workflow>) -> Observable<Workflow>) {
+  fun assertIndependentCreateWorkflow(
+    wrap: (Disposable) -> Disposable = { it },
+    forward: (Observable<Workflow>) -> Observable<Workflow>
+  ) {
     assertIndependentWorkflow(
       beforeCleanup = { independent ->
         independent.awaitDone(5, SECONDS).assertValue { it.id == "independent" }.assertComplete().assertNoErrors()
@@ -621,7 +624,8 @@ object CircleCIAPIClientAsyncSpec : Spek({
       subscribe = { lookup, independent ->
         Observable.create { emitter ->
           lookup.subscribe(independent)
-          emitter.setDisposable(forward(lookup).subscribe(emitter::onNext, emitter::onError, emitter::onComplete))
+          val forwarded = forward(lookup).subscribe(emitter::onNext, emitter::onError, emitter::onComplete)
+          emitter.setDisposable(wrap(forwarded))
         }
       }
     ) { it }
@@ -629,6 +633,10 @@ object CircleCIAPIClientAsyncSpec : Spek({
 
   test("a same-ID subscription inside create completes before unsubscribeOn runs") {
     assertIndependentCreateWorkflow { it }
+  }
+
+  test("an independent same-ID lookup completes before unsubscribeOn disposes the composite") {
+    assertIndependentCreateWorkflow(wrap = { CompositeDisposable(it) }) { it }
   }
 
   test("a mapped lookup inside create lets the independent same-ID subscription complete before unsubscribeOn runs") {
@@ -790,6 +798,10 @@ object CircleCIAPIClientAsyncSpec : Spek({
         override fun cancel() = forwarded.dispose()
       }
     }
+  }
+
+  test("a static observer on a cancellable does not obscure the forwarded lookup") {
+    assertScheduledCleanup(::CancellableWithStaticObserver)
   }
 
   test("a cancellable with multiple captures disposes both resources on scheduled cleanup") {
@@ -1534,6 +1546,14 @@ private fun assertAsyncRequestProgress(
       releaseCallbacks.complete(Unit)
       subscriptions.dispose()
     }
+  }
+}
+
+private class CancellableWithStaticObserver(private val forwarded: Disposable) : Cancellable {
+  override fun cancel() = forwarded.dispose()
+
+  companion object {
+    val unrelated: Disposable = LambdaObserver<Workflow>({}, {}, {}, {})
   }
 }
 
