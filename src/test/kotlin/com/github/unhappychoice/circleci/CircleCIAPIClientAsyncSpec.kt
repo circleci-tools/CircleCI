@@ -605,6 +605,24 @@ object CircleCIAPIClientAsyncSpec : Spek({
     }
   }
 
+  test("create skips an expired lookup even when unsubscribeOn delays upstream disposal") {
+    val cancellation = TestScheduler()
+    try {
+      assertIndependentWorkflow(subscribe = { lookup, independent ->
+        Observable.create { emitter ->
+          val forwarded = lookup.unsubscribeOn(cancellation)
+          emitter.setDisposable(forwarded.subscribe(emitter::onNext, emitter::onError, emitter::onComplete))
+          independent.onSubscribe(lookup.subscribe({
+            assertTrue(emitter.isDisposed)
+            independent.onNext(it)
+          }, independent::onError, independent::onComplete))
+        }
+      }) { it }
+    } finally {
+      cancellation.triggerActions()
+    }
+  }
+
   test("create forwards the deadline through lambdas while an independent same-ID lookup completes") {
     assertIndependentWorkflow { lookup ->
       Observable.create { emitter ->

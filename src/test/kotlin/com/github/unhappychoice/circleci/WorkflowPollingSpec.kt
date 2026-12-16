@@ -313,7 +313,7 @@ object WorkflowPollingSpec : Spek({
         assertEquals(listOf("workflow-id", null, "workflow-id"), conditions)
     }
 
-    fun assertSynchronousLookup(monitor: Boolean) {
+    fun assertSynchronousLookup(monitor: Boolean, cancellation: TestScheduler? = null) {
         val busy = CountDownLatch(SYNCHRONOUS_POLL_LIMIT)
         val releaseFirst = CountDownLatch(1)
         val releaseOthers = CountDownLatch(1)
@@ -330,7 +330,8 @@ object WorkflowPollingSpec : Spek({
         val decorated = object : CircleCIAPIClientV2 by client {
             override fun getWorkflowById(workflowId: String) = Observable.create<Workflow> { emitter ->
                 val lookup = client.getWorkflowById(workflowId)
-                emitter.setDisposable(lookup.subscribe(emitter::onNext, emitter::onError, emitter::onComplete))
+                val forwarded = cancellation?.let { lookup.unsubscribeOn(it) } ?: lookup
+                emitter.setDisposable(forwarded.subscribe(emitter::onNext, emitter::onError, emitter::onComplete))
                 if (monitor) {
                     independent.onSubscribe(lookup.subscribe({
                         assertTrue(emitter.isDisposed)
@@ -355,6 +356,7 @@ object WorkflowPollingSpec : Spek({
             assertEquals(listOf("workflow-id"), service.requestedIds)
         } finally {
             releaseFirst.countDown()
+            cancellation?.triggerActions()
             releaseOthers.countDown()
             independent.dispose()
         }
@@ -362,6 +364,10 @@ object WorkflowPollingSpec : Spek({
 
     test("create queues synchronous lookups and skips only the expired forwarded subscription") {
         assertSynchronousLookup(monitor = false)
+    }
+
+    test("delayed disposal skips the expired synchronous lookup while its monitor completes") {
+        assertSynchronousLookup(monitor = true, cancellation = TestScheduler())
     }
 
     test("a synchronous lookup that monitors the expired emitter still completes") {

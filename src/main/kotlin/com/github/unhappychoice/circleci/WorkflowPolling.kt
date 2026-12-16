@@ -116,12 +116,13 @@ private class WorkflowPoll(
     fun hasEmitter(workflowId: String): Boolean =
         condition.workflowId == workflowId && root is ObservableEmitter<*>
 
-    fun emitterDeadline(emitter: Disposable, subscription: Disposable): PollStopCondition {
+    fun emitterDeadline(emitter: Disposable, forwarded: Disposable?, subscription: Disposable): PollStopCondition {
         // create may attach its disposable after subscribe returns. At expiry let
         // the emitter cancel its resources, then check which lookup it disposed.
         return PollStopCondition(condition.isStopped, condition.workflowId) {
             synchronized(this) { emitter.dispose() }
-            subscription.isDisposed
+            // unsubscribeOn can leave the transport subscribed after the emitter's observer is disposed.
+            subscription.isDisposed || forwarded?.isDisposed == true
         }
     }
 
@@ -134,7 +135,8 @@ private class WorkflowPoll(
 private class ForwardingPath(
     val poll: WorkflowPoll,
     val emitter: Disposable? = null,
-    private val upstream: AtomicReference<*>? = null
+    private val upstream: AtomicReference<*>? = null,
+    val forwarded: Disposable? = null
 ) {
     private val previous = upstream?.get()
 
@@ -148,7 +150,8 @@ private class ForwardingPath(
             upstream == null && slot != null && downstream.ownsSubscription(observer, slot) -> slot
             else -> upstream
         }
-        return ForwardingPath(poll, emitter ?: observer.emitter(), next)
+        val target = forwarded ?: if (emitter != null && observer is Observer<*>) observer as? Disposable else null
+        return ForwardingPath(poll, emitter ?: observer.emitter(), next, target)
     }
 }
 
@@ -214,7 +217,7 @@ internal class PollingV2Client(
             val path = (forwarded?.let(::ForwardingPath) ?: candidate?.takeIf { it.acceptedSubscription() })
                 ?.takeIf { it.poll.condition.workflowId == workflowId }
             val poll = path?.takeIf { it.emitter == null }?.poll
-            val condition = poll?.condition ?: path?.emitter?.let { path.poll.emitterDeadline(it, subscription) }
+            val condition = poll?.condition ?: path?.emitter?.let { path.poll.emitterDeadline(it, path.forwarded, subscription) }
             val request = Observable.defer { delegate.getWorkflowById(workflowId) }
             val upstream = WorkflowSubscription(observer, subscription, poll)
             when {
