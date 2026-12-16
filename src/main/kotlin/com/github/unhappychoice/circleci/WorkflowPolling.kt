@@ -11,6 +11,7 @@ import io.reactivex.rxjava3.disposables.SerialDisposable
 import io.reactivex.rxjava3.schedulers.Schedulers
 import io.reactivex.rxjava3.subjects.CompletableSubject
 import okhttp3.Request
+import org.reactivestreams.Subscriber
 import retrofit2.Invocation
 import java.util.Collections
 import java.util.IdentityHashMap
@@ -138,29 +139,29 @@ private class WorkflowPoll(
 
 // A downstream unsubscribeOn can be disposed while its upstream still reports active.
 private fun Observer<*>.disposalRequested(): Boolean =
-    operatorChain(Observer::class.java).any { it is Disposable && it.isDisposed }
+    operatorChain(Observer::class.java, Subscriber::class.java).any { it is Disposable && it.isDisposed }
 
 // An outer unsubscribeOn can also delay disposal of the decorator itself.
 private fun Disposable.disposeForAdmission() {
-    operatorChain(Disposable::class.java).forEach { if (!it.isDisposed) it.dispose() }
+    operatorChain(Disposable::class.java).filterIsInstance<Disposable>().forEach { if (!it.isDisposed) it.dispose() }
 }
 
 // Follow only unambiguous RxJava links. Custom observers and callbacks can hold
 // references to unrelated subscriptions for monitoring.
-private fun <T : Any> T.operatorChain(type: Class<T>): Sequence<T> {
-    val seen = Collections.newSetFromMap(IdentityHashMap<T, Boolean>())
+private fun Any.operatorChain(vararg types: Class<*>): Sequence<Any> {
+    val seen = Collections.newSetFromMap(IdentityHashMap<Any, Boolean>())
     return generateSequence(this) { operator ->
         if (!operator.javaClass.name.startsWith("io.reactivex.rxjava3.internal.operators.")) return@generateSequence null
-        operator.singleInstanceFieldValue(type)
+        operator.singleInstanceFieldValue(*types)
     }.takeWhile(seen::add)
 }
 
-internal fun <T : Any> Any.singleInstanceFieldValue(type: Class<T>): T? =
+internal fun Any.singleInstanceFieldValue(vararg types: Class<*>): Any? =
     generateSequence<Class<*>>(javaClass) { it.superclass }
         .flatMap { it.declaredFields.asSequence() }
-        .singleOrNull { it.type == type && !java.lang.reflect.Modifier.isStatic(it.modifiers) }
+        .singleOrNull { it.type in types && !java.lang.reflect.Modifier.isStatic(it.modifiers) }
         ?.takeIf { it.trySetAccessible() }
-        ?.let { type.cast(it.get(this)) }
+        ?.let { it.get(this) }
 
 internal class PollingV2Client(
     private val delegate: CircleCIAPIClientV2,
