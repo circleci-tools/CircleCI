@@ -10,6 +10,7 @@ import io.reactivex.rxjava3.disposables.SerialDisposable
 import io.reactivex.rxjava3.schedulers.Schedulers
 import okhttp3.Request
 import retrofit2.Invocation
+import java.lang.reflect.Field
 import java.util.concurrent.TimeUnit.NANOSECONDS
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicReference
@@ -89,8 +90,11 @@ private fun Disposable.upstreamDisposable(): Disposable? {
     if (!javaClass.name.startsWith("io.reactivex.rxjava3.internal.")) return null
     if (this is AtomicReference<*>) return get() as? Disposable
     val upstream = javaClass.declaredFields.singleOrNull { it.type == Disposable::class.java }
-    return upstream?.takeIf { it.trySetAccessible() }?.get(this) as? Disposable
+    return upstream?.readIfAccessible(this) as? Disposable
 }
+
+internal fun Field.readIfAccessible(receiver: Any): Any? =
+    if (trySetAccessible()) get(receiver) else null
 
 internal class PollingV2Client(
     private val delegate: CircleCIAPIClientV2,

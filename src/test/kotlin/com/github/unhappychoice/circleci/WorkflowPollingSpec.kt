@@ -7,14 +7,44 @@ import io.reactivex.rxjava3.subjects.PublishSubject
 import okhttp3.Request
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.spekframework.spek2.Spek
 import retrofit2.Invocation
 import java.util.concurrent.TimeUnit.SECONDS
 import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Duration.Companion.seconds
 
 object WorkflowPollingSpec : Spek({
+    test("an inaccessible field ends the upstream search without exposing its value") {
+        val reference = AtomicReference("hidden")
+        val field = reference.javaClass.getDeclaredField("value")
+        assertNull(field.readIfAccessible(reference))
+    }
+
+    test("a same-ID lookup inside a map with no declared upstream stays independent") {
+        val scheduler = TestScheduler()
+        val conditions = mutableListOf<PollStopCondition?>()
+        val service = object : CircleCIAPIClientV2 by MockCircleCIAPIClientV2() {
+            override fun getWorkflowById(workflowId: String) = Observable.defer {
+                conditions.add(pollStopCondition.get())
+                Observable.just(workflow("running"))
+            }
+        }
+        val client = PollingV2Client(service, asynchronous = true)
+        val decorated = object : CircleCIAPIClientV2 by client {
+            override fun getWorkflowById(workflowId: String) = Observable.just(workflow("success")).map {
+                client.getWorkflowById(workflowId).test().assertResult(workflow("running"))
+                it
+            }
+        }
+        val result = decorated.waitForWorkflow("workflow-id", 1.seconds, 5.seconds, scheduler, scheduler).test()
+        scheduler.triggerActions()
+        result.assertResult(workflow("success"))
+        assertNull(conditions.single())
+    }
+
     test("retry preserves the poll on each attempt and leaves a redirected lookup independent") {
         val scheduler = TestScheduler()
         val conditions = mutableListOf<String?>()
