@@ -589,6 +589,15 @@ object CircleCIAPIClientAsyncSpec : Spek({
     }) { it }
   }
 
+  test("a serialized emitter forwards the deadline while an independent same-ID lookup completes") {
+    assertIndependentWorkflow { lookup ->
+      Observable.create { emitter ->
+        val serialized = emitter.serialize()
+        serialized.setDisposable(lookup.subscribe(serialized::onNext, serialized::onError, serialized::onComplete))
+      }
+    }
+  }
+
   test("create forwards the deadline through lambdas while an independent same-ID lookup completes") {
     assertIndependentWorkflow { lookup ->
       Observable.create { emitter ->

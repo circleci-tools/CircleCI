@@ -109,7 +109,9 @@ private fun Observer<*>.downstreamPoll(): WorkflowPoll? =
             is Consumer<*> -> current.fields { true }.filterIsInstance<ObservableEmitter<*>>()
             else -> current.fields {
                 Observer::class.java.isAssignableFrom(it) || SingleObserver::class.java.isAssignableFrom(it) ||
-                    MaybeObserver::class.java.isAssignableFrom(it) || it.coordinates(current)
+                    MaybeObserver::class.java.isAssignableFrom(it) || it.coordinates(current) ||
+                    // serialize() wraps the original emitter that holds the downstream observer.
+                    (current is ObservableEmitter<*> && ObservableEmitter::class.java.isAssignableFrom(it))
             }.ifEmpty {
                 // Operator callbacks such as doOnSubscribe can capture the emitter for monitoring.
                 current.fields { it == Consumer::class.java }
