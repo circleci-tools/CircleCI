@@ -283,7 +283,7 @@ internal class PollingV2Client(
                 }.subscribe(upstream)
                 // Coordinators such as zipWith expose the poll downstream without implementing Observer.
                 !direct && root !is ObservableEmitter<*> && root !is Observer<*> &&
-                    replacement !is Disposable && root?.downstreamChain()?.last() !== candidate -> request.subscribe(upstream)
+                    replacement !is Disposable && root!!.downstreamChain().last() !== candidate -> request.subscribe(upstream)
                 else -> {
                     Observable.defer {
                         if (!condition.isStopped()) request

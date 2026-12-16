@@ -16,7 +16,7 @@ internal class AsyncCallQueue(private val maxPendingCalls: Int, dispatcher: Disp
     // Serialize admission and enqueue for Retrofit calls sharing this transport.
     private val enqueueLock = Any()
     // Compare only the heads of eligible host queues to preserve arrival order.
-    private val pendingByHost = linkedMapOf<String, LinkedHashMap<QueuedCall, Long>>()
+    private val pendingByHost = linkedMapOf<String, LinkedHashMap<QueuedCall, PendingCall>>()
     private val needsCapacityPolling = dispatcher != null
     private var pendingCount = 0
     private var nextSequence = 0L
@@ -37,9 +37,11 @@ internal class AsyncCallQueue(private val maxPendingCalls: Int, dispatcher: Disp
         return QueuedCall(delegate.newCall(taggedRequest), delegate, pendingLookup, pollingStopped)
     }
 
-    private fun enqueuePending(host: String, call: QueuedCall) {
+    private class PendingCall(val sequence: Long, val callback: Callback)
+
+    private fun enqueuePending(host: String, call: QueuedCall, callback: Callback) {
         val wasEmpty = pendingByHost.isEmpty()
-        pendingByHost.getOrPut(host) { linkedMapOf() }[call] = nextSequence++
+        pendingByHost.getOrPut(host) { linkedMapOf() }[call] = PendingCall(nextSequence++, callback)
         pendingCount++
         if (wasEmpty || !needsCapacityPolling || pendingCount > maxPendingCalls) admitPending()
     }
@@ -61,8 +63,8 @@ internal class AsyncCallQueue(private val maxPendingCalls: Int, dispatcher: Disp
             val next = pendingByHost.entries.asSequence()
                 .filter { (host, _) -> (runningByHost[host] ?: 0) < dispatcher.maxRequestsPerHost }
                 .mapNotNull { (_, calls) -> calls.entries.firstOrNull { !it.key.checkingExpiry } }
-                .minByOrNull { it.value } ?: break
-            next.key.start()
+                .minByOrNull { it.value.sequence } ?: break
+            next.key.start(next.value.callback)
         }
         if (needsCapacityPolling && pendingByHost.isNotEmpty() && !retryScheduled) {
             // Check for capacity changes outside the async executor, such as a raised limit.
@@ -86,7 +88,7 @@ internal class AsyncCallQueue(private val maxPendingCalls: Int, dispatcher: Disp
         private val requestHost = call.request().url.host
         @Volatile
         private var canceled = false
-        private var pendingCallback: Callback? = null
+        private val pendingCallback: Callback? get() = pendingByHost[requestHost]?.get(this)?.callback
         private var condition = pollingStopped
         var checkingExpiry = false
             private set
@@ -109,17 +111,15 @@ internal class AsyncCallQueue(private val maxPendingCalls: Int, dispatcher: Disp
         private fun admit(responseCallback: Callback) {
             synchronized(enqueueLock) {
                 if (skipOrDefer(responseCallback)) return
-                pendingCallback = responseCallback
                 // Consider the new call alongside older eligible calls before charging it a pending slot.
-                enqueuePending(requestHost, this)
+                enqueuePending(requestHost, this, responseCallback)
                 if (pendingCount <= maxPendingCalls) return
                 leaveQueue()
             }
             responseCallback.onFailure(this, AsyncCallOverloadException(maxPendingCalls))
         }
 
-        fun start() {
-            val callback = checkNotNull(pendingCallback)
+        fun start(callback: Callback) {
             if (skipOrDefer(callback)) return
             leaveQueue()
             call.enqueue(callback)
@@ -139,7 +139,6 @@ internal class AsyncCallQueue(private val maxPendingCalls: Int, dispatcher: Disp
 
         private fun leaveQueue() {
             removePending(requestHost, this)
-            pendingCallback = null
         }
 
         private fun skipOrDefer(callback: Callback): Boolean {
