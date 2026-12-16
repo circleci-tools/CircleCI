@@ -19,6 +19,7 @@ import java.lang.reflect.Modifier
 import java.util.IdentityHashMap
 import java.util.concurrent.TimeUnit.NANOSECONDS
 import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Duration
 
 /**
@@ -126,10 +127,31 @@ private class WorkflowPoll(
     fun scoped(action: () -> Unit) = currentPoll.scoped(this, action)
 }
 
-// retry and subscribeOn announce their own disposable before subscribing to
-// the lookup. Follow the observer back to that exact subscription, leaving
-// cancellation callbacks and their captured resources opaque.
-private class ForwardingPath(val poll: WorkflowPoll, val emitter: Disposable? = null)
+// retry and subscribeOn announce their own disposable first. A reference to
+// their observer can be for monitoring only. Check that onSubscribe actually
+// replaced the upstream of the nearest such operator, including on retries.
+private class ForwardingPath(
+    val poll: WorkflowPoll,
+    val emitter: Disposable? = null,
+    private val upstream: AtomicReference<*>? = null
+) {
+    private val previous = upstream?.get()
+
+    fun acceptedSubscription(): Boolean = emitter != null || upstream == null || upstream.get() !== previous
+
+    fun through(observer: Any): ForwardingPath {
+        val slot = observer.upstreamSlot()
+        // An inner operator may already own the outer operator's subscription.
+        val next = if (previous === observer || previous === slot && slot != null) slot else upstream ?: slot
+        return ForwardingPath(poll, emitter ?: observer.emitter(), next)
+    }
+}
+
+private fun Any.upstreamSlot(): AtomicReference<*>? =
+    javaClass.declaredFields.firstOrNull {
+        it.name == "upstream" && !Modifier.isStatic(it.modifiers) &&
+            AtomicReference::class.java.isAssignableFrom(it.type) && it.trySetAccessible()
+    }?.get(this) as? AtomicReference<*>
 
 private fun Observer<*>.forwardingPath(): ForwardingPath? {
     val visited = IdentityHashMap<Any, Boolean>()
@@ -139,10 +161,10 @@ private fun Observer<*>.forwardingPath(): ForwardingPath? {
         val poll = references.filterIsInstance<WorkflowPoll>().firstOrNull()
         if (poll != null) {
             if (current !== poll.root && references.none { it === poll.root }) return null
-            return ForwardingPath(poll, current.emitter())
+            return ForwardingPath(poll, current.emitter(), current.upstreamSlot())
         }
         val path = references.filter { it.isDownstream() }.firstNotNullOfOrNull(::find) ?: return null
-        return ForwardingPath(path.poll, path.emitter ?: current.emitter())
+        return path.through(current)
     }
     return find(this)
 }
@@ -169,8 +191,9 @@ internal class PollingV2Client(
     override fun getWorkflowById(workflowId: String): Observable<Workflow> {
         val lookup = Observable.unsafeCreate<Workflow> { observer ->
             val subscription = SerialDisposable()
+            val candidate = observer.forwardingPath()
             val forwarded = observer.announce(subscription)
-            val path = (forwarded?.let(::ForwardingPath) ?: observer.forwardingPath())
+            val path = (forwarded?.let(::ForwardingPath) ?: candidate?.takeIf { it.acceptedSubscription() })
                 ?.takeIf { it.poll.condition.workflowId == workflowId }
             val poll = path?.takeIf { it.emitter == null }?.poll
             val condition = poll?.condition ?: path?.emitter?.let { path.poll.emitterDeadline(it, subscription) }

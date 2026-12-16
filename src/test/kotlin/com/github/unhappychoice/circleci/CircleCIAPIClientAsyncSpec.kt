@@ -735,6 +735,17 @@ object CircleCIAPIClientAsyncSpec : Spek({
     assertRetryForwarding { it }
   }
 
+  test("monitoring the retry observer does not expire an independent same-ID lookup") {
+    assertIndependentWorkflow(subscribe = { lookup, independent ->
+      Observable.unsafeCreate { observer ->
+        lookup.subscribe(object : Observer<Workflow> by independent {
+          val monitored = observer
+        })
+        lookup.subscribe(observer)
+      }
+    }) { it.retry(1) }
+  }
+
   test("retry distinguishes independent and forwarded observers behind identical hide operators") {
     assertRetryForwarding { it.hide() }
   }
