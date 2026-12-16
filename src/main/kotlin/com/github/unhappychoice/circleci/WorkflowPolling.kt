@@ -15,6 +15,7 @@ import io.reactivex.rxjava3.functions.Consumer
 import io.reactivex.rxjava3.schedulers.Schedulers
 import okhttp3.Request
 import retrofit2.Invocation
+import java.lang.reflect.Field
 import java.lang.reflect.Modifier
 import java.util.IdentityHashMap
 import java.util.concurrent.TimeUnit.NANOSECONDS
@@ -168,8 +169,8 @@ private fun Any.upstreamFields(): Sequence<Any> = sequence {
     val delegate = this@upstreamFields.javaClass.declaredFields.singleOrNull {
         it.isSynthetic && it.name.startsWith("\$\$delegate_") && it.type == Disposable::class.java
     }
-    if (delegate != null && delegate.trySetAccessible()) {
-        yield(delegate.get(this@upstreamFields))
+    delegate?.readFrom(this@upstreamFields)?.let {
+        yield(it)
         return@sequence
     }
     if (this@upstreamFields is AtomicReference<*>) get()?.let { yield(it) }
@@ -183,8 +184,10 @@ internal fun Any.fields(accept: (Class<*>) -> Boolean): Sequence<Any> =
     generateSequence<Class<*>>(javaClass) { it.superclass }
         .flatMap { it.declaredFields.asSequence() }
         .filterNot { Modifier.isStatic(it.modifiers) }
-        .filter { accept(it.type) && it.trySetAccessible() }
-        .mapNotNull { it.get(this) }
+        .filter { accept(it.type) }
+        .mapNotNull { it.readFrom(this) }
+
+private fun Field.readFrom(instance: Any): Any? = if (trySetAccessible()) get(instance) else null
 
 private fun PollStopCondition.emitterDeadline(chain: Sequence<Any>, subscription: Disposable): PollStopCondition? {
     if (chain.none { it is ObservableEmitter<*> }) return null

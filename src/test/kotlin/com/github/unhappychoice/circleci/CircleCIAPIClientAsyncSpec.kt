@@ -637,8 +637,9 @@ object CircleCIAPIClientAsyncSpec : Spek({
         )
         independent.onSubscribe(monitored)
         val forwarded = lookup.subscribe(emitter::onNext, emitter::onError, emitter::onComplete)
-        emitter.setDisposable(if (monitor) object : Disposable by forwarded {
-          val observed = monitored
+        val closeable = AutoCloseable { monitored.dispose() }
+        emitter.setDisposable(if (monitor) object : Disposable by forwarded, AutoCloseable by closeable {
+          val observed get() = monitored
         } else forwarded)
       }.let { if (scheduler == null) it else it.subscribeOn(scheduler) }
     }) { it }
