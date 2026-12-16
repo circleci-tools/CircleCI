@@ -10,6 +10,7 @@ import io.reactivex.rxjava3.disposables.Disposable
 import io.reactivex.rxjava3.disposables.SerialDisposable
 import io.reactivex.rxjava3.internal.disposables.SequentialDisposable
 import io.reactivex.rxjava3.internal.observers.LambdaObserver
+import io.reactivex.rxjava3.internal.operators.observable.ObservableHide
 import io.reactivex.rxjava3.internal.operators.observable.ObservableUnsubscribeOn
 import io.reactivex.rxjava3.schedulers.Schedulers
 import io.reactivex.rxjava3.subjects.CompletableSubject
@@ -119,6 +120,9 @@ private class WorkflowPoll(
     // An opaque decorator may reveal which lookup it owns only when disposal
     // reaches it. Signal that point on the original unsubscribeOn scheduler.
     private fun trackDisposal(lookup: Observable<Workflow>): Observable<Workflow> {
+        if (lookup is ObservableHide<Workflow>) {
+            return trackDisposal(Observable.wrap(lookup.source())).hide()
+        }
         if (lookup is ObservableUnsubscribeOn<Workflow>) {
             val scheduler = lookup.singleInstanceFieldValue(Scheduler::class.java) as? Scheduler
             if (scheduler != null) {

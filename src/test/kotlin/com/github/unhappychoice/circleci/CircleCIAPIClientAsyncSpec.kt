@@ -486,6 +486,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
     delayTimeout: Boolean = false,
     beforeCleanup: (TestObserver<Workflow>) -> Unit = {},
     decorate: (Observable<Workflow>) -> Observable<Workflow> = { it },
+    afterUnsubscribeOn: (Observable<Workflow>) -> Observable<Workflow> = { it },
     subscribe: (Observable<Workflow>, Observer<Workflow>) -> Observable<Workflow> = { lookup, independent ->
       lookup.subscribe(independent)
       lookup
@@ -534,7 +535,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
               }
             })
             forward(lookup)
-          }).unsubscribeOn(cancellation).also { delegate.getMe().subscribe(eager) }
+          }).unsubscribeOn(cancellation).let(afterUnsubscribeOn).also { delegate.getMe().subscribe(eager) }
         }
 
         try {
@@ -619,6 +620,15 @@ object CircleCIAPIClientAsyncSpec : Spek({
         }
       }
     ) { it }
+  }
+
+  test("hide after unsubscribeOn waits for setCancellable to dispose the expired lookup") {
+    assertIndependentWorkflow(afterUnsubscribeOn = { it.hide() }) { lookup ->
+      Observable.create { emitter ->
+        val forwarded = lookup.subscribe(emitter::onNext, emitter::onError, emitter::onComplete)
+        emitter.setCancellable(forwarded::dispose)
+      }
+    }
   }
 
   test("a forwarding disposable can monitor an independent same-ID subscription without canceling it") {
