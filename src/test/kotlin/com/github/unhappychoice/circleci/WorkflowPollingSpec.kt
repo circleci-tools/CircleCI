@@ -135,6 +135,15 @@ object WorkflowPollingSpec : Spek({
         assertMonitoredLookup({ it.retry(1) }) { it.hide() }
     }
 
+    test("an unrelated observer array does not make a scheduled lookup part of the monitored poll") {
+        fun <T : Any> wrap(observer: Observer<T>) = object : Observer<T> by observer {
+            val observers = arrayOf(TestObserver<T>())
+        }
+        assertMonitoredLookup({ lookup ->
+            lookup.subscribeOn(Schedulers.trampoline()).lift { downstream -> wrap(downstream) }
+        }) { it.hide() }
+    }
+
     test("an independent retry can monitor a retry observer that already has an upstream") {
         assertMonitoredLookup({ it.retry(1) }) { it.retry(1) }
     }
