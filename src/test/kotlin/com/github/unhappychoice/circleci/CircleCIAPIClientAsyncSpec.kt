@@ -6,6 +6,7 @@ import com.github.unhappychoice.circleci.v2.response.Workflow
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import io.reactivex.rxjava3.core.Observable
+import io.reactivex.rxjava3.core.Observer
 import io.reactivex.rxjava3.core.Scheduler
 import io.reactivex.rxjava3.disposables.CompositeDisposable
 import io.reactivex.rxjava3.disposables.Disposable
@@ -462,7 +463,21 @@ object CircleCIAPIClientAsyncSpec : Spek({
     }
   }
 
-  fun assertIndependentWorkflow(retry: Boolean) {
+  test("an independent async lookup forwards HTTP errors despite another workflow's expired deadline") {
+    MockWebServer().use { server ->
+      server.start()
+      server.enqueue(MockResponse(code = 404))
+      val client = CircleCIAPIClient.async("test-token", server.url("/api/").toString()).clientV2()
+      val result = withPollStopCondition(PollStopCondition({ true }, "expired")) {
+        client.getWorkflowById("missing").test()
+      }
+      result.awaitDone(5, SECONDS).assertFailure(HttpException::class.java)
+        .assertError { (it as HttpException).code() == 404 }
+      assertEquals("/api/v2/workflow/missing", server.takeRequest(5, SECONDS)?.target)
+    }
+  }
+
+  fun assertIndependentWorkflow(forward: (Observable<Workflow>) -> Observable<Workflow>) {
     withSerialIo { io ->
       val releaseResponse = CountDownLatch(1)
       val subscriptions = CompositeDisposable()
@@ -505,8 +520,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
                 response.use { untaggedResponse.complete(it.code) }
               }
             })
-            val forwarded = if (retry) lookup.retry(1) else lookup
-            forwarded.unsubscribeOn(cancellation)
+            forward(lookup).unsubscribeOn(cancellation)
           }.also { delegate.getMe().subscribe(eager) }
         }
 
@@ -551,11 +565,18 @@ object CircleCIAPIClientAsyncSpec : Spek({
   }
 
   test("a queued workflow deadline leaves an independent same-ID decorator subscription eligible") {
-    assertIndependentWorkflow(retry = false)
+    assertIndependentWorkflow { it }
   }
 
   test("retry announces its subscription early but only the independent same-ID lookup reaches the server") {
-    assertIndependentWorkflow(retry = true)
+    assertIndependentWorkflow { it.retry(1) }
+  }
+
+  test("a custom observer forwards the deadline only to the polled subscription") {
+    assertIndependentWorkflow { lookup ->
+      fun <T : Any> wrap(observer: Observer<T>) = object : Observer<T> by observer {}
+      lookup.lift { downstream -> wrap(downstream) }
+    }
   }
 
   test("blocked success callbacks leave room for another async request") {

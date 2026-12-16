@@ -5,6 +5,8 @@ import io.reactivex.rxjava3.core.Observable
 import io.reactivex.rxjava3.core.Observer
 import io.reactivex.rxjava3.core.Scheduler
 import io.reactivex.rxjava3.core.Single
+import io.reactivex.rxjava3.disposables.Disposable
+import io.reactivex.rxjava3.disposables.SerialDisposable
 import io.reactivex.rxjava3.schedulers.Schedulers
 import okhttp3.Request
 import retrofit2.Invocation
@@ -48,49 +50,73 @@ internal fun CircleCIAPIClientV2.waitForWorkflow(
 }
 
 private fun CircleCIAPIClientV2.workflowLookup(workflowId: String, pollingStopped: () -> Boolean): Observable<Workflow> =
-    getWorkflowById(workflowId).lift { observer ->
-        WorkflowPollObserver(observer, PollStopCondition(pollingStopped, workflowId))
+    getWorkflowById(workflowId).let { lookup ->
+        Observable.unsafeCreate { observer ->
+            val poll = WorkflowPoll(PollStopCondition(pollingStopped, workflowId))
+            poll.scoped { lookup.doOnSubscribe { poll.forwarded = true }.subscribe(observer) }
+        }
     }
+
+private val currentPoll = ThreadLocal<WorkflowPoll>()
+
+private class WorkflowPoll(val condition: PollStopCondition) {
+    var forwarded = false
+    private var subscriber: Observer<*>? = null
+
+    // retry can signal onSubscribe before the source does, then resubscribe after onError.
+    fun accepts(observer: Observer<*>, workflowId: String): Boolean {
+        if (!forwarded || condition.workflowId != workflowId) return false
+        if (subscriber == null) subscriber = observer
+        return subscriber === observer
+    }
+
+    fun scoped(action: () -> Unit) {
+        val previous = currentPoll.get()
+        currentPoll.set(this)
+        try {
+            action()
+        } finally {
+            if (previous == null) currentPoll.remove() else currentPoll.set(previous)
+        }
+    }
+}
 
 internal class PollingV2Client(
     private val delegate: CircleCIAPIClientV2,
     private val asynchronous: Boolean
 ) : CircleCIAPIClientV2 by delegate {
     override fun getWorkflowById(workflowId: String): Observable<Workflow> {
-        val request = Observable.defer { delegate.getWorkflowById(workflowId) }
         val lookup = Observable.unsafeCreate<Workflow> { observer ->
-            val condition = observer.workflowPoll()?.takeIf { it.workflowId == workflowId }
+            val subscription = SerialDisposable()
+            observer.onSubscribe(subscription)
+            val poll = currentPoll.get()?.takeIf { it.accepts(observer, workflowId) }
+            val condition = poll?.condition
+            val request = Observable.defer { delegate.getWorkflowById(workflowId) }
+            val upstream = WorkflowSubscription(observer, subscription, poll)
             when {
-                condition == null -> request.subscribe(observer)
-                asynchronous -> withPollStopCondition(condition) { request.subscribe(observer) }
+                condition == null -> request.subscribe(upstream)
+                asynchronous -> withPollStopCondition(condition) { request.subscribe(upstream) }
                 else -> Observable.defer {
                     if (condition.isStopped()) Observable.never() else request
-                }.subscribeOn(synchronousPollScheduler).subscribe(observer)
+                }.subscribeOn(synchronousPollScheduler).subscribe(upstream)
             }
         }
         return if (asynchronous) AsyncObservable(lookup) else lookup
     }
 }
 
-private class WorkflowPollObserver<T : Any>(
-    downstream: Observer<T>,
-    val condition: PollStopCondition
-) : Observer<T> by downstream
+private class WorkflowSubscription<T : Any>(
+    private val downstream: Observer<T>,
+    private val subscription: SerialDisposable,
+    private val poll: WorkflowPoll?
+) : Observer<T> by downstream {
+    override fun onSubscribe(d: Disposable) {
+        subscription.set(d)
+    }
 
-// Operators such as retry send onSubscribe before subscribing to the lookup.
-// Follow only RxJava's downstream observers, never a separate subscriber to the same source.
-private fun Observer<*>.workflowPoll(): PollStopCondition? =
-    generateSequence(this) { it.downstreamObserver() }
-        .filterIsInstance<WorkflowPollObserver<*>>()
-        .firstOrNull()?.condition
-
-private fun Observer<*>.downstreamObserver(): Observer<*>? {
-    if (!javaClass.name.startsWith("io.reactivex.rxjava3.internal.operators.")) return null
-    val field = generateSequence<Class<*>>(javaClass) { it.superclass }
-        .flatMap { it.declaredFields.asSequence() }
-        .filter { it.name == "downstream" && it.type == Observer::class.java }
-        .firstOrNull { it.trySetAccessible() } ?: return null
-    return field.get(this) as Observer<*>
+    override fun onError(e: Throwable) {
+        if (poll == null) downstream.onError(e) else poll.scoped { downstream.onError(e) }
+    }
 }
 
 internal fun PollStopCondition.matches(request: Request): Boolean {

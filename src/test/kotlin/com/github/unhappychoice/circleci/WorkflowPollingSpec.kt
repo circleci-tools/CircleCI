@@ -38,6 +38,31 @@ object WorkflowPollingSpec : Spek({
         assertEquals(listOf("workflow-id", "workflow-id", null), conditions)
     }
 
+    test("a delayed retry keeps its deadline while a separate subscription in the error callback does not") {
+        val scheduler = TestScheduler()
+        val first = PublishSubject.create<Workflow>()
+        val conditions = mutableListOf<String?>()
+        val service = object : CircleCIAPIClientV2 by MockCircleCIAPIClientV2() {
+            override fun getWorkflowById(workflowId: String) = Observable.defer {
+                conditions.add(pollStopCondition.get()?.workflowId)
+                if (conditions.size == 1) first else Observable.just(workflow("success"))
+            }
+        }
+        val client = PollingV2Client(service, asynchronous = true)
+        val decorated = object : CircleCIAPIClientV2 by client {
+            override fun getWorkflowById(workflowId: String) = client.getWorkflowById(workflowId).retry(1) {
+                client.getWorkflowById(workflowId).test().assertResult(workflow("success"))
+                true
+            }
+        }
+        val result = decorated.waitForWorkflow("workflow-id", 1.seconds, 5.seconds, scheduler, scheduler).test()
+        scheduler.triggerActions()
+        first.onError(IllegalStateException("Retry"))
+        scheduler.triggerActions()
+        result.assertResult(workflow("success"))
+        assertEquals(listOf("workflow-id", null, "workflow-id"), conditions)
+    }
+
     test("a workflow deadline ignores untagged calls, other endpoints and other workflow IDs") {
         val condition = PollStopCondition({ true }, "workflow-id")
         val service = CircleCIAPIClientV2::class.java
