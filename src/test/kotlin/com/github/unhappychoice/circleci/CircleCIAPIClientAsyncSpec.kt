@@ -737,6 +737,61 @@ object CircleCIAPIClientAsyncSpec : Spek({
     }
   }
 
+  test("create can await a queued same-ID lookup after the poll expires") {
+    withSerialIo { io ->
+      val release = CountDownLatch(1)
+      val clock = TestScheduler()
+      val timer = TestScheduler()
+      val logged = TestObserver<Boolean>()
+      MockWebServer().use { server ->
+        server.dispatcher = object : Dispatcher() {
+          override fun dispatch(request: RecordedRequest): MockResponse {
+            if (request.target == "/api/v2/me") {
+              release.await(10, SECONDS)
+              return MockResponse(body = USER_JSON)
+            }
+            return MockResponse(body = """{"id":"workflow-id","status":"success"}""")
+          }
+        }
+        server.start()
+        val api = CircleCIAPIClient.async("test-token", server.url("/api/").toString())
+        api.okHttpV2.dispatcher.maxRequests = 1
+        val client = api.clientV2()
+        val held = client.getMe().test()
+        val decorated = object : CircleCIAPIClientV2 by client {
+          override fun getWorkflowById(workflowId: String) = Observable.create<Workflow> { emitter ->
+            val lookup = client.getWorkflowById(workflowId)
+            logged.onSubscribe(lookup.subscribe(
+              { logged.onNext(emitter.isDisposed) }, logged::onError, logged::onComplete
+            ))
+            awaitIo(io)
+            clock.advanceTimeBy(1, SECONDS)
+            release.countDown()
+            logged.awaitDone(5, SECONDS)
+            emitter.setDisposable(lookup.subscribe(emitter::onNext, emitter::onError, emitter::onComplete))
+          }
+        }
+        try {
+          assertEquals("/api/v2/me", server.takeRequest(5, SECONDS)?.target)
+          val wait = decorated.waitForWorkflow(
+            "workflow-id", 1.seconds, 1.seconds, Schedulers.trampoline(), timer,
+            nanoTime = { clock.now(TimeUnit.NANOSECONDS) }
+          ).test()
+          logged.assertResult(true)
+          timer.advanceTimeBy(1, SECONDS)
+          wait.assertFailure(TimeoutException::class.java)
+          held.awaitDone(5, SECONDS).assertComplete().assertNoErrors()
+          awaitIo(io)
+          assertEquals(2, server.requestCount)
+        } finally {
+          release.countDown()
+          logged.dispose()
+          held.dispose()
+        }
+      }
+    }
+  }
+
   test("reading the poll emitter for logging leaves an independent same-ID lookup eligible") {
     assertIndependentLoggingLookup()
   }

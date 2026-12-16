@@ -121,15 +121,16 @@ private class WorkflowPoll(
     override fun onError(e: Throwable) = downstream.onError(e)
     override fun onComplete() = downstream.onComplete()
 
-    // Indirect subscriptions already have a root, but create may still be
-    // attaching its disposable. Wait for registration only on expiry.
     fun deadline(observer: Observer<*>, subscription: Disposable) =
         PollStopCondition(condition.isStopped, condition.workflowId) { scheduler ->
-            registered.observeOn(scheduler).andThen(Single.fromCallable {
+            val checkDisposal = Single.fromCallable {
                 synchronized(this) { root!!.disposeForAdmission() }
                 // unsubscribeOn marks its observer disposed before scheduling transport disposal.
                 subscription.isDisposed || observer.disposalRequested()
-            })
+            }.subscribeOn(scheduler)
+            // Reentrant admission can run between subscribe and setDisposable.
+            // A queue worker must be able to finish a lookup that create is awaiting.
+            if (currentPoll.get() === this) registered.andThen(checkDisposal) else checkDisposal
         }
 
     fun scoped(action: () -> Unit) = currentPoll.scoped(this, action)
