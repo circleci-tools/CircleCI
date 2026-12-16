@@ -25,8 +25,10 @@ import java.util.concurrent.TimeoutException
 import kotlin.time.Duration.Companion.seconds
 
 object WorkflowPollingSpec : Spek({
-    fun assertIndependentLookup(decorate: (Observable<Workflow>) -> Observable<Workflow>) {
-        val scheduler = TestScheduler()
+    fun assertIndependentLookup(
+        scheduler: TestScheduler = TestScheduler(),
+        decorate: (Observable<Workflow>) -> Observable<Workflow>
+    ) {
         val conditions = mutableListOf<PollStopCondition?>()
         val service = object : CircleCIAPIClientV2 by MockCircleCIAPIClientV2() {
             override fun getWorkflowById(workflowId: String) = Observable.defer {
@@ -67,8 +69,9 @@ object WorkflowPollingSpec : Spek({
         }
     }
 
-    test("a cycle in an independent observer chain stops deadline propagation") {
-        assertIndependentLookup { lookup ->
+    test("a cycle in an independent observer chain stops deadline propagation outside the poll scope") {
+        val scheduler = TestScheduler()
+        assertIndependentLookup(scheduler) { lookup ->
             Observable.defer {
                 val values = mutableListOf<Workflow>()
                 lookup.subscribe(object : DefaultObserver<Workflow>() {
@@ -79,7 +82,7 @@ object WorkflowPollingSpec : Spek({
                 })
                 assertEquals(listOf(workflow("running")), values)
                 Observable.just(workflow("success"))
-            }.retry(1)
+            }.subscribeOn(scheduler)
         }
     }
 
