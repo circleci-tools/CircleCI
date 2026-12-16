@@ -669,19 +669,25 @@ object CircleCIAPIClientAsyncSpec : Spek({
   }
 
   fun assertScheduledCleanup(cleanup: (Disposable) -> Cancellable) {
+    val disposed = CompletableFuture<Thread>()
     assertIndependentWorkflow(
-      beforeCleanup = { it.assertEmpty() },
+      beforeCleanup = { independent ->
+        independent.awaitDone(5, SECONDS).assertValue { it.id == "independent" }.assertComplete().assertNoErrors()
+        assertFalse(disposed.isDone)
+      },
       subscribe = { lookup, independent ->
         Observable.create { emitter ->
           lookup.subscribe(independent)
-          val forwarded = lookup.subscribe(emitter::onNext, emitter::onError, emitter::onComplete)
+          val forwarded = lookup.doOnDispose { disposed.complete(Thread.currentThread()) }
+            .subscribe(emitter::onNext, emitter::onError, emitter::onComplete)
           emitter.setCancellable(cleanup(forwarded))
         }
       }
     ) { it }
+    assertSame(Thread.currentThread(), disposed.get(5, SECONDS))
   }
 
-  test("a custom cancellable defers the independent lookup until scheduled cleanup") {
+  test("an independent lookup completes before custom cancellable cleanup") {
     assertScheduledCleanup { forwarded ->
       object : Cancellable {
         override fun cancel() = forwarded.dispose()
@@ -700,7 +706,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
     assertTrue(extra.isDisposed)
   }
 
-  test("a cancellable bound to a composite waits for scheduled cleanup") {
+  test("an independent lookup completes before composite cancellable cleanup") {
     assertScheduledCleanup { forwarded ->
       val resources: Disposable = CompositeDisposable(forwarded)
       Cancellable(resources::dispose)
