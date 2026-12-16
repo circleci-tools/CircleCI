@@ -135,10 +135,11 @@ private class WorkflowPoll(
     fun scoped(action: () -> Unit) = currentPoll.scoped(this, action)
 }
 
-// hide reports upstream disposal, which can lag behind a downstream unsubscribeOn.
+// hide and map report upstream disposal, which can lag behind a downstream unsubscribeOn.
 // Follow only RxJava's forwarding link, never callbacks that may monitor another lookup.
 private tailrec fun Observer<*>.disposalRequested(): Boolean {
     val downstream = operatorField("ObservableHide\$HideDisposable", Observer::class.java)
+        ?: operatorField("ObservableMap\$MapObserver", Observer::class.java)
     if (downstream != null) return downstream.disposalRequested()
     return this is Disposable && isDisposed
 }
@@ -149,7 +150,9 @@ private fun Disposable.admissionRoot(): Disposable =
 
 private fun <T> Any.operatorField(operator: String, type: Class<T>): T? {
     if (javaClass.name != "io.reactivex.rxjava3.internal.operators.observable.$operator") return null
-    return javaClass.declaredFields.asSequence()
+    // MapObserver inherits its downstream observer from BasicFuseableObserver.
+    return generateSequence<Class<*>>(javaClass) { it.superclass }
+        .flatMap { it.declaredFields.asSequence() }
         .filter { it.type == type }
         .filter { it.trySetAccessible() }
         .map { type.cast(it.get(this)) }

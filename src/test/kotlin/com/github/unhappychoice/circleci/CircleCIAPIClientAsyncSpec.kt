@@ -632,6 +632,10 @@ object CircleCIAPIClientAsyncSpec : Spek({
     assertDelayedDisposal { it.hide() }
   }
 
+  test("map before unsubscribeOn skips the expired lookup while the independent lookup completes") {
+    assertDelayedDisposal { it.map { value -> value } }
+  }
+
   test("a wrapped emitter skips the expired lookup even when unsubscribeOn delays disposal") {
     class Forwarder(private val emitter: ObservableEmitter<Workflow>) {
       fun next(value: Workflow) = emitter.onNext(value)
