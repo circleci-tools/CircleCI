@@ -40,6 +40,11 @@ object WorkflowPollingSpec : Spek({
         assertNull(reference.singleInstanceFieldValue(Any::class.java))
     }
 
+    test("a subscribeOn observer without a separate upstream reference does not expose its scheduled task") {
+        val scheduledTask = AtomicReference(Disposable.empty())
+        assertNull(scheduledTask.subscribeOnUpstream())
+    }
+
     fun assertLookupErrorForwarded(decorate: (Observable<Workflow>) -> Observable<Workflow>) {
         val scheduler = TestScheduler()
         val error = IllegalStateException("Request failed")

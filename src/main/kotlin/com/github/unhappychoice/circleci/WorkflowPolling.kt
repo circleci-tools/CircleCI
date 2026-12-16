@@ -235,13 +235,17 @@ private fun Any.operatorChain(vararg types: Class<*>): Sequence<Any> {
         if (operator !is DisposableLambdaObserver<*> &&
             !operator.javaClass.name.startsWith("io.reactivex.rxjava3.internal.operators.")
         ) return@generateSequence null
-        // SubscribeOnObserver itself holds the scheduled task in a separate reference.
         if (Disposable::class.java in types && operator.javaClass.enclosingClass == ObservableSubscribeOn::class.java) {
-            val upstream = operator.singleInstanceFieldValue(AtomicReference::class.java) as? AtomicReference<*>
-            return@generateSequence upstream?.get() as? Disposable
+            return@generateSequence operator.subscribeOnUpstream()
         }
         operator.singleInstanceFieldValue(*types)
     }.takeWhile(seen::add)
+}
+
+// SubscribeOnObserver itself holds the scheduled task in a separate reference.
+internal fun Any.subscribeOnUpstream(): Disposable? {
+    val upstream = singleInstanceFieldValue(AtomicReference::class.java) as? AtomicReference<*>
+    return upstream?.get() as? Disposable
 }
 
 internal fun Any.singleInstanceFieldValue(vararg types: Class<*>): Any? =
