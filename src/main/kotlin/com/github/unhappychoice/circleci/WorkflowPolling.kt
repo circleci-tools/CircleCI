@@ -119,7 +119,7 @@ private fun CompositeDisposable.children(): List<Disposable> = synchronized(this
     keys.orEmpty().filterIsInstance<Disposable>()
 }
 
-private fun Any.readField(name: String): Any? =
+internal fun Any.readField(name: String): Any? =
     javaClass.declaredFields.firstOrNull { it.name == name }?.readIfAccessible(this)
 
 // RxJava stores upstreams in inherited fields, atomic references and (for zip
@@ -143,7 +143,7 @@ private fun PollStopCondition.emitterDeadline(chain: Sequence<Any>, subscription
     return PollStopCondition({ isStopped() && chain.owns(subscription) }, workflowId)
 }
 
-internal fun Field.readIfAccessible(receiver: Any): Any? =
+private fun Field.readIfAccessible(receiver: Any): Any? =
     if (trySetAccessible()) get(receiver) else null
 
 internal class PollingV2Client(

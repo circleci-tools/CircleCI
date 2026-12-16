@@ -83,19 +83,25 @@ object WorkflowPollingSpec : Spek({
         }
     }
 
-    test("a field in a closed JDK package cannot be read as a downstream target") {
-        val field = Instant::class.java.getDeclaredField("seconds")
-        assertNull(field.readIfAccessible(Instant.EPOCH))
+    test("a field in a closed JDK package cannot be read as an upstream target") {
+        assertNull(Instant.EPOCH.readField("seconds"))
     }
 
-    test("a same-ID lookup stays independent while the poll's serial disposable is empty") {
-        assertIndependentLookup { lookup ->
-            Observable.create { emitter ->
-                emitter.setDisposable(SerialDisposable())
-                lookup.test().assertResult(workflow("running"))
-                emitter.onNext(workflow("success"))
-                emitter.onComplete()
+    test("a missing upstream field is treated as absent") {
+        assertNull(Any().readField("resources"))
+    }
+
+    listOf(SerialDisposable(), CompositeDisposable()).forEach { disposable ->
+        test("a same-ID lookup stays independent while the poll's ${disposable.javaClass.simpleName} is empty") {
+            assertIndependentLookup { lookup ->
+                Observable.create { emitter ->
+                    emitter.setDisposable(disposable)
+                    lookup.test().assertResult(workflow("running"))
+                    emitter.onNext(workflow("success"))
+                    emitter.onComplete()
+                }
             }
+            assertTrue(disposable.isDisposed)
         }
     }
 
