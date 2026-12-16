@@ -14,6 +14,8 @@ import io.reactivex.rxjava3.disposables.SerialDisposable
 import io.reactivex.rxjava3.functions.Consumer
 import io.reactivex.rxjava3.schedulers.Schedulers
 import okhttp3.Request
+import org.reactivestreams.Subscriber
+import org.reactivestreams.Subscription
 import retrofit2.Invocation
 import java.lang.reflect.Field
 import java.lang.reflect.Modifier
@@ -68,6 +70,30 @@ private fun CircleCIAPIClientV2.workflowLookup(workflowId: String, pollingStoppe
 
 private val currentPoll = ThreadLocal<WorkflowPoll>()
 
+// Track only the onSubscribe call that reaches the poll, even when an operator
+// replaces the disposable. A nested lookup gets its own callback.
+private val onForwarded = ThreadLocal<(WorkflowPoll) -> Unit>()
+
+private fun Observer<*>.announce(subscription: Disposable): WorkflowPoll? {
+    var forwarded: WorkflowPoll? = null
+    val poll = currentPoll.get() ?: run {
+        onSubscribe(subscription)
+        return null
+    }
+    onForwarded.scoped({ if (it === poll) forwarded = it }) { onSubscribe(subscription) }
+    return forwarded
+}
+
+private fun <T> ThreadLocal<T>.scoped(value: T, action: () -> Unit) {
+    val previous = get()
+    set(value)
+    try {
+        action()
+    } finally {
+        if (previous == null) remove() else set(previous)
+    }
+}
+
 private class WorkflowPoll(
     val condition: PollStopCondition,
     private val downstream: Observer<in Workflow>
@@ -80,6 +106,7 @@ private class WorkflowPoll(
     }
 
     override fun onSubscribe(d: Disposable) {
+        onForwarded.get()?.invoke(this)
         root = d
         downstream.onSubscribe(d)
     }
@@ -91,26 +118,19 @@ private class WorkflowPoll(
     fun hasEmitter(workflowId: String): Boolean =
         condition.workflowId == workflowId && root?.upstreams()?.any { it is ObservableEmitter<*> } == true
 
-    fun scoped(action: () -> Unit) {
-        val previous = currentPoll.get()
-        currentPoll.set(this)
-        try {
-            action()
-        } finally {
-            if (previous == null) currentPoll.remove() else currentPoll.set(previous)
-        }
-    }
+    fun scoped(action: () -> Unit) = currentPoll.scoped(this, action)
 }
 
-// A disposable may retain unrelated subscriptions for monitoring. Only consider
-// a deadline when the lookup's observer also leads back to the poll.
+// retry and subscribeOn announce their own disposable before the lookup starts.
+// In that case, check both observer forwarding and cancellation ownership.
 private fun Observer<*>.downstreamPoll(): WorkflowPoll? =
     traverse { current ->
         when (current) {
             is Consumer<*> -> current.fields { true }.filterIsInstance<ObservableEmitter<*>>()
             else -> current.fields {
                 Observer::class.java.isAssignableFrom(it) || SingleObserver::class.java.isAssignableFrom(it) ||
-                    MaybeObserver::class.java.isAssignableFrom(it) || it.coordinates(current) ||
+                    MaybeObserver::class.java.isAssignableFrom(it) || Subscriber::class.java.isAssignableFrom(it) ||
+                    it.coordinates(current) ||
                     // serialize() wraps the original emitter that holds the downstream observer.
                     (current is ObservableEmitter<*> && ObservableEmitter::class.java.isAssignableFrom(it))
             }.ifEmpty {
@@ -175,7 +195,8 @@ private fun Any.upstreamFields(): Sequence<Any> = sequence {
     }
     if (this@upstreamFields is AtomicReference<*>) get()?.let { yield(it) }
     yieldAll(this@upstreamFields.fields { type ->
-        Disposable::class.java.isAssignableFrom(type) || type == AtomicReference::class.java ||
+        Disposable::class.java.isAssignableFrom(type) || Subscription::class.java.isAssignableFrom(type) ||
+            type == AtomicReference::class.java ||
             type.isArray && Observer::class.java.isAssignableFrom(type.componentType)
     })
 }
@@ -203,11 +224,11 @@ internal class PollingV2Client(
     override fun getWorkflowById(workflowId: String): Observable<Workflow> {
         val lookup = Observable.unsafeCreate<Workflow> { observer ->
             val subscription = SerialDisposable()
-            val candidate = observer.downstreamPoll()
+            val forwarded = observer.announce(subscription)
+            val candidate = (forwarded ?: observer.downstreamPoll())
                 ?.takeIf { it.condition.workflowId == workflowId }
-            observer.onSubscribe(subscription)
             val chain = candidate?.root?.upstreams()
-            val poll = candidate?.takeIf { chain?.owns(subscription) == true }
+            val poll = candidate?.takeIf { it === forwarded || chain?.owns(subscription) == true }
             val condition = poll?.condition ?: chain?.let { candidate.condition.emitterDeadline(it, subscription) }
             val request = Observable.defer { delegate.getWorkflowById(workflowId) }
             val upstream = WorkflowSubscription(observer, subscription, poll)

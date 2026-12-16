@@ -5,6 +5,7 @@ import com.github.unhappychoice.circleci.v2.response.User
 import com.github.unhappychoice.circleci.v2.response.Workflow
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
+import io.reactivex.rxjava3.core.BackpressureStrategy
 import io.reactivex.rxjava3.core.Observable
 import io.reactivex.rxjava3.core.Observer
 import io.reactivex.rxjava3.core.Scheduler
@@ -671,6 +672,26 @@ object CircleCIAPIClientAsyncSpec : Spek({
         }
       }
     }) { it.retry(1) }
+  }
+
+  test("a buffered Flowable round trip skips only the expired same-ID lookup") {
+    assertIndependentWorkflow { it.toFlowable(BackpressureStrategy.BUFFER).toObservable() }
+  }
+
+  test("retry keeps the deadline through a buffered Flowable round trip") {
+    assertIndependentWorkflow { it.toFlowable(BackpressureStrategy.BUFFER).toObservable().retry(1) }
+  }
+
+  test("onSubscribe forwards the deadline through an opaque cancellation callback") {
+    assertIndependentWorkflow { lookup ->
+      fun <T : Any> wrap(observer: Observer<T>) = object : Observer<T> by observer {
+        override fun onSubscribe(d: Disposable) {
+          val resources = listOf(d)
+          observer.onSubscribe(Disposable.fromAction { resources.forEach(Disposable::dispose) })
+        }
+      }
+      lookup.lift { downstream -> wrap(downstream) }
+    }
   }
 
   test("singleElement keeps the expired poll off the server while the independent same-ID lookup proceeds") {
