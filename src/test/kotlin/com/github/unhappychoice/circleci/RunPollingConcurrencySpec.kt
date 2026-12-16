@@ -3,6 +3,7 @@ package com.github.unhappychoice.circleci
 import com.github.unhappychoice.circleci.v3.response.RunResponse
 import io.reactivex.rxjava3.core.Observable
 import io.reactivex.rxjava3.core.Scheduler
+import io.reactivex.rxjava3.disposables.CompositeDisposable
 import io.reactivex.rxjava3.plugins.RxJavaPlugins
 import io.reactivex.rxjava3.schedulers.Schedulers
 import io.reactivex.rxjava3.schedulers.TestScheduler
@@ -16,6 +17,7 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.spekframework.spek2.Spek
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit.MILLISECONDS
 import java.util.concurrent.TimeUnit.SECONDS
 import java.util.concurrent.TimeoutException
@@ -206,6 +208,70 @@ object RunPollingConcurrencySpec : Spek({
                     releaseOthers.countDown()
                     held.forEach { it.dispose() }
                 }
+            }
+        }
+    }
+
+    test("run and workflow polls share a bounded queue and release cancelled and expired slots") {
+        val releaseFirst = CountDownLatch(1)
+        val releaseOthers = CountDownLatch(1)
+        MockWebServer().use { server ->
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    when {
+                        request.target == "/api/v3/runs/held-0" -> releaseFirst.await(15, SECONDS)
+                        request.target.startsWith("/api/v3/runs/held-") -> releaseOthers.await(15, SECONDS)
+                        request.target.startsWith("/api/v2/workflow/") ->
+                            return MockResponse(body = """{"id":"next","status":"success"}""")
+                    }
+                    return endedRun()
+                }
+            }
+            server.start()
+            val baseUrl = server.url("/api/").toString()
+            val runs = CircleCIAPIClient("test-token", baseUrl).clientV3()
+            val workflows = CircleCIAPIClient("test-token", baseUrl).clientV2()
+            val held = List(SYNCHRONOUS_POLL_LIMIT) { runs.waitForRun("held-$it", 1.minutes, 1.minutes).test() }
+            val timers = TestScheduler()
+            val requests = Schedulers.trampoline()
+            val queued = CompositeDisposable()
+            val disposal = TestScheduler()
+            fun runPoll(id: String) = runs.waitForRun(id, 1.minutes, 1.minutes, requests, timers).test().also(queued::add)
+            fun workflow(id: String) = workflows.waitForWorkflow(id, 1.minutes, 1.minutes, requests, timers).test().also(queued::add)
+            try {
+                repeat(held.size) { assertTrue(server.takeRequest(5, SECONDS) != null) }
+                val disposed = runs.waitForRun("disposed", 1.minutes, 1.minutes, requests, timers, disposal).test()
+                queued.add(disposed)
+                val expired = workflows.waitForWorkflow("expired", 1.minutes, 1.seconds, requests, timers).test()
+                queued.add(expired)
+                val pending = List(PENDING_POLL_LIMIT - 2) { if (it % 2 == 0) runPoll("run-$it") else workflow("wf-$it") }
+                pending.forEach { it.assertEmpty() }
+                runPoll("excess").assertFailure(RejectedExecutionException::class.java)
+                workflow("excess").assertFailure(RejectedExecutionException::class.java)
+                CircleCIAPIClient.async("test-token", baseUrl).clientV3().waitForRun("async", 1.minutes, 5.seconds)
+                    .test().awaitDone(5, SECONDS).assertComplete()
+                assertEquals("/api/v3/runs/async", server.takeRequest(5, SECONDS)?.target)
+
+                disposed.dispose()
+                val next = workflow("next").assertEmpty()
+                runPoll("still-full").assertFailure(RejectedExecutionException::class.java)
+                timers.advanceTimeBy(1, SECONDS)
+                expired.assertFailure(TimeoutException::class.java)
+                val replacement = runPoll("replacement").assertEmpty()
+                workflow("full-again").assertFailure(RejectedExecutionException::class.java)
+
+                pending.forEach { it.dispose() }
+                replacement.dispose()
+                releaseFirst.countDown()
+                next.awaitDone(5, SECONDS).assertComplete()
+                assertEquals("/api/v2/workflow/next", server.takeRequest(5, SECONDS)?.target)
+                assertNull(server.takeRequest(200, MILLISECONDS))
+            } finally {
+                queued.dispose()
+                disposal.triggerActions()
+                releaseFirst.countDown()
+                releaseOthers.countDown()
+                held.forEach { it.awaitDone(5, SECONDS).dispose() }
             }
         }
     }
