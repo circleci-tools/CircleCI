@@ -146,7 +146,7 @@ private class WorkflowPoll(
         // retry announces an empty holder, then replaces its contents on each attempt.
         // Capture the active attempt before disposal clears the holder.
         val retry = root.operatorChain(Disposable::class.java).last() as? SequentialDisposable
-        val disposed = if (retry == null) rootDisposal else trackDisposal(retry.get() ?: return null) ?: rootDisposal
+        val disposed = retry?.let { trackDisposal(it.get() ?: return null) } ?: rootDisposal
         return PollStopCondition(condition.isStopped, condition.workflowId) { scheduler ->
             val checkDisposal = Single.defer {
                 synchronized(this) { root.dispose() }
