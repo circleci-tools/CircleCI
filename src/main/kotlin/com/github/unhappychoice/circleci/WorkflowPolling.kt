@@ -89,7 +89,10 @@ private fun Observer<*>.subscribeWorkflow(workflowId: String, subscription: Disp
 private fun Disposable.upstreamDisposable(): Disposable? {
     if (!javaClass.name.startsWith("io.reactivex.rxjava3.internal.")) return null
     if (this is AtomicReference<*>) return get() as? Disposable
-    val upstream = javaClass.declaredFields.singleOrNull { it.type == Disposable::class.java }
+    val upstream = generateSequence<Class<*>>(javaClass) { it.superclass }
+        .takeWhile { it.name.startsWith("io.reactivex.rxjava3.internal.") }
+        .flatMap { it.declaredFields.asSequence() }
+        .singleOrNull { it.type == Disposable::class.java }
     return upstream?.readIfAccessible(this) as? Disposable
 }
 

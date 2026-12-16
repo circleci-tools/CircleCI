@@ -575,6 +575,10 @@ object CircleCIAPIClientAsyncSpec : Spek({
     assertIndependentWorkflow { it.retry(1) }
   }
 
+  test("map after retry keeps the expired poll off the server while the independent same-ID lookup proceeds") {
+    assertIndependentWorkflow { it.retry(1).map { workflow -> workflow } }
+  }
+
   test("retry around the entire decorator leaves the independent same-ID subscription eligible") {
     assertIndependentWorkflow(decorate = { it.retry(1) }) { it }
   }
