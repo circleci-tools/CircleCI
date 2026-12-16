@@ -10,12 +10,8 @@ import io.reactivex.rxjava3.disposables.SerialDisposable
 import io.reactivex.rxjava3.schedulers.Schedulers
 import okhttp3.Request
 import retrofit2.Invocation
-import java.lang.reflect.Field
-import java.lang.reflect.Modifier
-import java.util.IdentityHashMap
 import java.util.concurrent.TimeUnit.NANOSECONDS
 import java.util.concurrent.TimeoutException
-import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Duration
 
 /**
@@ -57,14 +53,19 @@ private fun CircleCIAPIClientV2.workflowLookup(workflowId: String, pollingStoppe
     getWorkflowById(workflowId).let { lookup ->
         Observable.unsafeCreate { observer ->
             val poll = WorkflowPoll(PollStopCondition(pollingStopped, workflowId))
-            poll.scoped { lookup.doOnSubscribe { poll.forwarded = it }.subscribe(observer) }
+            poll.subscribe(lookup, observer)
         }
     }
 
 private val currentPoll = ThreadLocal<WorkflowPoll>()
 
 private class WorkflowPoll(val condition: PollStopCondition) {
-    var forwarded: Disposable? = null
+    var announced = false
+        private set
+
+    fun subscribe(lookup: Observable<Workflow>, observer: Observer<in Workflow>) {
+        scoped { lookup.doOnSubscribe { announced = true }.subscribe(observer) }
+    }
 
     fun scoped(action: () -> Unit) {
         val previous = currentPoll.get()
@@ -79,59 +80,25 @@ private class WorkflowPoll(val condition: PollStopCondition) {
 
 private fun Observer<*>.subscribeWorkflow(workflowId: String, subscription: Disposable): WorkflowPoll? {
     val poll = currentPoll.get()?.takeIf { it.condition.workflowId == workflowId }
-    val announced = poll?.forwarded
+    val alreadyAnnounced = poll?.announced == true
     onSubscribe(subscription)
-    if (announced == null) return poll?.takeIf { it.forwarded != null }
-    return poll.takeIf { announced.forwards(subscription) }
+    return poll?.takeIf { it.announced && (!alreadyAnnounced || isOperatorSubscription()) }
 }
 
-private fun Disposable.forwards(subscription: Disposable): Boolean {
-    val visited = IdentityHashMap<Disposable, Boolean>()
-    val pending = ArrayDeque<Disposable>()
-    pending.add(this)
-    while (pending.isNotEmpty()) {
-        val current = pending.removeLast()
-        if (current === subscription) return true
-        if (visited.put(current, true) == null) pending.addAll(current.upstreamDisposables())
-    }
-    return false
-}
+// Operators such as retry announce a disposable before subscribing to their source.
+// A separate subscribe() from a decorator callback starts a new chain within the same scope.
+private val subscriptionStack = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE)
 
-// subscribeOn stores the scheduled task in the inherited reference and the subscription in a separate field.
-private fun Disposable.upstreamDisposables(): List<Disposable> {
-    val referenced = (this as? AtomicReference<*>)?.get() as? Disposable
-    return listOfNotNull(referenced) + generateSequence<Class<*>>(javaClass) { it.superclass }
-        .takeWhile { Disposable::class.java.isAssignableFrom(it) }
-        .flatMap { it.declaredFields.asSequence() }
-        .filterNot { Modifier.isStatic(it.modifiers) }
-        .flatMap { it.subscriptions(this) }
+private fun isOperatorSubscription(): Boolean = subscriptionStack.walk { frames ->
+    frames.iterator().asSequence()
+        .map { it.declaringClass }
+        .takeWhile { it != WorkflowPoll::class.java }
+        .zipWithNext()
+        .all { (callee, caller) ->
+            callee != Observable::class.java || Observable::class.java.isAssignableFrom(caller) ||
+                caller.name.startsWith("io.reactivex.rxjava3.")
+        }
 }
-
-internal fun Field.subscriptions(receiver: Disposable): List<Disposable> = when (type) {
-    Disposable::class.java -> listOfNotNull(readIfAccessible(receiver) as? Disposable)
-    AtomicReference::class.java -> when (val value = (readIfAccessible(receiver) as? AtomicReference<*>)?.get()) {
-        is Disposable -> listOf(value)
-        is Array<*> -> value.mapNotNull { (it as? AtomicReference<*>)?.get() as? Disposable }
-        else -> emptyList()
-    }
-    else -> observerSubscriptions(receiver)
-}
-
-// ZipCoordinator stores its observers directly in an array, each with an atomic upstream.
-private fun Field.observerSubscriptions(receiver: Disposable): List<Disposable> {
-    val component = type.componentType ?: return emptyList()
-    if (!Observer::class.java.isAssignableFrom(component)) return emptyList()
-    val upstream = component.declaredFields.firstOrNull {
-        it.name == "upstream" && it.type == AtomicReference::class.java && !Modifier.isStatic(it.modifiers)
-    } ?: return emptyList()
-    val observers = readIfAccessible(receiver) as? Array<*> ?: return emptyList()
-    return observers.filterNotNull().mapNotNull {
-        (upstream.readIfAccessible(it) as? AtomicReference<*>)?.get() as? Disposable
-    }
-}
-
-internal fun Field.readIfAccessible(receiver: Any): Any? =
-    if (trySetAccessible()) get(receiver) else null
 
 internal class PollingV2Client(
     private val delegate: CircleCIAPIClientV2,

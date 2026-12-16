@@ -2,9 +2,6 @@ package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v2.response.Workflow
 import io.reactivex.rxjava3.core.Observable
-import io.reactivex.rxjava3.core.Observer
-import io.reactivex.rxjava3.disposables.Disposable
-import io.reactivex.rxjava3.observers.TestObserver
 import io.reactivex.rxjava3.schedulers.TestScheduler
 import io.reactivex.rxjava3.subjects.PublishSubject
 import okhttp3.Request
@@ -16,56 +13,9 @@ import org.spekframework.spek2.Spek
 import retrofit2.Invocation
 import java.util.concurrent.TimeUnit.SECONDS
 import java.util.concurrent.TimeoutException
-import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Duration.Companion.seconds
 
 object WorkflowPollingSpec : Spek({
-    test("an inaccessible field ends the upstream search without exposing its value") {
-        val reference = AtomicReference("hidden")
-        val field = reference.javaClass.getDeclaredField("value")
-        assertNull(field.readIfAccessible(reference))
-    }
-
-    test("upstream discovery ignores missing subscriptions and unrelated atomic values") {
-        val receiver = object : Disposable by Disposable.empty() {
-            val upstream: Disposable? = null
-            var observers: AtomicReference<Any>? = null
-        }
-        val upstream = receiver.javaClass.getDeclaredField("upstream")
-        val observers = receiver.javaClass.getDeclaredField("observers")
-        assertTrue(upstream.subscriptions(receiver).isEmpty())
-        assertTrue(observers.subscriptions(receiver).isEmpty())
-
-        receiver.observers = AtomicReference("unrelated")
-        assertTrue(observers.subscriptions(receiver).isEmpty())
-        val active = Disposable.empty()
-        receiver.observers = AtomicReference(arrayOf(null, AtomicReference<Disposable>(), AtomicReference(active)))
-        assertEquals(listOf(active), observers.subscriptions(receiver))
-    }
-
-    test("upstream discovery ignores unrelated arrays and observers without an instance atomic upstream") {
-        val receiver = object : Disposable by Disposable.empty() {
-            val values = arrayOf(Disposable.empty())
-            val direct = arrayOf(DirectObserver())
-            val shared = arrayOf(SharedObserver())
-        }
-        listOf("values", "direct", "shared").forEach { name ->
-            assertTrue(receiver.javaClass.getDeclaredField(name).subscriptions(receiver).isEmpty(), name)
-        }
-    }
-
-    test("upstream discovery returns only active subscriptions from a partially initialized observer array") {
-        val receiver = object : Disposable by Disposable.empty() {
-            var observers: Array<AtomicObserver?>? = null
-        }
-        val field = receiver.javaClass.getDeclaredField("observers")
-        assertTrue(field.subscriptions(receiver).isEmpty())
-
-        val active = Disposable.empty()
-        receiver.observers = arrayOf(null, AtomicObserver(null), AtomicObserver(AtomicReference(active)))
-        assertEquals(listOf(active), field.subscriptions(receiver))
-    }
-
     fun assertIndependentLookup(decorate: (Observable<Workflow>) -> Observable<Workflow>) {
         val scheduler = TestScheduler()
         val conditions = mutableListOf<PollStopCondition?>()
@@ -85,7 +35,16 @@ object WorkflowPollingSpec : Spek({
         assertNull(conditions.single())
     }
 
-    test("a same-ID lookup inside a map with no declared upstream stays independent") {
+    test("an independent same-ID subscription can have its own retry operator") {
+        assertIndependentLookup { lookup ->
+            Observable.defer {
+                lookup.retry(1).test().assertResult(workflow("running"))
+                Observable.just(workflow("success"))
+            }.retry(1)
+        }
+    }
+
+    test("a same-ID lookup inside a map stays independent") {
         assertIndependentLookup { lookup ->
             Observable.just(workflow("success")).map {
                 lookup.test().assertResult(workflow("running"))
@@ -242,18 +201,6 @@ object WorkflowPollingSpec : Spek({
         assertEquals(1, client.requestedIds.size)
     }
 })
-
-private class AtomicObserver(val upstream: AtomicReference<Disposable>?) : Observer<Workflow> by TestObserver<Workflow>()
-
-private class DirectObserver : Observer<Workflow> by TestObserver<Workflow>() {
-    val upstream = Disposable.empty()
-}
-
-private class SharedObserver : Observer<Workflow> by TestObserver<Workflow>() {
-    companion object {
-        val upstream = AtomicReference(Disposable.empty())
-    }
-}
 
 private class WorkflowPollingClient(vararg responses: Observable<Workflow>) :
     CircleCIAPIClientV2 by MockCircleCIAPIClientV2() {
