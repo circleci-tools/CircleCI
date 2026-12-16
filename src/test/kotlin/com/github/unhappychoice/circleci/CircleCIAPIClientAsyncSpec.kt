@@ -12,6 +12,7 @@ import io.reactivex.rxjava3.core.Observer
 import io.reactivex.rxjava3.core.Scheduler
 import io.reactivex.rxjava3.disposables.CompositeDisposable
 import io.reactivex.rxjava3.disposables.Disposable
+import io.reactivex.rxjava3.disposables.SerialDisposable
 import io.reactivex.rxjava3.functions.Cancellable
 import io.reactivex.rxjava3.internal.disposables.CancellableDisposable
 import io.reactivex.rxjava3.internal.observers.LambdaObserver
@@ -849,6 +850,25 @@ object CircleCIAPIClientAsyncSpec : Spek({
         override fun cancel() = forwarded.dispose()
       }
     }
+  }
+
+  test("a cancellable monitoring an independent lookup disposes only the serially held poll") {
+    val monitored = CompletableFuture<Boolean>()
+    assertIndependentWorkflow(
+      beforeCleanup = { it.assertEmpty() },
+      subscribe = { lookup, independent ->
+        Observable.create { emitter ->
+          val observed = lookup.subscribe(independent::onNext, independent::onError, independent::onComplete)
+          independent.onSubscribe(observed)
+          val poll = SerialDisposable(lookup.subscribe(emitter::onNext, emitter::onError, emitter::onComplete))
+          emitter.setCancellable {
+            monitored.complete(observed.isDisposed)
+            poll.dispose()
+          }
+        }
+      }
+    ) { it }
+    assertFalse(monitored.get(5, SECONDS))
   }
 
   test("a static observer on a cancellable does not obscure the forwarded lookup") {

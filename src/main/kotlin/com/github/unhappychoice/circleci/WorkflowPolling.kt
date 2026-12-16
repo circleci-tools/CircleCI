@@ -211,8 +211,10 @@ private fun CancellableDisposable.boundObserver(): LambdaObserver<*>? {
         .filter { it.trySetAccessible() }
         .mapNotNull { it.get(callback) }
         .flatMap { if (it is CompositeDisposable) it.resourcesSnapshot() else sequenceOf(it) }
-        .filterIsInstance<LambdaObserver<*>>()
-        .singleOrNull()
+        // A serial holder can own the poll while the callback only monitors a captured observer.
+        // Wait for scheduled disposal instead of guessing which subscription it will cancel.
+        .filter { it is LambdaObserver<*> || it is SerialDisposable }
+        .singleOrNull() as? LambdaObserver<*>
 }
 
 private fun CompositeDisposable.resourcesSnapshot(): Sequence<*> = synchronized(this) {
