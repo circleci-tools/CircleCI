@@ -142,12 +142,11 @@ private class ForwardingPath(
 
     fun acceptedSubscription(): Boolean = emitter != null || upstream?.get() !== previous
 
-    fun through(observer: Any, downstream: Any): ForwardingPath {
-        val slot = observer.upstreamSlot()
+    fun through(observer: Any, slot: AtomicReference<*>?, ownsSubscription: Boolean): ForwardingPath {
         // An inner operator may already own the outer operator's subscription.
         val next = when {
             previous === observer || previous === slot && slot != null -> slot
-            upstream == null && slot != null && downstream.ownsSubscription(observer, slot) -> slot
+            upstream == null && ownsSubscription -> slot
             else -> upstream
         }
         val target = forwarded ?: if (emitter != null && observer is Observer<*>) observer as? Disposable else null
@@ -182,9 +181,13 @@ private fun Observer<*>.forwardingPath(): ForwardingPath? {
             if (current !== poll.root && references.none { it === poll.root }) return null
             return ForwardingPath(poll, current.emitter(), current.upstreamSlot())
         }
-        return references.filter { it.isDownstream() }.firstNotNullOfOrNull { downstream ->
-            find(downstream)?.through(current, downstream)
+        // concatMap sends values to a serialized observer but its parent owns the inner subscription.
+        val slot = current.upstreamSlot()
+        val (owners, others) = references.filter { it.isDownstream() }.partition {
+            slot != null && it.ownsSubscription(current, slot)
         }
+        return owners.firstNotNullOfOrNull { find(it)?.through(current, slot, ownsSubscription = true) }
+            ?: others.firstNotNullOfOrNull { find(it)?.through(current, slot, ownsSubscription = false) }
     }
     return find(this)
 }

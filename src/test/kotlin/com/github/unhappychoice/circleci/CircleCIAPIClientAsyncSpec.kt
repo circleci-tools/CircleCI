@@ -890,6 +890,10 @@ object CircleCIAPIClientAsyncSpec : Spek({
     }
   }
 
+  test("concatMap keeps the expired inner lookup off the server while the independent same-ID lookup proceeds") {
+    assertIndependentWorkflow { lookup -> Observable.just(1).hide().concatMap { lookup } }
+  }
+
   test("switchMap keeps the expired inner lookup off the server while the independent same-ID lookup proceeds") {
     assertIndependentWorkflow { lookup -> Observable.just(Unit).hide().switchMap { lookup } }
   }
