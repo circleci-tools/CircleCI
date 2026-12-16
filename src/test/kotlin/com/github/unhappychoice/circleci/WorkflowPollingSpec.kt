@@ -7,6 +7,7 @@ import io.reactivex.rxjava3.core.Observer
 import io.reactivex.rxjava3.disposables.CompositeDisposable
 import io.reactivex.rxjava3.disposables.Disposable
 import io.reactivex.rxjava3.disposables.SerialDisposable
+import io.reactivex.rxjava3.internal.operators.observable.ObservableMap
 import io.reactivex.rxjava3.internal.operators.observable.ObservableUnsubscribeOn
 import io.reactivex.rxjava3.observers.DefaultObserver
 import io.reactivex.rxjava3.observers.TestObserver
@@ -38,15 +39,22 @@ object WorkflowPollingSpec : Spek({
         assertNull(reference.singleInstanceFieldValue(Any::class.java))
     }
 
-    test("an unsubscribeOn lookup still forwards errors when its scheduler is unavailable") {
+    fun assertLookupErrorForwarded(decorate: (Observable<Workflow>) -> Observable<Workflow>) {
         val scheduler = TestScheduler()
         val error = IllegalStateException("Request failed")
-        val lookup = ObservableUnsubscribeOn(Observable.error<Workflow>(error), null)
-        val client = WorkflowPollingClient(lookup)
+        val client = WorkflowPollingClient(decorate(Observable.error(error)))
         val result = client.waitForWorkflow("workflow-id", 1.seconds, 5.seconds, scheduler, scheduler).test()
         scheduler.triggerActions()
         result.assertError(error)
         assertEquals(listOf("workflow-id"), client.requestedIds)
+    }
+
+    test("an unsubscribeOn lookup still forwards errors when its scheduler is unavailable") {
+        assertLookupErrorForwarded { ObservableUnsubscribeOn(it, null) }
+    }
+
+    test("a mapped lookup still forwards errors when its mapper is unavailable") {
+        assertLookupErrorForwarded { ObservableMap(it, null) }
     }
 
     test("a map after unsubscribeOn keeps its original workflow transformation") {
