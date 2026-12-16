@@ -462,7 +462,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
     }
   }
 
-  test("a queued workflow deadline leaves an independent same-ID decorator subscription eligible") {
+  fun assertIndependentWorkflow(retry: Boolean) {
     withSerialIo { io ->
       val releaseResponse = CountDownLatch(1)
       val subscriptions = CompositeDisposable()
@@ -505,7 +505,8 @@ object CircleCIAPIClientAsyncSpec : Spek({
                 response.use { untaggedResponse.complete(it.code) }
               }
             })
-            lookup.unsubscribeOn(cancellation)
+            val forwarded = if (retry) lookup.retry(1) else lookup
+            forwarded.unsubscribeOn(cancellation)
           }.also { delegate.getMe().subscribe(eager) }
         }
 
@@ -547,6 +548,14 @@ object CircleCIAPIClientAsyncSpec : Spek({
         }
       }
     }
+  }
+
+  test("a queued workflow deadline leaves an independent same-ID decorator subscription eligible") {
+    assertIndependentWorkflow(retry = false)
+  }
+
+  test("retry announces its subscription early but only the independent same-ID lookup reaches the server") {
+    assertIndependentWorkflow(retry = true)
   }
 
   test("blocked success callbacks leave room for another async request") {

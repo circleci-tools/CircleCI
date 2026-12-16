@@ -4,15 +4,54 @@ import com.github.unhappychoice.circleci.v2.response.Workflow
 import io.reactivex.rxjava3.core.Observable
 import io.reactivex.rxjava3.schedulers.TestScheduler
 import io.reactivex.rxjava3.subjects.PublishSubject
+import okhttp3.Request
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.spekframework.spek2.Spek
+import retrofit2.Invocation
 import java.util.concurrent.TimeUnit.SECONDS
 import java.util.concurrent.TimeoutException
 import kotlin.time.Duration.Companion.seconds
 
 object WorkflowPollingSpec : Spek({
+    test("retry preserves the poll on each attempt and leaves a redirected lookup independent") {
+        val scheduler = TestScheduler()
+        val conditions = mutableListOf<String?>()
+        val service = object : CircleCIAPIClientV2 by MockCircleCIAPIClientV2() {
+            override fun getWorkflowById(workflowId: String) = Observable.defer {
+                conditions.add(pollStopCondition.get()?.workflowId)
+                if (conditions.size == 1) Observable.error(IllegalStateException("Retry"))
+                else Observable.just(workflow("success"))
+            }
+        }
+        val client = PollingV2Client(service, asynchronous = true)
+        val decorated = object : CircleCIAPIClientV2 by client {
+            override fun getWorkflowById(workflowId: String) =
+                client.getWorkflowById(workflowId.lowercase()).retry(1)
+        }
+        listOf("workflow-id", "WORKFLOW-ID").forEach { id ->
+            val result = decorated.waitForWorkflow(id, 1.seconds, 5.seconds, scheduler, scheduler).test()
+            scheduler.triggerActions()
+            result.assertResult(workflow("success"))
+        }
+        assertEquals(listOf("workflow-id", "workflow-id", null), conditions)
+    }
+
+    test("a workflow deadline ignores untagged calls, other endpoints and other workflow IDs") {
+        val condition = PollStopCondition({ true }, "workflow-id")
+        val service = CircleCIAPIClientV2::class.java
+        val client = MockCircleCIAPIClientV2()
+        val request = Request.Builder().url("https://localhost/").build()
+        val user = Invocation.of(service, client, service.getMethod("getMe"), emptyList<Any>())
+        val lookup = service.getMethod("getWorkflowById", String::class.java)
+        val workflow = Invocation.of(service, client, lookup, listOf("other"))
+        assertFalse(condition.matches(request))
+        listOf(user, workflow).forEach { invocation ->
+            assertFalse(condition.matches(request.newBuilder().tag(Invocation::class.java, invocation).build()))
+        }
+    }
+
     test("waits for each request to complete and polls through nonterminal statuses") {
         val scheduler = TestScheduler()
         val first = PublishSubject.create<Workflow>()
