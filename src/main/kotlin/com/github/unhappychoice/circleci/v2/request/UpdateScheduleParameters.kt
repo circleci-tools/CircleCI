@@ -24,6 +24,10 @@ data class UpdateScheduleParameters(
     @SerializedName("attribution-actor") val attributionActor: ScheduleAttributionActor? = null,
     @Transient val clearDescription: Boolean = false
 ) {
+    init {
+        parameters?.let(::requireScheduleRef)
+    }
+
     @Deprecated("Retained for JVM binary compatibility", level = DeprecationLevel.HIDDEN)
     constructor(
         name: String? = null,
