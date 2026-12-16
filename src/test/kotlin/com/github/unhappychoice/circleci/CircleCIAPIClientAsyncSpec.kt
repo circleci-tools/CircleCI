@@ -583,6 +583,10 @@ object CircleCIAPIClientAsyncSpec : Spek({
     assertIndependentWorkflow(decorate = { it.retry(1) }) { it }
   }
 
+  test("flatMap keeps the expired inner lookup off the server while the independent same-ID lookup proceeds") {
+    assertIndependentWorkflow { lookup -> Observable.just(Unit).hide().flatMap { lookup } }
+  }
+
   test("a custom observer forwards the deadline only to the polled subscription") {
     assertIndependentWorkflow { lookup ->
       fun <T : Any> wrap(observer: Observer<T>) = object : Observer<T> by observer {}

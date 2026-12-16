@@ -11,6 +11,8 @@ import io.reactivex.rxjava3.schedulers.Schedulers
 import okhttp3.Request
 import retrofit2.Invocation
 import java.lang.reflect.Field
+import java.lang.reflect.Modifier
+import java.util.IdentityHashMap
 import java.util.concurrent.TimeUnit.NANOSECONDS
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicReference
@@ -80,20 +82,40 @@ private fun Observer<*>.subscribeWorkflow(workflowId: String, subscription: Disp
     val announced = poll?.forwarded
     onSubscribe(subscription)
     if (announced == null) return poll?.takeIf { it.forwarded != null }
-    val chain = generateSequence(announced) { it.upstreamDisposable() }
-    return poll.takeIf { chain.any { it === subscription } }
+    return poll.takeIf { announced.forwards(subscription) }
 }
 
-// retry announces a replaceable disposable before subscribing to each attempt.
-// Operators such as unsubscribeOn can wrap it without a public upstream accessor.
-private fun Disposable.upstreamDisposable(): Disposable? {
-    if (!javaClass.name.startsWith("io.reactivex.rxjava3.internal.")) return null
-    if (this is AtomicReference<*>) return get() as? Disposable
-    val upstream = generateSequence<Class<*>>(javaClass) { it.superclass }
+private fun Disposable.forwards(subscription: Disposable): Boolean {
+    val visited = IdentityHashMap<Disposable, Boolean>()
+    val pending = ArrayDeque<Disposable>()
+    pending.add(this)
+    while (pending.isNotEmpty()) {
+        val current = pending.removeLast()
+        if (current === subscription) return true
+        if (visited.put(current, true) == null) pending.addAll(current.upstreamDisposables())
+    }
+    return false
+}
+
+// retry replaces its upstream, while flatMap tracks active inner observers in an atomic array.
+private fun Disposable.upstreamDisposables(): List<Disposable> {
+    if (!javaClass.name.startsWith("io.reactivex.rxjava3.internal.")) return emptyList()
+    if (this is AtomicReference<*>) return listOfNotNull(get() as? Disposable)
+    return generateSequence<Class<*>>(javaClass) { it.superclass }
         .takeWhile { it.name.startsWith("io.reactivex.rxjava3.internal.") }
         .flatMap { it.declaredFields.asSequence() }
-        .singleOrNull { it.type == Disposable::class.java }
-    return upstream?.readIfAccessible(this) as? Disposable
+        .filterNot { Modifier.isStatic(it.modifiers) }
+        .flatMap { it.subscriptions(this) }
+        .toList()
+}
+
+private fun Field.subscriptions(receiver: Disposable): List<Disposable> = when (type) {
+    Disposable::class.java -> listOfNotNull(readIfAccessible(receiver) as? Disposable)
+    AtomicReference::class.java -> {
+        val inners = (readIfAccessible(receiver) as? AtomicReference<*>)?.get() as? Array<*>
+        inners?.mapNotNull { (it as? AtomicReference<*>)?.get() as? Disposable }.orEmpty()
+    }
+    else -> emptyList()
 }
 
 internal fun Field.readIfAccessible(receiver: Any): Any? =
