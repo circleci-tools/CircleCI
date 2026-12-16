@@ -99,6 +99,7 @@ private fun Any.upstreams(): Sequence<Any> = sequence {
         if (visited.put(current, true) != null) continue
         yield(current)
         when (current) {
+            is CompositeDisposable -> pending.addAll(current.children())
             is SerialDisposable -> current.get()?.let(pending::add)
             is Array<*> -> current.filterNotNullTo(pending)
             else -> {
@@ -109,16 +110,17 @@ private fun Any.upstreams(): Sequence<Any> = sequence {
     }
 }
 
-private fun Sequence<Any>.owns(subscription: Disposable): Boolean = any { upstream ->
-    upstream === subscription || upstream is CompositeDisposable && upstream.containsSubscription(subscription)
+private fun Sequence<Any>.owns(subscription: Disposable): Boolean = any { it === subscription }
+
+// RxJava exposes no iterator. Snapshot the OpenHashSet under the composite's
+// lock so clear/dispose cannot race the copy, then traverse each child unlocked.
+private fun CompositeDisposable.children(): List<Disposable> = synchronized(this) {
+    val keys = readField("resources")?.readField("keys") as? Array<*>
+    keys.orEmpty().filterIsInstance<Disposable>()
 }
 
-// CompositeDisposable has no membership query. delete leaves the child active,
-// and holding the composite's lock prevents clear or dispose between the two calls.
-private fun CompositeDisposable.containsSubscription(subscription: Disposable): Boolean = synchronized(this) {
-    if (!delete(subscription)) return@synchronized false
-    add(subscription)
-}
+private fun Any.readField(name: String): Any? =
+    javaClass.declaredFields.firstOrNull { it.name == name }?.readIfAccessible(this)
 
 // RxJava stores upstreams in inherited fields, atomic references and (for zip
 // and flatMap) arrays of inner observers. Custom disposables may delegate disposal.

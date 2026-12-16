@@ -661,26 +661,26 @@ object CircleCIAPIClientAsyncSpec : Spek({
     }
   }
 
-  test("retry preserves the queued deadline through a composite disposable") {
-    assertRetryForwarding { lookup ->
-      fun <T : Any> wrap(observer: Observer<T>) = object : Observer<T> by observer {
-        override fun onSubscribe(d: Disposable) {
-          observer.onSubscribe(CompositeDisposable(d))
-        }
-      }
-      lookup.lift { downstream -> wrap(downstream) }
-    }
-  }
-
-  fun assertDisposalCallback(forward: (Disposable) -> Disposable) {
+  fun assertDisposalCallback(
+    decorate: (Observable<Workflow>) -> Observable<Workflow> = { it },
+    forward: (Disposable) -> Disposable
+  ) {
     assertRetryForwarding { lookup ->
       fun <T : Any> wrap(observer: Observer<T>) = object : Observer<T> by observer {
         override fun onSubscribe(d: Disposable) {
           observer.onSubscribe(forward(d))
         }
       }
-      lookup.lift { downstream -> wrap(downstream) }
+      decorate(lookup).lift { downstream -> wrap(downstream) }
     }
+  }
+
+  test("retry preserves the queued deadline through a composite disposable") {
+    assertDisposalCallback { d -> CompositeDisposable(d) }
+  }
+
+  test("retry preserves the queued deadline through a hidden subscription in a composite disposable") {
+    assertDisposalCallback({ it.hide() }) { d -> CompositeDisposable(d) }
   }
 
   test("retry preserves the queued deadline through an action that disposes the upstream") {
