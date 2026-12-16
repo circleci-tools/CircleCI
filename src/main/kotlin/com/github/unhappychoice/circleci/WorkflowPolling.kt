@@ -218,7 +218,7 @@ private fun CompositeDisposable.resourcesSnapshot(): Sequence<*> = synchronized(
     resources?.keys()?.copyOf()?.asSequence() ?: emptySequence<Any>()
 }
 
-private fun Observer<*>.downstreamChain() = operatorChain(Observer::class.java, Subscriber::class.java)
+private fun Any.downstreamChain() = operatorChain(Observer::class.java, Subscriber::class.java)
 
 // A downstream unsubscribeOn can be disposed while its upstream still reports active.
 private fun Observer<*>.disposalRequested(): Boolean =
@@ -281,8 +281,9 @@ internal class PollingV2Client(
                         }
                     }
                 }.subscribe(upstream)
+                // Coordinators such as zipWith expose the poll downstream without implementing Observer.
                 !direct && root !is ObservableEmitter<*> && root !is Observer<*> &&
-                    replacement !is Disposable -> request.subscribe(upstream)
+                    replacement !is Disposable && root?.downstreamChain()?.last() !== candidate -> request.subscribe(upstream)
                 else -> {
                     Observable.defer {
                         if (!condition.isStopped()) request

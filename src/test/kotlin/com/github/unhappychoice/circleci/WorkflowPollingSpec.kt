@@ -431,6 +431,13 @@ object WorkflowPollingSpec : Spek({
         assertSynchronousLookup(TestScheduler(), decorate = { it.hide() }, subscribeIndependent = ::monitorEmitter)
     }
 
+    test("zipWith queues synchronous lookups and skips only the expired forwarded subscription") {
+        assertSynchronousLookup(
+            decorate = { it.zipWith(Observable.just(Unit)) { workflow, _ -> workflow } },
+            subscribeIndependent = ::monitorEmitter
+        )
+    }
+
     test("retry around a synchronous decorator preserves the forwarded deadline") {
         assertSynchronousLookup(TestScheduler(), decorate = { it.retry(1) }, subscribeIndependent = ::monitorEmitter)
     }
