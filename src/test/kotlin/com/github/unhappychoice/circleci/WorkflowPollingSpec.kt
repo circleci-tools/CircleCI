@@ -2,6 +2,7 @@ package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v2.response.Workflow
 import io.reactivex.rxjava3.core.Observable
+import io.reactivex.rxjava3.disposables.Disposable
 import io.reactivex.rxjava3.schedulers.TestScheduler
 import io.reactivex.rxjava3.subjects.PublishSubject
 import okhttp3.Request
@@ -23,7 +24,24 @@ object WorkflowPollingSpec : Spek({
         assertNull(field.readIfAccessible(reference))
     }
 
-    test("a same-ID lookup inside a map with no declared upstream stays independent") {
+    test("upstream discovery ignores missing subscriptions and unrelated atomic values") {
+        val receiver = object : Disposable by Disposable.empty() {
+            val upstream: Disposable? = null
+            var observers: AtomicReference<Any>? = null
+        }
+        val upstream = receiver.javaClass.getDeclaredField("upstream")
+        val observers = receiver.javaClass.getDeclaredField("observers")
+        assertTrue(upstream.subscriptions(receiver).isEmpty())
+        assertTrue(observers.subscriptions(receiver).isEmpty())
+
+        receiver.observers = AtomicReference("unrelated")
+        assertTrue(observers.subscriptions(receiver).isEmpty())
+        val active = Disposable.empty()
+        receiver.observers = AtomicReference(arrayOf(null, AtomicReference<Disposable>(), AtomicReference(active)))
+        assertEquals(listOf(active), observers.subscriptions(receiver))
+    }
+
+    fun assertIndependentLookup(decorate: (Observable<Workflow>) -> Observable<Workflow>) {
         val scheduler = TestScheduler()
         val conditions = mutableListOf<PollStopCondition?>()
         val service = object : CircleCIAPIClientV2 by MockCircleCIAPIClientV2() {
@@ -34,15 +52,32 @@ object WorkflowPollingSpec : Spek({
         }
         val client = PollingV2Client(service, asynchronous = true)
         val decorated = object : CircleCIAPIClientV2 by client {
-            override fun getWorkflowById(workflowId: String) = Observable.just(workflow("success")).map {
-                client.getWorkflowById(workflowId).test().assertResult(workflow("running"))
-                it
-            }
+            override fun getWorkflowById(workflowId: String) = decorate(client.getWorkflowById(workflowId))
         }
         val result = decorated.waitForWorkflow("workflow-id", 1.seconds, 5.seconds, scheduler, scheduler).test()
         scheduler.triggerActions()
         result.assertResult(workflow("success"))
         assertNull(conditions.single())
+    }
+
+    test("a same-ID lookup inside a map with no declared upstream stays independent") {
+        assertIndependentLookup { lookup ->
+            Observable.just(workflow("success")).map {
+                lookup.test().assertResult(workflow("running"))
+                it
+            }
+        }
+    }
+
+    test("a same-ID lookup stays independent when flatMap shares a disposable across inner sources") {
+        assertIndependentLookup { lookup ->
+            Observable.range(1, 3).flatMap { index ->
+                if (index < 3) Observable.never() else Observable.defer {
+                    lookup.test().assertResult(workflow("running"))
+                    Observable.just(workflow("success"))
+                }
+            }.take(1)
+        }
     }
 
     test("retry preserves the poll on each attempt and leaves a redirected lookup independent") {

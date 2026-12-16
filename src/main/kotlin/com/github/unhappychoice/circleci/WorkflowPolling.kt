@@ -109,7 +109,7 @@ private fun Disposable.upstreamDisposables(): List<Disposable> {
         .toList()
 }
 
-private fun Field.subscriptions(receiver: Disposable): List<Disposable> = when (type) {
+internal fun Field.subscriptions(receiver: Disposable): List<Disposable> = when (type) {
     Disposable::class.java -> listOfNotNull(readIfAccessible(receiver) as? Disposable)
     AtomicReference::class.java -> {
         val inners = (readIfAccessible(receiver) as? AtomicReference<*>)?.get() as? Array<*>
