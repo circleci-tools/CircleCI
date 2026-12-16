@@ -182,7 +182,7 @@ private class TrackedDisposal(val upstream: Disposable) : Disposable by upstream
 }
 
 // While unsubscribeOn holds cleanup, create still owns the disposable returned
-// by subscribe. Only a direct lambda subscription identifies the lookup here.
+// by subscribe. Follow its RxJava operators back to the lookup subscription.
 private fun Disposable.forwardedLookup(): SerialDisposable? {
     val emitter = operatorChain(Disposable::class.java).last() as? ObservableEmitter<*> ?: return null
     val resource = (emitter as? AtomicReference<*>)?.get()
@@ -191,7 +191,10 @@ private fun Disposable.forwardedLookup(): SerialDisposable? {
         is CancellableDisposable -> resource.boundObserver()
         else -> null
     } ?: return null
-    return observer.get() as? SerialDisposable
+    // An inner unsubscribeOn must still schedule disposal through the emitter.
+    return observer.get()?.operatorChain(Disposable::class.java)
+        ?.takeWhile { it.javaClass.enclosingClass != ObservableUnsubscribeOn::class.java }
+        ?.lastOrNull() as? SerialDisposable
 }
 
 // setCancellable(forwarded::dispose) captures the subscription as its sole receiver.

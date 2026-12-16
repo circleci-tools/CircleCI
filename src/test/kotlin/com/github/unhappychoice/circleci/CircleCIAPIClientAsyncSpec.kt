@@ -612,7 +612,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
     assertSame(Thread.currentThread(), disposed.get(5, SECONDS))
   }
 
-  test("a same-ID subscription inside create completes before unsubscribeOn runs") {
+  fun assertIndependentCreateWorkflow(forward: (Observable<Workflow>) -> Observable<Workflow>) {
     assertIndependentWorkflow(
       beforeCleanup = { independent ->
         independent.awaitDone(5, SECONDS).assertValue { it.id == "independent" }.assertComplete().assertNoErrors()
@@ -620,10 +620,18 @@ object CircleCIAPIClientAsyncSpec : Spek({
       subscribe = { lookup, independent ->
         Observable.create { emitter ->
           lookup.subscribe(independent)
-          emitter.setDisposable(lookup.subscribe(emitter::onNext, emitter::onError, emitter::onComplete))
+          emitter.setDisposable(forward(lookup).subscribe(emitter::onNext, emitter::onError, emitter::onComplete))
         }
       }
     ) { it }
+  }
+
+  test("a same-ID subscription inside create completes before unsubscribeOn runs") {
+    assertIndependentCreateWorkflow { it }
+  }
+
+  test("a mapped lookup inside create lets the independent same-ID subscription complete before unsubscribeOn runs") {
+    assertIndependentCreateWorkflow { lookup -> lookup.map { it } }
   }
 
   fun assertIndependentCancellableWorkflow(afterUnsubscribeOn: (Observable<Workflow>) -> Observable<Workflow>) {
