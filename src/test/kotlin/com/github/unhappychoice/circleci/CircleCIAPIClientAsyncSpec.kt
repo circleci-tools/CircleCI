@@ -1213,16 +1213,22 @@ object CircleCIAPIClientAsyncSpec : Spek({
             val lookup = client.getWorkflowById(workflowId)
             fun forward() = lookup.subscribe(emitter::onNext, emitter::onError, emitter::onComplete)
             val forwarded = if (queueForwarded) forward() else null
+            fun expireAndRelease() {
+              awaitIo(io)
+              clock.advanceTimeBy(1, SECONDS)
+              release.countDown()
+            }
             if (subscribeIndependent != null) {
-              independent = subscribeIndependent(lookup)
+              independent = subscribeIndependent(Observable.unsafeCreate { observer ->
+                lookup.subscribe(observer)
+                expireAndRelease()
+              })
             } else {
               logged.onSubscribe(lookup.subscribe(
                 { logged.onNext(emitter.isDisposed) }, logged::onError, logged::onComplete
               ))
+              expireAndRelease()
             }
-            awaitIo(io)
-            clock.advanceTimeBy(1, SECONDS)
-            release.countDown()
             independent.awaitDone(5, SECONDS)
             emitter.setDisposable(forwarded ?: forward())
           }
@@ -1259,6 +1265,12 @@ object CircleCIAPIClientAsyncSpec : Spek({
 
   test("create can await a queued same-ID lookup through hide after expiry") {
     assertQueuedLookupBeforeRegistration(queueForwarded = true) { it.hide().test() }
+  }
+
+  test("blockingFirst inside create receives the independent queued lookup after expiry") {
+    assertQueuedLookupBeforeRegistration(queueForwarded = true) { lookup ->
+      Observable.fromCallable { lookup.timeout(5, SECONDS).blockingFirst() }.test()
+    }
   }
 
   test("only the independent queued lookup starts when the poll expires before setDisposable") {

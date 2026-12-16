@@ -13,6 +13,7 @@ import io.reactivex.rxjava3.disposables.SerialDisposable
 import io.reactivex.rxjava3.functions.Action
 import io.reactivex.rxjava3.internal.disposables.CancellableDisposable
 import io.reactivex.rxjava3.internal.disposables.SequentialDisposable
+import io.reactivex.rxjava3.internal.observers.BlockingBaseObserver
 import io.reactivex.rxjava3.internal.observers.DisposableLambdaObserver
 import io.reactivex.rxjava3.internal.observers.LambdaObserver
 import io.reactivex.rxjava3.internal.operators.observable.ObservableSubscribeOn
@@ -149,6 +150,10 @@ private class WorkflowPoll(
     override fun onComplete() = downstream.onComplete()
 
     fun deadline(root: Disposable, observer: Observer<*>, subscription: Disposable): PollStopCondition? {
+        // A blocking observer owns its subscription. Waiting for create to return
+        // would prevent the lookup that create is waiting for from starting.
+        if (observer.downstreamChain().last() is BlockingBaseObserver<*>) return null
+
         // retry announces an empty holder, then replaces its contents on each attempt.
         // Capture the active attempt before disposal clears the holder.
         val retry = root.operatorChain(Disposable::class.java).last() as? SequentialDisposable
