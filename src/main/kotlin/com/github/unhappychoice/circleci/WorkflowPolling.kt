@@ -92,17 +92,24 @@ private fun Observer<*>.subscribeWorkflow(workflowId: String, subscription: Disp
 }
 
 // Operators such as retry announce their disposable before subscribing to the source.
-// Follow the actual observer chain so identical wrappers on independent lookups stay separate.
+// A wrapper may hold other observers, so check each path for the poll observer by identity.
 private fun Observer<*>.forwardsTo(downstream: Observer<*>): Boolean {
     val visited = IdentityHashMap<Any, Boolean>()
-    return generateSequence<Any>(this) { it.downstreamObserver() }
-        .takeWhile { visited.put(it, true) == null }
-        .any { it === downstream }
+    val pending = ArrayDeque<Any>()
+    pending.add(this)
+    while (pending.isNotEmpty()) {
+        val observer = pending.removeLast()
+        if (observer === downstream) return true
+        if (visited.put(observer, true) == null) {
+            observer.downstreamObservers().forEach(pending::add)
+        }
+    }
+    return false
 }
 
 // RxJava exposes no downstream accessor. Inner observers can forward through a parent
 // coordinator (zip), while operators such as map inherit their downstream field.
-private fun Any.downstreamObserver(): Any? =
+private fun Any.downstreamObservers(): Sequence<Any> =
     generateSequence<Class<*>>(javaClass) { it.superclass }
         .takeWhile { it != Any::class.java }
         .flatMap { it.declaredFields.asSequence() }
@@ -112,7 +119,6 @@ private fun Any.downstreamObserver(): Any? =
                 (it.name == "parent" && Disposable::class.java.isAssignableFrom(it.type))
         }
         .mapNotNull { it.readIfAccessible(this) }
-        .reduceOrNull { target, next -> if (target === next) target else return null }
 
 internal fun Field.readIfAccessible(receiver: Any): Any? =
     if (trySetAccessible()) get(receiver) else null
