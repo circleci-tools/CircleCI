@@ -115,7 +115,20 @@ internal fun Field.subscriptions(receiver: Disposable): List<Disposable> = when 
         is Array<*> -> value.mapNotNull { (it as? AtomicReference<*>)?.get() as? Disposable }
         else -> emptyList()
     }
-    else -> emptyList()
+    else -> observerSubscriptions(receiver)
+}
+
+// ZipCoordinator stores its observers directly in an array, each with an atomic upstream.
+private fun Field.observerSubscriptions(receiver: Disposable): List<Disposable> {
+    val component = type.componentType ?: return emptyList()
+    if (!Observer::class.java.isAssignableFrom(component)) return emptyList()
+    val upstream = component.declaredFields.firstOrNull {
+        it.name == "upstream" && it.type == AtomicReference::class.java && !Modifier.isStatic(it.modifiers)
+    } ?: return emptyList()
+    val observers = readIfAccessible(receiver) as? Array<*> ?: return emptyList()
+    return observers.filterNotNull().mapNotNull {
+        (upstream.readIfAccessible(it) as? AtomicReference<*>)?.get() as? Disposable
+    }
 }
 
 internal fun Field.readIfAccessible(receiver: Any): Any? =
