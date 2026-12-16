@@ -27,11 +27,11 @@ internal class AsyncCallQueue(private val maxPendingCalls: Int, dispatcher: Disp
     )
 
     fun callFactory(delegate: Call.Factory): Call.Factory = Call.Factory { request ->
-        val pollingStopped = pollStopCondition.get()?.takeIf { it.matches(request) }?.isStopped
+        val pollingStopped = pollStopCondition.get()?.takeIf { it.matches(request) }
         newQueuedCall(delegate, request, pollingStopped)
     }
 
-    private fun newQueuedCall(delegate: Call.Factory, request: Request, pollingStopped: (() -> Boolean)?): Call {
+    private fun newQueuedCall(delegate: Call.Factory, request: Request, pollingStopped: PollStopCondition?): Call {
         val pendingLookup = SerialDisposable()
         val taggedRequest = request.newBuilder().tag(SerialDisposable::class.java, pendingLookup).build()
         return QueuedCall(delegate.newCall(taggedRequest), delegate, pendingLookup, pollingStopped)
@@ -81,7 +81,7 @@ internal class AsyncCallQueue(private val maxPendingCalls: Int, dispatcher: Disp
         private val call: Call,
         private val delegate: Call.Factory,
         private val pendingLookup: SerialDisposable,
-        private val pollingStopped: (() -> Boolean)?
+        private val pollingStopped: PollStopCondition?
     ) : Call by call {
         private val executed = AtomicBoolean()
         private val requestHost = call.request().url.host
@@ -101,18 +101,15 @@ internal class AsyncCallQueue(private val maxPendingCalls: Int, dispatcher: Disp
 
         override fun enqueue(responseCallback: Callback) {
             check(executed.compareAndSet(false, true)) { "Already Executed" }
+            admit(responseCallback, pollingStopped)
+        }
+
+        private fun admit(responseCallback: Callback, condition: PollStopCondition?) {
             synchronized(enqueueLock) {
-                if (shouldSkip()) {
-                    notifyCanceled(responseCallback)
-                    return
-                }
+                if (skipOrDefer(responseCallback, condition)) return
                 val start: () -> Unit = {
                     pendingStart = null
-                    if (shouldSkip()) {
-                        notifyCanceled(responseCallback)
-                    } else {
-                        call.enqueue(responseCallback)
-                    }
+                    if (!skipOrDefer(responseCallback, condition)) call.enqueue(responseCallback)
                 }
                 pendingStart = start
                 // Consider the new call alongside older eligible calls before charging it a pending slot.
@@ -136,11 +133,20 @@ internal class AsyncCallQueue(private val maxPendingCalls: Int, dispatcher: Disp
 
         override fun clone(): Call = newQueuedCall(delegate, call.request(), pollingStopped)
 
-        private fun shouldSkip(): Boolean {
-            if (canceled) return true
-            if (pollingStopped?.invoke() != true) return false
-            // The poll owns the deadline notification when admission expires.
-            cancelTransport()
+        private fun skipOrDefer(callback: Callback, condition: PollStopCondition?): Boolean {
+            if (!canceled && condition?.isStopped?.invoke() != true) return false
+            val cancelOnExpiry = condition?.cancelOnExpiry
+            if (!canceled && cancelOnExpiry != null) {
+                // A decorator's dispose may call back into the queue. Run it outside
+                // the admission lock and recheck capacity for an independent lookup.
+                Schedulers.io().scheduleDirect {
+                    if (cancelOnExpiry()) cancel()
+                    admit(callback, null)
+                }
+            } else {
+                if (!canceled) cancelTransport()
+                notifyCanceled(callback)
+            }
             return true
         }
 

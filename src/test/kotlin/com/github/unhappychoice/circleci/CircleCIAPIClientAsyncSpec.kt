@@ -480,6 +480,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
 
   fun assertIndependentWorkflow(
     subscriptionScheduler: Scheduler? = null,
+    delayTimeout: Boolean = false,
     decorate: (Observable<Workflow>) -> Observable<Workflow> = { it },
     subscribe: (Observable<Workflow>, Observer<Workflow>) -> Observable<Workflow> = { lookup, independent ->
       lookup.subscribe(independent)
@@ -536,8 +537,10 @@ object CircleCIAPIClientAsyncSpec : Spek({
           val held = delegate.getMe().test().also(subscriptions::add)
           assertEquals(userPath, server.takeRequest(5, SECONDS)?.target)
           val timer = TestScheduler()
+          val clock = if (delayTimeout) TestScheduler() else timer
           val wait = decorated.waitForWorkflow(
-            "independent", 1.seconds, 1.seconds, Schedulers.trampoline(), timer
+            "independent", 1.seconds, 1.seconds, Schedulers.trampoline(), timer,
+            nanoTime = { clock.now(TimeUnit.NANOSECONDS) }
           ).test().also(subscriptions::add)
           subscriptionScheduler?.let(::awaitIo)
           val afterPoll = delegate.getMe().test().also(subscriptions::add)
@@ -546,8 +549,8 @@ object CircleCIAPIClientAsyncSpec : Spek({
           eager.assertEmpty()
           deferred.assertEmpty()
 
-          timer.advanceTimeBy(1, SECONDS)
-          wait.assertFailure(TimeoutException::class.java)
+          clock.advanceTimeBy(1, SECONDS)
+          if (delayTimeout) wait.assertEmpty() else wait.assertFailure(TimeoutException::class.java)
           // Release capacity while disposal of the queued lookup is still scheduled.
           releaseResponse.countDown()
 
@@ -560,6 +563,8 @@ object CircleCIAPIClientAsyncSpec : Spek({
           independentWorkflow.awaitDone(5, SECONDS).assertValue { it.id == "independent" }.assertComplete().assertNoErrors()
           assertEquals(200, untaggedResponse.get(5, SECONDS))
           assertEquals(6, server.requestCount)
+          timer.advanceTimeTo(1, SECONDS)
+          wait.assertFailure(TimeoutException::class.java)
         } finally {
           releaseResponse.countDown()
           eager.dispose()
@@ -624,9 +629,13 @@ object CircleCIAPIClientAsyncSpec : Spek({
     }
   }
 
-  fun assertIndependentLoggingLookup(scheduler: Scheduler? = null, monitor: Boolean = false) {
+  fun assertIndependentLoggingLookup(
+    scheduler: Scheduler? = null,
+    delayTimeout: Boolean = false,
+    wrap: (Disposable, Disposable) -> Disposable = { forwarded, _ -> forwarded }
+  ) {
     val logged = CompletableFuture<Boolean>()
-    assertIndependentWorkflow(subscriptionScheduler = scheduler, subscribe = { lookup, independent ->
+    assertIndependentWorkflow(subscriptionScheduler = scheduler, delayTimeout = delayTimeout, subscribe = { lookup, independent ->
       Observable.create<Workflow> { emitter ->
         val monitored = lookup.subscribe(
           {
@@ -638,10 +647,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
         )
         independent.onSubscribe(monitored)
         val forwarded = lookup.subscribe(emitter::onNext, emitter::onError, emitter::onComplete)
-        val closeable = AutoCloseable { monitored.dispose() }
-        emitter.setDisposable(if (monitor) object : Disposable by forwarded, AutoCloseable by closeable {
-          val observed get() = monitored
-        } else forwarded)
+        emitter.setDisposable(wrap(forwarded, monitored))
       }.let { if (scheduler == null) it else it.subscribeOn(scheduler) }
     }) { it }
     assertTrue(logged.isDone)
@@ -652,7 +658,26 @@ object CircleCIAPIClientAsyncSpec : Spek({
   }
 
   test("a monitored same-ID lookup can log the poll emitter state without inheriting its deadline") {
-    assertIndependentLoggingLookup(monitor = true)
+    assertIndependentLoggingLookup { forwarded, monitored ->
+      val closeable = AutoCloseable { monitored.dispose() }
+      object : Disposable by forwarded, AutoCloseable by closeable {
+        val observed get() = monitored
+      }
+    }
+  }
+
+  test("a custom disposable cancels only the forwarded lookup while monitoring another lookup") {
+    assertIndependentLoggingLookup { forwarded, monitored ->
+      object : Disposable {
+        val observed = monitored
+        override fun dispose() = forwarded.dispose()
+        override fun isDisposed() = forwarded.isDisposed
+      }
+    }
+  }
+
+  test("an expired emitter lookup stays off the server before the timeout callback runs") {
+    assertIndependentLoggingLookup(delayTimeout = true)
   }
 
   test("create on another thread distinguishes forwarding from logging the same emitter") {
