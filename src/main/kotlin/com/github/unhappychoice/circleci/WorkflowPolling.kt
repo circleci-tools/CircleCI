@@ -9,8 +9,10 @@ import io.reactivex.rxjava3.core.Single
 import io.reactivex.rxjava3.disposables.Disposable
 import io.reactivex.rxjava3.disposables.SerialDisposable
 import io.reactivex.rxjava3.functions.Function
+import io.reactivex.rxjava3.functions.Predicate
 import io.reactivex.rxjava3.internal.disposables.SequentialDisposable
 import io.reactivex.rxjava3.internal.observers.LambdaObserver
+import io.reactivex.rxjava3.internal.operators.observable.ObservableFilter
 import io.reactivex.rxjava3.internal.operators.observable.ObservableHide
 import io.reactivex.rxjava3.internal.operators.observable.ObservableMap
 import io.reactivex.rxjava3.internal.operators.observable.ObservableUnsubscribeOn
@@ -124,6 +126,11 @@ private class WorkflowPoll(
     private fun <T : Any> trackDisposal(lookup: Observable<T>): Observable<T> {
         if (lookup is ObservableHide<T>) {
             return trackDisposal(Observable.wrap(lookup.source())).hide()
+        }
+        if (lookup is ObservableFilter<T>) {
+            @Suppress("UNCHECKED_CAST")
+            val predicate = lookup.singleInstanceFieldValue(Predicate::class.java) as? Predicate<in T>
+            if (predicate != null) return trackDisposal(Observable.wrap(lookup.source())).filter(predicate)
         }
         if (lookup is ObservableMap<*, T>) {
             // Reapply the original mapper to its own source, which may emit a different type.

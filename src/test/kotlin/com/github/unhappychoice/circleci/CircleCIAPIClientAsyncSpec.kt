@@ -639,6 +639,10 @@ object CircleCIAPIClientAsyncSpec : Spek({
     assertCancellableWorkflow { source -> source.map { it } }
   }
 
+  test("filter after unsubscribeOn waits for setCancellable to dispose the expired lookup") {
+    assertCancellableWorkflow { it.filter { true } }
+  }
+
   test("a forwarding disposable can monitor an independent same-ID subscription without canceling it") {
     assertIndependentWorkflow(subscribe = { lookup, independent ->
       Observable.create { emitter ->
