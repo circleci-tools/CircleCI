@@ -62,23 +62,36 @@ object WorkflowRerunSpec : Spek({
         )
     }
 
+    test("preserves sparse tree and SSH options when a legacy caller copies a rerun for other jobs") {
+        val request = RerunWorkflowRequest(jobs = listOf("original"), sparseTree = true, enableSsh = true)
+        val keepFromFailedAndSparseTree = 0b110
+        val copy = legacyCopyWithDefaults.invoke(
+            null, request, listOf("replacement"), null, null, keepFromFailedAndSparseTree, null
+        ) as RerunWorkflowRequest
+
+        assertRerun("""{"jobs":["replacement"],"sparse_tree":true,"enable_ssh":true}""") {
+            it.rerunWorkflow("workflow-id", copy)
+        }
+    }
+
     test("retains the original JVM copy methods for compiled callers") {
         val requestType = RerunWorkflowRequest::class.java
         val copy = requestType.getMethod("copy", *legacyOptionTypes)
-        val copyWithDefaults = requestType.getMethod(
-            "copy\$default", requestType, *legacyOptionTypes, Int::class.javaPrimitiveType, Any::class.java
-        )
         val request = RerunWorkflowRequest(listOf("job-id"), fromFailed = false, sparseTree = true, enableSsh = true)
 
         assertEquals(request.copy(fromFailed = null, sparseTree = false), copy.invoke(request, request.jobs, null, false))
         assertEquals(
             request.copy(sparseTree = false),
-            copyWithDefaults.invoke(null, request, null, true, false, 0b011, null)
+            legacyCopyWithDefaults.invoke(null, request, null, true, false, 0b011, null)
         )
     }
 })
 
 private val legacyOptionTypes = arrayOf(List::class.java, Boolean::class.javaObjectType, Boolean::class.javaObjectType)
+
+private val legacyCopyWithDefaults = RerunWorkflowRequest::class.java.getMethod(
+    "copy\$default", RerunWorkflowRequest::class.java, *legacyOptionTypes, Int::class.javaPrimitiveType, Any::class.java
+)
 
 private fun assertRerun(expectedBody: String, rerun: (CircleCIAPIClientV2) -> Observable<WorkflowId>) {
     val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
