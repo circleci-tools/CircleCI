@@ -137,10 +137,10 @@ private class WorkflowPoll(
     override fun onError(e: Throwable) = downstream.onError(e)
     override fun onComplete() = downstream.onComplete()
 
-    fun deadline(observer: Observer<*>, subscription: Disposable) =
+    fun deadline(root: Disposable, observer: Observer<*>, subscription: Disposable) =
         PollStopCondition(condition.isStopped, condition.workflowId) { scheduler ->
             val checkDisposal = Single.defer {
-                synchronized(this) { checkNotNull(root).dispose() }
+                synchronized(this) { root.dispose() }
                 val canceled = { subscription.isDisposed || observer.disposalRequested() }
                 if (canceled()) Single.just(true)
                 else disposed.observeOn(scheduler).andThen(Single.fromCallable(canceled))
@@ -192,16 +192,20 @@ internal class PollingV2Client(
             // retry replaces its active subscription instead of announcing again.
             val replacement = (root as? AtomicReference<*>)?.get()
             val direct = candidate != null && (forwarded === candidate || replacement === subscription)
-            val poll = candidate?.takeIf { direct || root != null }
+            val condition = when {
+                candidate == null -> null
+                direct -> candidate.condition
+                root != null -> candidate.deadline(root, observer, subscription)
+                else -> null
+            }
             val request = Observable.defer { delegate.getWorkflowById(workflowId) }
-            val upstream = WorkflowSubscription(observer, subscription, poll)
+            val upstream = WorkflowSubscription(observer, subscription, if (condition == null) null else candidate)
             when {
-                poll == null -> request.subscribe(upstream)
-                asynchronous && direct -> withPollStopCondition(poll.condition) { request.subscribe(upstream) }
+                condition == null -> request.subscribe(upstream)
+                asynchronous && direct -> withPollStopCondition(condition) { request.subscribe(upstream) }
                 asynchronous -> Observable.defer {
                     val source = delegate.getWorkflowById(workflowId)
                     if (source !is AsyncCallSource) source else {
-                        val condition = poll.deadline(observer, subscription)
                         Observable.unsafeCreate { target ->
                             withPollStopCondition(condition) { source.subscribe(target) }
                         }
@@ -210,7 +214,6 @@ internal class PollingV2Client(
                 !direct && root !is ObservableEmitter<*> && root !is Observer<*> &&
                     replacement !is Disposable -> request.subscribe(upstream)
                 else -> {
-                    val condition = if (direct) poll.condition else poll.deadline(observer, subscription)
                     Observable.defer {
                         if (!condition.isStopped()) request
                         else condition.cancelOnExpiry?.invoke(synchronousPollScheduler)?.flatMapObservable { canceled ->

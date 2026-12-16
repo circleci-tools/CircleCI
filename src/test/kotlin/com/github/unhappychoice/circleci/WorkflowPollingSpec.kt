@@ -7,6 +7,7 @@ import io.reactivex.rxjava3.core.Observer
 import io.reactivex.rxjava3.disposables.CompositeDisposable
 import io.reactivex.rxjava3.disposables.Disposable
 import io.reactivex.rxjava3.disposables.SerialDisposable
+import io.reactivex.rxjava3.internal.operators.observable.ObservableUnsubscribeOn
 import io.reactivex.rxjava3.observers.DefaultObserver
 import io.reactivex.rxjava3.observers.TestObserver
 import io.reactivex.rxjava3.schedulers.Schedulers
@@ -35,6 +36,17 @@ object WorkflowPollingSpec : Spek({
     test("an inaccessible field in a closed JDK module stops operator traversal") {
         val reference = AtomicReference(Disposable.empty())
         assertNull(reference.singleInstanceFieldValue(Any::class.java))
+    }
+
+    test("an unsubscribeOn lookup still forwards errors when its scheduler is unavailable") {
+        val scheduler = TestScheduler()
+        val error = IllegalStateException("Request failed")
+        val lookup = ObservableUnsubscribeOn(Observable.error<Workflow>(error), null)
+        val client = WorkflowPollingClient(lookup)
+        val result = client.waitForWorkflow("workflow-id", 1.seconds, 5.seconds, scheduler, scheduler).test()
+        scheduler.triggerActions()
+        result.assertError(error)
+        assertEquals(listOf("workflow-id"), client.requestedIds)
     }
 
     fun assertIndependentLookup(
