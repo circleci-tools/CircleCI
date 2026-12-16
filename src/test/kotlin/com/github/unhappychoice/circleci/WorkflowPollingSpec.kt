@@ -109,19 +109,34 @@ object WorkflowPollingSpec : Spek({
         }
     }
 
-    test("an independent retry can monitor a retry observer that already has an upstream") {
+    fun assertMonitoredLookup(
+        independentLookup: (Observable<Workflow>) -> Observable<Workflow>,
+        decorate: (Observable<Workflow>) -> Observable<Workflow>
+    ) {
         assertIndependentLookup { lookup ->
-            Observable.unsafeCreate<Workflow> { observer ->
+            decorate(Observable.unsafeCreate { observer ->
                 observer.onSubscribe(Disposable.empty())
                 val independent = TestObserver<Workflow>()
-                lookup.retry(1).subscribe(object : Observer<Workflow> by independent {
+                independentLookup(lookup).subscribe(object : Observer<Workflow> by independent {
                     val monitored = observer
                 })
                 independent.assertResult(workflow("running"))
                 observer.onNext(workflow("success"))
                 observer.onComplete()
-            }.retry(1)
+            })
         }
+    }
+
+    test("monitoring a hidden poll after onSubscribe leaves a same-ID lookup independent") {
+        assertMonitoredLookup({ it }) { it.hide() }
+    }
+
+    test("monitoring a hidden poll leaves a same-ID retry independent") {
+        assertMonitoredLookup({ it.retry(1) }) { it.hide() }
+    }
+
+    test("an independent retry can monitor a retry observer that already has an upstream") {
+        assertMonitoredLookup({ it.retry(1) }) { it.retry(1) }
     }
 
     test("an independent observer's non-Consumer onNext field does not forward the poll deadline") {

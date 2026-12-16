@@ -138,21 +138,36 @@ private class ForwardingPath(
 ) {
     private val previous = upstream?.get()
 
-    fun acceptedSubscription(): Boolean = emitter != null || upstream == null || upstream.get() !== previous
+    fun acceptedSubscription(): Boolean = emitter != null || upstream?.get() !== previous
 
-    fun through(observer: Any): ForwardingPath {
+    fun through(observer: Any, downstream: Any): ForwardingPath {
         val slot = observer.upstreamSlot()
         // An inner operator may already own the outer operator's subscription.
-        val next = if (previous === observer || previous === slot && slot != null) slot else upstream ?: slot
+        val next = when {
+            previous === observer || previous === slot && slot != null -> slot
+            upstream == null && slot != null && downstream.ownsSubscription(observer, slot) -> slot
+            else -> upstream
+        }
         return ForwardingPath(poll, emitter ?: observer.emitter(), next)
     }
 }
+
+// An independent retry also updates its own slot. Only follow a slot held by
+// the downstream operator, directly or among its active inner observers.
+private fun Any.ownsSubscription(observer: Any, slot: AtomicReference<*>): Boolean =
+    references().any { reference ->
+        val active = if (reference is AtomicReference<*>) reference.get() else reference
+        reference === slot || reference === observer || active === observer ||
+            active is Array<*> && active.any { it === observer }
+    }
 
 private fun Any.upstreamSlot(): AtomicReference<*>? =
     javaClass.declaredFields.firstOrNull {
         it.name == "upstream" && AtomicReference::class.java.isAssignableFrom(it.type) &&
             it.isReadableInstanceField()
     }?.get(this) as? AtomicReference<*>
+        // Inner observers of flatMap and switchMap store the subscription in themselves.
+        ?: (this as? AtomicReference<*>)
 
 private fun Observer<*>.forwardingPath(): ForwardingPath? {
     val visited = IdentityHashMap<Any, Boolean>()
@@ -164,8 +179,9 @@ private fun Observer<*>.forwardingPath(): ForwardingPath? {
             if (current !== poll.root && references.none { it === poll.root }) return null
             return ForwardingPath(poll, current.emitter(), current.upstreamSlot())
         }
-        val path = references.filter { it.isDownstream() }.firstNotNullOfOrNull(::find) ?: return null
-        return path.through(current)
+        return references.filter { it.isDownstream() }.firstNotNullOfOrNull { downstream ->
+            find(downstream)?.through(current, downstream)
+        }
     }
     return find(this)
 }
