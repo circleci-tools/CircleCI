@@ -477,7 +477,10 @@ object CircleCIAPIClientAsyncSpec : Spek({
     }
   }
 
-  fun assertIndependentWorkflow(forward: (Observable<Workflow>) -> Observable<Workflow>) {
+  fun assertIndependentWorkflow(
+    decorate: (Observable<Workflow>) -> Observable<Workflow> = { it },
+    forward: (Observable<Workflow>) -> Observable<Workflow>
+  ) {
     withSerialIo { io ->
       val releaseResponse = CountDownLatch(1)
       val subscriptions = CompositeDisposable()
@@ -506,7 +509,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
         var untaggedCall: Call? = null
         val cancellation = TestScheduler()
         val decorated = object : CircleCIAPIClientV2 by delegate {
-          override fun getWorkflowById(workflowId: String) = Observable.defer {
+          override fun getWorkflowById(workflowId: String) = decorate(Observable.defer {
             delegate.getMe().subscribe(deferred)
             val lookup = delegate.getWorkflowById(workflowId)
             lookup.subscribe(independentWorkflow)
@@ -520,8 +523,8 @@ object CircleCIAPIClientAsyncSpec : Spek({
                 response.use { untaggedResponse.complete(it.code) }
               }
             })
-            forward(lookup).unsubscribeOn(cancellation)
-          }.also { delegate.getMe().subscribe(eager) }
+            forward(lookup)
+          }).unsubscribeOn(cancellation).also { delegate.getMe().subscribe(eager) }
         }
 
         try {
@@ -570,6 +573,10 @@ object CircleCIAPIClientAsyncSpec : Spek({
 
   test("retry announces its subscription early but only the independent same-ID lookup reaches the server") {
     assertIndependentWorkflow { it.retry(1) }
+  }
+
+  test("retry around the entire decorator leaves the independent same-ID subscription eligible") {
+    assertIndependentWorkflow(decorate = { it.retry(1) }) { it }
   }
 
   test("a custom observer forwards the deadline only to the polled subscription") {

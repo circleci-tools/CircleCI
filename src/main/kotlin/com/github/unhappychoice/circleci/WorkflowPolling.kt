@@ -12,6 +12,7 @@ import okhttp3.Request
 import retrofit2.Invocation
 import java.util.concurrent.TimeUnit.NANOSECONDS
 import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Duration
 
 /**
@@ -53,22 +54,14 @@ private fun CircleCIAPIClientV2.workflowLookup(workflowId: String, pollingStoppe
     getWorkflowById(workflowId).let { lookup ->
         Observable.unsafeCreate { observer ->
             val poll = WorkflowPoll(PollStopCondition(pollingStopped, workflowId))
-            poll.scoped { lookup.doOnSubscribe { poll.forwarded = true }.subscribe(observer) }
+            poll.scoped { lookup.doOnSubscribe { poll.forwarded = it }.subscribe(observer) }
         }
     }
 
 private val currentPoll = ThreadLocal<WorkflowPoll>()
 
 private class WorkflowPoll(val condition: PollStopCondition) {
-    var forwarded = false
-    private var subscriber: Observer<*>? = null
-
-    // retry can signal onSubscribe before the source does, then resubscribe after onError.
-    fun accepts(observer: Observer<*>, workflowId: String): Boolean {
-        if (!forwarded || condition.workflowId != workflowId) return false
-        if (subscriber == null) subscriber = observer
-        return subscriber === observer
-    }
+    var forwarded: Disposable? = null
 
     fun scoped(action: () -> Unit) {
         val previous = currentPoll.get()
@@ -81,6 +74,24 @@ private class WorkflowPoll(val condition: PollStopCondition) {
     }
 }
 
+private fun Observer<*>.subscribeWorkflow(workflowId: String, subscription: Disposable): WorkflowPoll? {
+    val poll = currentPoll.get()?.takeIf { it.condition.workflowId == workflowId }
+    val announced = poll?.forwarded
+    onSubscribe(subscription)
+    if (announced == null) return poll?.takeIf { it.forwarded != null }
+    val chain = generateSequence(announced) { it.upstreamDisposable() }
+    return poll.takeIf { chain.any { it === subscription } }
+}
+
+// retry announces a replaceable disposable before subscribing to each attempt.
+// Operators such as unsubscribeOn can wrap it without a public upstream accessor.
+private fun Disposable.upstreamDisposable(): Disposable? {
+    if (!javaClass.name.startsWith("io.reactivex.rxjava3.internal.")) return null
+    if (this is AtomicReference<*>) return get() as? Disposable
+    val upstream = javaClass.declaredFields.singleOrNull { it.type == Disposable::class.java }
+    return upstream?.takeIf { it.trySetAccessible() }?.get(this) as? Disposable
+}
+
 internal class PollingV2Client(
     private val delegate: CircleCIAPIClientV2,
     private val asynchronous: Boolean
@@ -88,8 +99,7 @@ internal class PollingV2Client(
     override fun getWorkflowById(workflowId: String): Observable<Workflow> {
         val lookup = Observable.unsafeCreate<Workflow> { observer ->
             val subscription = SerialDisposable()
-            observer.onSubscribe(subscription)
-            val poll = currentPoll.get()?.takeIf { it.accepts(observer, workflowId) }
+            val poll = observer.subscribeWorkflow(workflowId, subscription)
             val condition = poll?.condition
             val request = Observable.defer { delegate.getWorkflowById(workflowId) }
             val upstream = WorkflowSubscription(observer, subscription, poll)
