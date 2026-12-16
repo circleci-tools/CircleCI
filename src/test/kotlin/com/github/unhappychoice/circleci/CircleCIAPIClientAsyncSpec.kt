@@ -695,6 +695,46 @@ object CircleCIAPIClientAsyncSpec : Spek({
     }
   }
 
+  test("expiry between subscribe and setDisposable prevents the forwarded HTTP call from starting") {
+    val io = TestScheduler()
+    val clock = TestScheduler()
+    val timer = TestScheduler()
+    val started = AtomicInteger()
+    val transport = OkHttpClient.Builder().eventListener(object : EventListener() {
+      override fun callStart(call: Call) {
+        started.incrementAndGet()
+      }
+    }).build()
+    val previous = RxJavaPlugins.getIoSchedulerHandler()
+    RxJavaPlugins.setIoSchedulerHandler { io }
+    try {
+      MockWebServer().use { server ->
+        server.start()
+        val client = CircleCIAPIClient.async("test-token", server.url("/api/").toString(), transport).clientV2()
+        val decorated = object : CircleCIAPIClientV2 by client {
+          override fun getWorkflowById(workflowId: String) = Observable.create<Workflow> { emitter ->
+            val lookup = client.getWorkflowById(workflowId)
+            val forwarded = lookup.subscribe(emitter::onNext, emitter::onError, emitter::onComplete)
+            clock.advanceTimeBy(1, SECONDS)
+            io.triggerActions()
+            emitter.setDisposable(forwarded)
+          }
+        }
+        val wait = decorated.waitForWorkflow(
+          "workflow-id", 1.seconds, 1.seconds, Schedulers.trampoline(), timer,
+          nanoTime = { clock.now(TimeUnit.NANOSECONDS) }
+        ).test()
+        io.triggerActions()
+        timer.advanceTimeBy(1, SECONDS)
+        io.triggerActions()
+        wait.assertFailure(TimeoutException::class.java)
+        assertEquals(0, started.get())
+      }
+    } finally {
+      RxJavaPlugins.setIoSchedulerHandler(previous)
+    }
+  }
+
   test("an expired emitter lookup stays off the server before the timeout callback runs") {
     assertIndependentLoggingLookup(delayTimeout = true)
   }

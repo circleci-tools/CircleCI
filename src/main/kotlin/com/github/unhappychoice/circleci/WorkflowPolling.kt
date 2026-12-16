@@ -12,6 +12,7 @@ import io.reactivex.rxjava3.disposables.Disposable
 import io.reactivex.rxjava3.disposables.SerialDisposable
 import io.reactivex.rxjava3.functions.Consumer
 import io.reactivex.rxjava3.schedulers.Schedulers
+import io.reactivex.rxjava3.subjects.CompletableSubject
 import okhttp3.Request
 import org.reactivestreams.Subscriber
 import retrofit2.Invocation
@@ -99,9 +100,18 @@ private class WorkflowPoll(
     var root: Disposable? = null
         private set
 
+    private val registered = CompletableSubject.create()
+
     fun subscribe(lookup: Observable<Workflow>) {
-        scoped { lookup.subscribe(this) }
+        try {
+            scoped { lookup.subscribe(this) }
+        } finally {
+            registered.onComplete()
+        }
     }
+
+    // create can attach the returned disposable only after the inner subscribe returns.
+    fun afterRegistration(request: Observable<Workflow>): Observable<Workflow> = registered.andThen(request)
 
     override fun onSubscribe(d: Disposable) {
         onForwarded.get()?.invoke(this)
@@ -117,8 +127,7 @@ private class WorkflowPoll(
         condition.workflowId == workflowId && root is ObservableEmitter<*>
 
     fun emitterDeadline(emitter: Disposable, forwarded: Disposable?, subscription: Disposable): PollStopCondition {
-        // create may attach its disposable after subscribe returns. At expiry let
-        // the emitter cancel its resources, then check which lookup it disposed.
+        // At expiry let the emitter cancel its resources, then check which lookup it disposed.
         return PollStopCondition(condition.isStopped, condition.workflowId) {
             synchronized(this) { emitter.dispose() }
             // unsubscribeOn can leave the transport subscribed after the emitter's observer is disposed.
@@ -139,6 +148,9 @@ private class ForwardingPath(
     val forwarded: Disposable? = null
 ) {
     private val previous = upstream?.get()
+
+    fun deadline(subscription: Disposable): PollStopCondition =
+        emitter?.let { poll.emitterDeadline(it, forwarded, subscription) } ?: poll.condition
 
     fun acceptedSubscription(): Boolean = emitter != null || upstream?.get() !== previous
 
@@ -220,25 +232,31 @@ internal class PollingV2Client(
             val path = (forwarded?.let(::ForwardingPath) ?: candidate?.takeIf { it.acceptedSubscription() })
                 ?.takeIf { it.poll.condition.workflowId == workflowId }
             val poll = path?.takeIf { it.emitter == null }?.poll
-            val condition = poll?.condition ?: path?.emitter?.let { path.poll.emitterDeadline(it, path.forwarded, subscription) }
             val request = Observable.defer { delegate.getWorkflowById(workflowId) }
             val upstream = WorkflowSubscription(observer, subscription, poll)
             when {
                 // A synchronous lookup inside create must still leave the subscribing
                 // thread free to attach the forwarded disposable before the deadline.
-                condition == null && !asynchronous && currentPoll.get()?.hasEmitter(workflowId) == true ->
+                path == null && !asynchronous && currentPoll.get()?.hasEmitter(workflowId) == true ->
                     request.subscribeOn(synchronousPollScheduler).subscribe(upstream)
-                condition == null -> request.subscribe(upstream)
-                asynchronous && poll != null -> withPollStopCondition(condition) { request.subscribe(upstream) }
+                path == null -> request.subscribe(upstream)
+                asynchronous && poll != null -> withPollStopCondition(poll.condition) { request.subscribe(upstream) }
                 asynchronous -> Observable.defer {
                     val source = delegate.getWorkflowById(workflowId)
-                    if (source !is AsyncCallSource) source else Observable.unsafeCreate { target ->
-                        withPollStopCondition(condition) { source.subscribe(target) }
+                    if (source !is AsyncCallSource) source else {
+                        val condition = path.deadline(subscription)
+                        path.poll.afterRegistration(Observable.unsafeCreate { target ->
+                            withPollStopCondition(condition) { source.subscribe(target) }
+                        })
                     }
                 }.subscribe(upstream)
-                else -> Observable.defer {
-                    if (condition.isStopped() && condition.cancelOnExpiry?.invoke() != false) Observable.never() else request
-                }.subscribeOn(synchronousPollScheduler).subscribe(upstream)
+                else -> {
+                    val condition = path.deadline(subscription)
+                    val scheduled = Observable.defer {
+                        if (condition.isStopped() && condition.cancelOnExpiry?.invoke() != false) Observable.never() else request
+                    }.subscribeOn(synchronousPollScheduler)
+                    (if (poll == null) path.poll.afterRegistration(scheduled) else scheduled).subscribe(upstream)
+                }
             }
         }
         return if (asynchronous) AsyncObservable(lookup) else lookup
