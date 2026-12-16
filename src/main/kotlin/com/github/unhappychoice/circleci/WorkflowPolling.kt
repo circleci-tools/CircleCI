@@ -2,8 +2,10 @@ package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v2.response.Workflow
 import io.reactivex.rxjava3.core.Observable
+import io.reactivex.rxjava3.core.Observer
 import io.reactivex.rxjava3.core.Scheduler
 import io.reactivex.rxjava3.core.Single
+import io.reactivex.rxjava3.observers.DisposableObserver
 import io.reactivex.rxjava3.schedulers.Schedulers
 import okhttp3.Request
 import retrofit2.Invocation
@@ -47,23 +49,55 @@ internal fun CircleCIAPIClientV2.waitForWorkflow(
 }
 
 private fun CircleCIAPIClientV2.workflowLookup(workflowId: String, pollingStopped: () -> Boolean): Observable<Workflow> =
-    Observable.defer {
-        val lookup = getWorkflowById(workflowId)
-        val stopCondition = PollStopCondition(pollingStopped, workflowId)
-        Observable.unsafeCreate { observer ->
-            withPollStopCondition(stopCondition) {
-                lookup.subscribe(observer)
-            }
-        }
+    getWorkflowById(workflowId).doOnSubscribe {
+        subscribingWorkflow.get()?.takeIf { it.id == workflowId }?.stopCondition =
+            PollStopCondition(pollingStopped, workflowId)
     }
 
-internal class SynchronousV2Client(private val delegate: CircleCIAPIClientV2) : CircleCIAPIClientV2 by delegate {
-    override fun getWorkflowById(workflowId: String): Observable<Workflow> = Observable.defer {
-        val pollingStopped = pollStopCondition.get()?.takeIf { it.workflowId == workflowId }?.isStopped
-            ?: return@defer delegate.getWorkflowById(workflowId)
-        Observable.defer {
-            if (pollingStopped()) Observable.never() else delegate.getWorkflowById(workflowId)
-        }.subscribeOn(synchronousPollScheduler)
+internal class PollingV2Client(
+    private val delegate: CircleCIAPIClientV2,
+    private val asynchronous: Boolean
+) : CircleCIAPIClientV2 by delegate {
+    override fun getWorkflowById(workflowId: String): Observable<Workflow> {
+        val lookup = Observable.unsafeCreate<Workflow> { observer ->
+            val upstream = WorkflowSubscription(workflowId, observer)
+            val condition = upstream.notifySubscriber()
+            if (upstream.isDisposed) return@unsafeCreate
+            val request = Observable.defer { delegate.getWorkflowById(workflowId) }
+            when {
+                condition == null -> request.subscribe(upstream)
+                asynchronous -> withPollStopCondition(condition) { request.subscribe(upstream) }
+                else -> Observable.defer {
+                    if (condition.isStopped()) Observable.never() else request
+                }.subscribeOn(synchronousPollScheduler).subscribe(upstream)
+            }
+        }
+        return if (asynchronous) AsyncObservable(lookup) else lookup
+    }
+}
+
+// Only the onSubscribe signal forwarded through the decorator reaches the poll.
+private val subscribingWorkflow = ThreadLocal<WorkflowSubscription>()
+
+private class WorkflowSubscription(
+    val id: String,
+    private val downstream: Observer<in Workflow>
+) : DisposableObserver<Workflow>() {
+    var stopCondition: PollStopCondition? = null
+
+    override fun onNext(value: Workflow) = downstream.onNext(value)
+    override fun onError(error: Throwable) = downstream.onError(error)
+    override fun onComplete() = downstream.onComplete()
+
+    fun notifySubscriber(): PollStopCondition? {
+        val previous = subscribingWorkflow.get()
+        subscribingWorkflow.set(this)
+        try {
+            downstream.onSubscribe(this)
+            return stopCondition
+        } finally {
+            if (previous == null) subscribingWorkflow.remove() else subscribingWorkflow.set(previous)
+        }
     }
 }
 

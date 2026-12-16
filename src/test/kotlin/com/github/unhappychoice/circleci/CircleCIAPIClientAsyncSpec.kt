@@ -462,7 +462,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
     }
   }
 
-  test("a queued workflow deadline leaves an independent decorator subscription eligible") {
+  test("a queued workflow deadline leaves an independent same-ID decorator subscription eligible") {
     withSerialIo { io ->
       val releaseResponse = CountDownLatch(1)
       val subscriptions = CompositeDisposable()
@@ -493,7 +493,8 @@ object CircleCIAPIClientAsyncSpec : Spek({
         val decorated = object : CircleCIAPIClientV2 by delegate {
           override fun getWorkflowById(workflowId: String) = Observable.defer {
             delegate.getMe().subscribe(deferred)
-            delegate.getWorkflowById("independent").subscribe(independentWorkflow)
+            val lookup = delegate.getWorkflowById(workflowId)
+            lookup.subscribe(independentWorkflow)
             val call = callFactory.newCall(request).also { untaggedCall = it }
             call.enqueue(object : Callback {
               override fun onFailure(call: Call, e: IOException) {
@@ -504,7 +505,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
                 response.use { untaggedResponse.complete(it.code) }
               }
             })
-            delegate.getWorkflowById(workflowId).unsubscribeOn(cancellation)
+            lookup.unsubscribeOn(cancellation)
           }.also { delegate.getMe().subscribe(eager) }
         }
 
@@ -513,7 +514,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
           assertEquals(userPath, server.takeRequest(5, SECONDS)?.target)
           val timer = TestScheduler()
           val wait = decorated.waitForWorkflow(
-            "expired", 1.seconds, 1.seconds, Schedulers.trampoline(), timer
+            "independent", 1.seconds, 1.seconds, Schedulers.trampoline(), timer
           ).test().also(subscriptions::add)
           val afterPoll = delegate.getMe().test().also(subscriptions::add)
           awaitIo(io)
@@ -532,7 +533,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
           listOf(eager, deferred, afterPoll, held).forEach { independent ->
             independent.awaitDone(5, SECONDS).assertResult(User("user-id", "octocat", "Octocat"))
           }
-          independentWorkflow.awaitDone(5, SECONDS).assertValue { it.id == "independent" }.assertComplete()
+          independentWorkflow.awaitDone(5, SECONDS).assertValue { it.id == "independent" }.assertComplete().assertNoErrors()
           assertEquals(200, untaggedResponse.get(5, SECONDS))
           assertEquals(6, server.requestCount)
         } finally {
