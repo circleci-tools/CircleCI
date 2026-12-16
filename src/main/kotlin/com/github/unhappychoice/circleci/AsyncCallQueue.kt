@@ -139,8 +139,8 @@ internal class AsyncCallQueue(private val maxPendingCalls: Int, dispatcher: Disp
             if (!canceled && cancelOnExpiry != null) {
                 // A decorator's dispose may call back into the queue. Run it outside
                 // the admission lock and recheck capacity for an independent lookup.
-                Schedulers.io().scheduleDirect {
-                    if (cancelOnExpiry()) cancel()
+                cancelOnExpiry(Schedulers.io()).subscribe { expired ->
+                    if (expired) cancel()
                     admit(callback, null)
                 }
             } else {

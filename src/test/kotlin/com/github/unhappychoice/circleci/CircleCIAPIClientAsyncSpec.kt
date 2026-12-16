@@ -672,6 +672,32 @@ object CircleCIAPIClientAsyncSpec : Spek({
     assertTrue(logged.isDone)
   }
 
+  listOf(false, true).forEach { asynchronous ->
+    test("create can await a same-ID lookup that logs the emitter state (async=$asynchronous)") {
+      MockWebServer().use { server ->
+        repeat(2) { server.enqueue(MockResponse(body = """{"id":"workflow-id","status":"success"}""")) }
+        server.start()
+        val url = server.url("/api/").toString()
+        val api = if (asynchronous) CircleCIAPIClient.async("test-token", url) else CircleCIAPIClient("test-token", url)
+        val client = api.clientV2()
+        val decorated = object : CircleCIAPIClientV2 by client {
+          override fun getWorkflowById(workflowId: String) = Observable.create<Workflow> { emitter ->
+            val lookup = client.getWorkflowById(workflowId)
+            val logged = TestObserver<Boolean>()
+            logged.onSubscribe(lookup.subscribe(
+              { logged.onNext(emitter.isDisposed) }, logged::onError, logged::onComplete
+            ))
+            logged.awaitDone(5, SECONDS).assertResult(false)
+            emitter.setDisposable(lookup.subscribe(emitter::onNext, emitter::onError, emitter::onComplete))
+          }
+        }
+        decorated.waitForWorkflow("workflow-id", 1.seconds, 10.seconds).test()
+          .awaitDone(8, SECONDS).assertValue { it.status == "success" }.assertComplete().assertNoErrors()
+        assertEquals(2, server.requestCount)
+      }
+    }
+  }
+
   test("reading the poll emitter for logging leaves an independent same-ID lookup eligible") {
     assertIndependentLoggingLookup()
   }
