@@ -3,6 +3,7 @@ package com.github.unhappychoice.circleci
 import com.github.unhappychoice.circleci.v2.response.Workflow
 import io.reactivex.rxjava3.core.Observable
 import io.reactivex.rxjava3.core.Observer
+import io.reactivex.rxjava3.disposables.SerialDisposable
 import io.reactivex.rxjava3.observers.DefaultObserver
 import io.reactivex.rxjava3.observers.TestObserver
 import io.reactivex.rxjava3.schedulers.TestScheduler
@@ -81,6 +82,17 @@ object WorkflowPollingSpec : Spek({
     test("a field in a closed JDK package cannot be read as a downstream target") {
         val field = Instant::class.java.getDeclaredField("seconds")
         assertNull(field.readIfAccessible(Instant.EPOCH))
+    }
+
+    test("a same-ID lookup stays independent while the poll's serial disposable is empty") {
+        assertIndependentLookup { lookup ->
+            Observable.create { emitter ->
+                emitter.setDisposable(SerialDisposable())
+                lookup.test().assertResult(workflow("running"))
+                emitter.onNext(workflow("success"))
+                emitter.onComplete()
+            }
+        }
     }
 
     test("a same-ID lookup inside a map stays independent") {
