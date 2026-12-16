@@ -206,13 +206,13 @@ private fun ObservableEmitter<*>.forwardedLookup(): Disposable? {
 // cleanup resource instead, waiting for disposal if its target is ambiguous.
 private fun CancellableDisposable.boundObserver(): LambdaObserver<*>? {
     val callback = get() ?: return null
-    return callback.javaClass.declaredFields.asSequence()
-        .filter { Disposable::class.java.isAssignableFrom(it.type) && !java.lang.reflect.Modifier.isStatic(it.modifiers) }
-        .filter { it.trySetAccessible() }
+    // An opaque capture (for example a list) may own the poll while the
+    // only directly captured observer is being monitored. Wait for disposal.
+    val captures = callback.javaClass.declaredFields.filterNot { java.lang.reflect.Modifier.isStatic(it.modifiers) }
+    if (captures.any { !Disposable::class.java.isAssignableFrom(it.type) || !it.trySetAccessible() }) return null
+    return captures.asSequence()
         .mapNotNull { it.get(callback) }
         .flatMap { if (it is CompositeDisposable) it.resourcesSnapshot() else sequenceOf(it) }
-        // A serial holder can own the poll while the callback only monitors a captured observer.
-        // Wait for scheduled disposal instead of guessing which subscription it will cancel.
         .filter { it is LambdaObserver<*> || it is SerialDisposable }
         .singleOrNull() as? LambdaObserver<*>
 }

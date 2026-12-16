@@ -852,7 +852,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
     }
   }
 
-  test("a cancellable monitoring an independent lookup disposes only the serially held poll") {
+  fun assertMonitoredLookup(cleanup: (Disposable, Disposable, CompletableFuture<Boolean>) -> Cancellable) {
     val monitored = CompletableFuture<Boolean>()
     assertIndependentWorkflow(
       beforeCleanup = { it.assertEmpty() },
@@ -860,15 +860,32 @@ object CircleCIAPIClientAsyncSpec : Spek({
         Observable.create { emitter ->
           val observed = lookup.subscribe(independent::onNext, independent::onError, independent::onComplete)
           independent.onSubscribe(observed)
-          val poll = SerialDisposable(lookup.subscribe(emitter::onNext, emitter::onError, emitter::onComplete))
-          emitter.setCancellable {
-            monitored.complete(observed.isDisposed)
-            poll.dispose()
-          }
+          val forwarded = lookup.subscribe(emitter::onNext, emitter::onError, emitter::onComplete)
+          emitter.setCancellable(cleanup(observed, forwarded, monitored))
         }
       }
     ) { it }
     assertFalse(monitored.get(5, SECONDS))
+  }
+
+  test("a cancellable monitoring an independent lookup disposes only the serially held poll") {
+    assertMonitoredLookup { observed, forwarded, monitored ->
+      val poll = SerialDisposable(forwarded)
+      Cancellable {
+        monitored.complete(observed.isDisposed)
+        poll.dispose()
+      }
+    }
+  }
+
+  test("a cancellable monitoring an independent lookup disposes only the poll held in a list") {
+    assertMonitoredLookup { observed, forwarded, monitored ->
+      val poll = listOf(forwarded)
+      Cancellable {
+        monitored.complete(observed.isDisposed)
+        poll.forEach(Disposable::dispose)
+      }
+    }
   }
 
   test("a static observer on a cancellable does not obscure the forwarded lookup") {
