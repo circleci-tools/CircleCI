@@ -6,6 +6,7 @@ import io.reactivex.rxjava3.core.ObservableEmitter
 import io.reactivex.rxjava3.core.Observer
 import io.reactivex.rxjava3.core.Scheduler
 import io.reactivex.rxjava3.core.Single
+import io.reactivex.rxjava3.core.SingleObserver
 import io.reactivex.rxjava3.disposables.CompositeDisposable
 import io.reactivex.rxjava3.disposables.Disposable
 import io.reactivex.rxjava3.disposables.SerialDisposable
@@ -102,7 +103,10 @@ private fun Observer<*>.downstreamPoll(): WorkflowPoll? =
     traverse { current ->
         when (current) {
             is Consumer<*> -> current.fields { true }.filterIsInstance<ObservableEmitter<*>>()
-            else -> current.fields { Observer::class.java.isAssignableFrom(it) || it == Consumer::class.java }
+            else -> current.fields {
+                Observer::class.java.isAssignableFrom(it) || SingleObserver::class.java.isAssignableFrom(it) ||
+                    it == Consumer::class.java
+            }
         }
     }.filterIsInstance<WorkflowPoll>().firstOrNull()
 

@@ -719,6 +719,13 @@ object CircleCIAPIClientAsyncSpec : Spek({
     assertIndependentWorkflow(subscriptionScheduler = scheduler) { it.subscribeOn(scheduler) }
   }
 
+  test("subscribeOn after a Single mapping keeps only the expired poll off the server") {
+    val scheduler = Schedulers.single()
+    assertIndependentWorkflow(subscriptionScheduler = scheduler) { lookup ->
+      lookup.singleOrError().map { it }.toObservable().subscribeOn(scheduler)
+    }
+  }
+
   test("subscribeOn around the decorator keeps same-ID subscriptions separate on the worker") {
     val scheduler = Schedulers.single()
     assertIndependentWorkflow(subscriptionScheduler = scheduler, decorate = { it.subscribeOn(scheduler) }) {
