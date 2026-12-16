@@ -1,6 +1,7 @@
 package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v2.response.Workflow
+import io.reactivex.rxjava3.core.MaybeObserver
 import io.reactivex.rxjava3.core.Observable
 import io.reactivex.rxjava3.core.ObservableEmitter
 import io.reactivex.rxjava3.core.Observer
@@ -108,7 +109,7 @@ private fun Observer<*>.downstreamPoll(): WorkflowPoll? =
             is Consumer<*> -> current.fields { true }.filterIsInstance<ObservableEmitter<*>>()
             else -> current.fields {
                 Observer::class.java.isAssignableFrom(it) || SingleObserver::class.java.isAssignableFrom(it) ||
-                    it.coordinates(current)
+                    MaybeObserver::class.java.isAssignableFrom(it) || it.coordinates(current)
             }.ifEmpty {
                 // Operator callbacks such as doOnSubscribe can capture the emitter for monitoring.
                 current.fields { it == Consumer::class.java }

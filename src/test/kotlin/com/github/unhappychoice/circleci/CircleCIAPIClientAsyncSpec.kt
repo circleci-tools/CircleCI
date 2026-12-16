@@ -655,6 +655,10 @@ object CircleCIAPIClientAsyncSpec : Spek({
     }) { it.retry(1) }
   }
 
+  test("singleElement keeps the expired poll off the server while the independent same-ID lookup proceeds") {
+    assertIndependentWorkflow { it.singleElement().toObservable() }
+  }
+
   test("retry after a Single mapping keeps only the expired poll off the server") {
     assertIndependentWorkflow { lookup -> lookup.singleOrError().map { it }.toObservable().retry(1) }
   }
