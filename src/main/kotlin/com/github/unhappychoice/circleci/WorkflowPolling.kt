@@ -8,9 +8,11 @@ import io.reactivex.rxjava3.core.Scheduler
 import io.reactivex.rxjava3.core.Single
 import io.reactivex.rxjava3.disposables.Disposable
 import io.reactivex.rxjava3.disposables.SerialDisposable
+import io.reactivex.rxjava3.functions.Function
 import io.reactivex.rxjava3.internal.disposables.SequentialDisposable
 import io.reactivex.rxjava3.internal.observers.LambdaObserver
 import io.reactivex.rxjava3.internal.operators.observable.ObservableHide
+import io.reactivex.rxjava3.internal.operators.observable.ObservableMap
 import io.reactivex.rxjava3.internal.operators.observable.ObservableUnsubscribeOn
 import io.reactivex.rxjava3.schedulers.Schedulers
 import io.reactivex.rxjava3.subjects.CompletableSubject
@@ -119,11 +121,17 @@ private class WorkflowPoll(
 
     // An opaque decorator may reveal which lookup it owns only when disposal
     // reaches it. Signal that point on the original unsubscribeOn scheduler.
-    private fun trackDisposal(lookup: Observable<Workflow>): Observable<Workflow> {
-        if (lookup is ObservableHide<Workflow>) {
+    private fun <T : Any> trackDisposal(lookup: Observable<T>): Observable<T> {
+        if (lookup is ObservableHide<T>) {
             return trackDisposal(Observable.wrap(lookup.source())).hide()
         }
-        if (lookup is ObservableUnsubscribeOn<Workflow>) {
+        if (lookup is ObservableMap<*, T>) {
+            // Reapply the original mapper to its own source, which may emit a different type.
+            @Suppress("UNCHECKED_CAST")
+            val mapper = lookup.singleInstanceFieldValue(Function::class.java) as? Function<Any, T>
+            if (mapper != null) return trackDisposal(Observable.wrap(lookup.source())).map(mapper)
+        }
+        if (lookup is ObservableUnsubscribeOn<T>) {
             val scheduler = lookup.singleInstanceFieldValue(Scheduler::class.java) as? Scheduler
             if (scheduler != null) {
                 return Observable.wrap(lookup.source()).doFinally(disposed::onComplete).unsubscribeOn(scheduler)

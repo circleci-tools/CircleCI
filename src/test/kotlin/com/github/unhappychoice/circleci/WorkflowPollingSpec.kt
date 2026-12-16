@@ -49,6 +49,15 @@ object WorkflowPollingSpec : Spek({
         assertEquals(listOf("workflow-id"), client.requestedIds)
     }
 
+    test("a map after unsubscribeOn keeps its original workflow transformation") {
+        val scheduler = TestScheduler()
+        val lookup = Observable.just("success").unsubscribeOn(scheduler).hide().map(::workflow)
+        val client = WorkflowPollingClient(lookup)
+        val result = client.waitForWorkflow("workflow-id", 1.seconds, 5.seconds, scheduler, scheduler).test()
+        scheduler.triggerActions()
+        result.assertResult(workflow("success"))
+    }
+
     fun assertIndependentLookup(
         scheduler: TestScheduler = TestScheduler(),
         decorate: (Observable<Workflow>) -> Observable<Workflow>
