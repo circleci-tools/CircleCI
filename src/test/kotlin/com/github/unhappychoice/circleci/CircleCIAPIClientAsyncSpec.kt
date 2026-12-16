@@ -578,15 +578,23 @@ object CircleCIAPIClientAsyncSpec : Spek({
     assertIndependentWorkflow { it.retry(1) }
   }
 
-  test("retry around a custom Observable only applies the deadline to its forwarded observer") {
+  fun assertRetryForwarding(wrap: (Observable<Workflow>) -> Observable<Workflow>) {
     assertIndependentWorkflow(subscribe = { lookup, independent ->
       object : Observable<Workflow>() {
         override fun subscribeActual(observer: Observer<in Workflow>) {
-          lookup.subscribe(independent)
-          lookup.subscribe(observer)
+          wrap(lookup).subscribe(independent)
+          wrap(lookup).subscribe(observer)
         }
       }
     }) { it.retry(1) }
+  }
+
+  test("retry around a custom Observable only applies the deadline to its forwarded observer") {
+    assertRetryForwarding { it }
+  }
+
+  test("retry distinguishes independent and forwarded observers behind identical hide operators") {
+    assertRetryForwarding { it.hide() }
   }
 
   test("retry preserves the queued deadline through a custom forwarding disposable") {

@@ -10,6 +10,8 @@ import io.reactivex.rxjava3.disposables.SerialDisposable
 import io.reactivex.rxjava3.schedulers.Schedulers
 import okhttp3.Request
 import retrofit2.Invocation
+import java.lang.reflect.Modifier
+import java.util.IdentityHashMap
 import java.util.concurrent.TimeUnit.NANOSECONDS
 import java.util.concurrent.TimeoutException
 import kotlin.time.Duration
@@ -52,19 +54,22 @@ internal fun CircleCIAPIClientV2.waitForWorkflow(
 private fun CircleCIAPIClientV2.workflowLookup(workflowId: String, pollingStopped: () -> Boolean): Observable<Workflow> =
     getWorkflowById(workflowId).let { lookup ->
         Observable.unsafeCreate { observer ->
-            val poll = WorkflowPoll(PollStopCondition(pollingStopped, workflowId))
-            poll.subscribe(lookup, observer)
+            val poll = WorkflowPoll(PollStopCondition(pollingStopped, workflowId), observer)
+            poll.subscribe(lookup)
         }
     }
 
 private val currentPoll = ThreadLocal<WorkflowPoll>()
 
-private class WorkflowPoll(val condition: PollStopCondition) {
+private class WorkflowPoll(
+    val condition: PollStopCondition,
+    val downstream: Observer<in Workflow>
+) {
     var announced = false
         private set
 
-    fun subscribe(lookup: Observable<Workflow>, observer: Observer<in Workflow>) {
-        scoped { lookup.doOnSubscribe { announced = true }.subscribe(observer) }
+    fun subscribe(lookup: Observable<Workflow>) {
+        scoped { lookup.doOnSubscribe { announced = true }.subscribe(downstream) }
     }
 
     fun scoped(action: () -> Unit) {
@@ -82,29 +87,32 @@ private fun Observer<*>.subscribeWorkflow(workflowId: String, subscription: Disp
     val poll = currentPoll.get()?.takeIf { it.condition.workflowId == workflowId }
     val alreadyAnnounced = poll?.announced == true
     onSubscribe(subscription)
-    return poll?.takeIf { it.announced && (!alreadyAnnounced || isOperatorSubscription()) }
+    return poll?.takeIf { it.announced && (!alreadyAnnounced || forwardsTo(it.downstream)) }
 }
 
-// Operators such as retry announce a disposable before subscribing to their source.
-// A separate subscribe() from a decorator callback starts a new chain within the same scope.
-private val subscriptionStack = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE)
+// Operators such as retry announce their disposable before subscribing to the source.
+// Follow the actual observer chain so identical wrappers on independent lookups stay separate.
+private fun Observer<*>.forwardsTo(downstream: Observer<*>): Boolean {
+    val visited = IdentityHashMap<Any, Boolean>()
+    return generateSequence<Any>(this) { it.downstreamObserver() }
+        .takeWhile { visited.put(it, true) == null }
+        .any { it === downstream }
+}
 
-private fun Observer<*>.isOperatorSubscription(): Boolean = subscriptionStack.walk { frames ->
-    val callers = frames.iterator().asSequence()
-        .map { it.declaringClass }
-        .takeWhile { it != WorkflowPoll::class.java }
-        .zipWithNext()
-        .filter { (callee, caller) -> callee == Observable::class.java && caller != AsyncObservable::class.java }
-        .map { it.second }
+// RxJava exposes no downstream accessor. Inner observers can forward through a parent
+// coordinator (zip), while operators such as map inherit their downstream field.
+private fun Any.downstreamObserver(): Any? =
+    generateSequence<Class<*>>(javaClass) { it.superclass }
+        .takeWhile { it != Any::class.java }
+        .flatMap { it.declaredFields.asSequence() }
+        .filterNot { Modifier.isStatic(it.modifiers) }
+        .filter {
+            Observer::class.java.isAssignableFrom(it.type) ||
+                (it.name == "parent" && Disposable::class.java.isAssignableFrom(it.type))
+        }
+        .mapNotNull { if (it.trySetAccessible()) it.get(this) else null }
         .toList()
-
-    // A custom subscribeActual can start a second chain before forwarding retry's observer.
-    // Only treat it as a direct handoff when that observer is the operator subscribing to it.
-    callers.withIndex().all { (index, caller) ->
-        caller.name.startsWith("io.reactivex.rxjava3.") ||
-            (index == 0 && Observable::class.java.isAssignableFrom(caller) && callers.getOrNull(1) == javaClass)
-    }
-}
+        .let { targets -> targets.firstOrNull()?.takeIf { target -> targets.all { it === target } } }
 
 internal class PollingV2Client(
     private val delegate: CircleCIAPIClientV2,
