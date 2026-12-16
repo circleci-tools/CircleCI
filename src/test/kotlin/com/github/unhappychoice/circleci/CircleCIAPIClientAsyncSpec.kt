@@ -484,6 +484,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
     subscriptionScheduler: Scheduler? = null,
     lateSubscription: TestScheduler? = null,
     delayTimeout: Boolean = false,
+    beforeCleanup: (TestObserver<Workflow>) -> Unit = {},
     decorate: (Observable<Workflow>) -> Observable<Workflow> = { it },
     subscribe: (Observable<Workflow>, Observer<Workflow>) -> Observable<Workflow> = { lookup, independent ->
       lookup.subscribe(independent)
@@ -561,6 +562,10 @@ object CircleCIAPIClientAsyncSpec : Spek({
           // Release capacity while disposal of the queued lookup is still scheduled.
           releaseResponse.countDown()
 
+          afterPoll.awaitDone(5, SECONDS).assertComplete().assertNoErrors()
+          awaitIo(io)
+          beforeCleanup(independentWorkflow)
+          cancellation.triggerActions()
           val expectedPaths = listOf(userPath, userPath, userPath, "/api/v2/workflow/independent", untaggedPath)
           val receivedPaths = List(expectedPaths.size) { server.takeRequest(5, SECONDS)?.target }
           assertEquals(expectedPaths.groupingBy { it }.eachCount(), receivedPaths.groupingBy { it }.eachCount())
@@ -569,6 +574,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
           }
           independentWorkflow.awaitDone(5, SECONDS).assertValue { it.id == "independent" }.assertComplete().assertNoErrors()
           assertEquals(200, untaggedResponse.get(5, SECONDS))
+          awaitIo(io)
           assertEquals(6, server.requestCount)
           timer.advanceTimeTo(1, SECONDS)
           wait.assertFailure(TimeoutException::class.java)
@@ -587,6 +593,18 @@ object CircleCIAPIClientAsyncSpec : Spek({
 
   test("a queued workflow deadline leaves an independent same-ID decorator subscription eligible") {
     assertIndependentWorkflow { it }
+  }
+
+  test("only the unsubscribeOn scheduler runs the decorator cleanup after expiry") {
+    val disposed = CompletableFuture<Thread>()
+    assertIndependentWorkflow(
+      beforeCleanup = { independent ->
+        independent.awaitDone(5, SECONDS).assertComplete().assertNoErrors()
+        assertFalse(disposed.isDone)
+      },
+      decorate = { source -> source.doOnDispose { disposed.complete(Thread.currentThread()) } }
+    ) { it.retry(1) }
+    assertSame(Thread.currentThread(), disposed.get(5, SECONDS))
   }
 
   test("a forwarding disposable can monitor an independent same-ID subscription without canceling it") {

@@ -8,6 +8,7 @@ import io.reactivex.rxjava3.core.Scheduler
 import io.reactivex.rxjava3.core.Single
 import io.reactivex.rxjava3.disposables.Disposable
 import io.reactivex.rxjava3.disposables.SerialDisposable
+import io.reactivex.rxjava3.internal.operators.observable.ObservableUnsubscribeOn
 import io.reactivex.rxjava3.schedulers.Schedulers
 import io.reactivex.rxjava3.subjects.CompletableSubject
 import okhttp3.Request
@@ -103,13 +104,27 @@ private class WorkflowPoll(
         private set
 
     private val registered = CompletableSubject.create()
+    private val disposed = CompletableSubject.create()
 
     fun subscribe(lookup: Observable<Workflow>) {
         try {
-            scoped { lookup.subscribe(this) }
+            scoped { trackDisposal(lookup).subscribe(this) }
         } finally {
             registered.onComplete()
         }
+    }
+
+    // An opaque decorator may reveal which lookup it owns only when disposal
+    // reaches it. Signal that point on the original unsubscribeOn scheduler.
+    private fun trackDisposal(lookup: Observable<Workflow>): Observable<Workflow> {
+        if (lookup is ObservableUnsubscribeOn<Workflow>) {
+            val scheduler = lookup.singleInstanceFieldValue(Scheduler::class.java) as? Scheduler
+            if (scheduler != null) {
+                return Observable.wrap(lookup.source()).doFinally(disposed::onComplete).unsubscribeOn(scheduler)
+            }
+        }
+        disposed.onComplete()
+        return lookup
     }
 
     override fun onSubscribe(d: Disposable) {
@@ -124,10 +139,11 @@ private class WorkflowPoll(
 
     fun deadline(observer: Observer<*>, subscription: Disposable) =
         PollStopCondition(condition.isStopped, condition.workflowId) { scheduler ->
-            val checkDisposal = Single.fromCallable {
-                synchronized(this) { root!!.disposeForAdmission() }
-                // unsubscribeOn marks its observer disposed before scheduling transport disposal.
-                subscription.isDisposed || observer.disposalRequested()
+            val checkDisposal = Single.defer {
+                synchronized(this) { checkNotNull(root).dispose() }
+                val canceled = { subscription.isDisposed || observer.disposalRequested() }
+                if (canceled()) Single.just(true)
+                else disposed.observeOn(scheduler).andThen(Single.fromCallable(canceled))
             }.subscribeOn(scheduler)
             // Reentrant admission can run between subscribe and setDisposable.
             // A queue worker must be able to finish a lookup that create is awaiting.
@@ -142,11 +158,6 @@ private fun Observer<*>.downstreamChain() = operatorChain(Observer::class.java, 
 // A downstream unsubscribeOn can be disposed while its upstream still reports active.
 private fun Observer<*>.disposalRequested(): Boolean =
     downstreamChain().any { it is Disposable && it.isDisposed }
-
-// An outer unsubscribeOn can also delay disposal of the decorator itself.
-private fun Disposable.disposeForAdmission() {
-    operatorChain(Disposable::class.java).filterIsInstance<Disposable>().forEach { if (!it.isDisposed) it.dispose() }
-}
 
 // Follow only unambiguous RxJava links. Custom observers and callbacks can hold
 // references to unrelated subscriptions for monitoring.
