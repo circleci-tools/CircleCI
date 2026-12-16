@@ -761,6 +761,24 @@ object CircleCIAPIClientV2Spec : Spek({
                 expectNotNull(response.items.first())
             }
 
+            test("a first-page-only client preserves the digest and results for null project tokens") {
+                val keys = client.getProjectCheckoutKeys(projectSlug, "sha256").blockingSingle()
+                val variables = client.getProjectEnvironmentVariables(projectSlug).blockingSingle()
+
+                client.getProjectCheckoutKeys(projectSlug, "sha256", null).test().assertResult(keys)
+                client.getProjectEnvironmentVariables(projectSlug, null).test().assertResult(variables)
+            }
+
+            test("a first-page-only client rejects project continuation tokens") {
+                val keys = client.getProjectCheckoutKeys(projectSlug, "sha256").blockingSingle()
+                val variables = client.getProjectEnvironmentVariables(projectSlug).blockingSingle()
+
+                client.getProjectCheckoutKeys(projectSlug, "sha256", keys.nextPageToken).test()
+                    .assertFailure(UnsupportedOperationException::class.java)
+                client.getProjectEnvironmentVariables(projectSlug, variables.nextPageToken).test()
+                    .assertFailure(UnsupportedOperationException::class.java)
+            }
+
             test("#createProjectCheckoutKey() should return response") {
                 val request = CreateCheckoutKeyRequest("deploy-key")
                 val subscriber = client.createProjectCheckoutKey(projectSlug, request).test()
