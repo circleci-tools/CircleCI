@@ -45,6 +45,20 @@ Version `2.1.2` uses RxJava 2 (`io.reactivex.Observable`). Builds from
 master use RxJava 3 (`io.reactivex.rxjava3.core.Observable`). Match the import
 and any reactive integrations to the library version your application uses.
 
+## Why do I get `AsyncCallOverloadException`?
+
+On master, `async()` and `serverAsync()` signal this error when an API call
+cannot start immediately and the client's queue is full. The client rejects
+the call before sending it. An HTTP 429 response comes from the server
+and may include a `Retry-After` header.
+
+Limit how many requests you subscribe to at once. Dispose of queued
+subscriptions you no longer need to free their slots. If you need to absorb
+short bursts, raise `maxPendingCalls` above the default of 256, for example
+with `CircleCIAPIClient.async(token, maxPendingCalls = 512)`. This lets more
+calls wait without increasing the number that can run concurrently. Setting
+the limit to zero allows only calls that can start immediately.
+
 ## Why does an API request time out before a run finishes?
 
 On master, each HTTP call to the Cloud or Server API has a 30-second call
