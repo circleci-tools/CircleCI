@@ -9,6 +9,7 @@ import io.reactivex.rxjava3.core.Single
 import io.reactivex.rxjava3.disposables.Disposable
 import io.reactivex.rxjava3.disposables.SerialDisposable
 import io.reactivex.rxjava3.internal.disposables.SequentialDisposable
+import io.reactivex.rxjava3.internal.observers.LambdaObserver
 import io.reactivex.rxjava3.internal.operators.observable.ObservableUnsubscribeOn
 import io.reactivex.rxjava3.schedulers.Schedulers
 import io.reactivex.rxjava3.subjects.CompletableSubject
@@ -143,8 +144,12 @@ private class WorkflowPoll(
             val checkDisposal = Single.defer {
                 synchronized(this) { root.dispose() }
                 val canceled = { subscription.isDisposed || observer.disposalRequested() }
-                if (canceled()) Single.just(true)
-                else disposed.observeOn(scheduler).andThen(Single.fromCallable(canceled))
+                val forwarded = root.forwardedLookup()
+                when {
+                    canceled() -> Single.just(true)
+                    forwarded != null -> Single.just(forwarded === subscription)
+                    else -> disposed.observeOn(scheduler).andThen(Single.fromCallable(canceled))
+                }
             }.subscribeOn(scheduler)
             // Reentrant admission can run between subscribe and setDisposable.
             // A queue worker must be able to finish a lookup that create is awaiting.
@@ -152,6 +157,14 @@ private class WorkflowPoll(
         }
 
     fun scoped(action: () -> Unit) = currentPoll.scoped(this, action)
+}
+
+// While unsubscribeOn holds cleanup, create still owns the disposable returned
+// by subscribe. Only a direct lambda subscription identifies the lookup here.
+private fun Disposable.forwardedLookup(): SerialDisposable? {
+    val emitter = operatorChain(Disposable::class.java).last() as? ObservableEmitter<*> ?: return null
+    val observer = (emitter as? AtomicReference<*>)?.get() as? LambdaObserver<*> ?: return null
+    return observer.get() as? SerialDisposable
 }
 
 // retry announces an empty holder before subscribing to the decorator. A
