@@ -597,6 +597,16 @@ object CircleCIAPIClientAsyncSpec : Spek({
     assertRetryForwarding { it.hide() }
   }
 
+  test("retry ignores a non-disposable parent when identifying the forwarded observer") {
+    assertRetryForwarding { lookup ->
+      fun <T : Any> wrap(observer: Observer<T>) = object : Observer<T> by observer {
+        val downstream = observer
+        val parent = Any()
+      }
+      lookup.lift { downstream -> wrap(downstream) }
+    }
+  }
+
   test("retry preserves the queued deadline through a custom forwarding disposable") {
     assertIndependentWorkflow { lookup ->
       fun <T : Any> wrap(observer: Observer<T>) = object : Observer<T> by observer {

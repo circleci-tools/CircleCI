@@ -10,6 +10,7 @@ import io.reactivex.rxjava3.disposables.SerialDisposable
 import io.reactivex.rxjava3.schedulers.Schedulers
 import okhttp3.Request
 import retrofit2.Invocation
+import java.lang.reflect.Field
 import java.lang.reflect.Modifier
 import java.util.IdentityHashMap
 import java.util.concurrent.TimeUnit.NANOSECONDS
@@ -110,9 +111,11 @@ private fun Any.downstreamObserver(): Any? =
             Observer::class.java.isAssignableFrom(it.type) ||
                 (it.name == "parent" && Disposable::class.java.isAssignableFrom(it.type))
         }
-        .mapNotNull { if (it.trySetAccessible()) it.get(this) else null }
-        .toList()
-        .let { targets -> targets.firstOrNull()?.takeIf { target -> targets.all { it === target } } }
+        .mapNotNull { it.readIfAccessible(this) }
+        .reduceOrNull { target, next -> if (target === next) target else return null }
+
+internal fun Field.readIfAccessible(receiver: Any): Any? =
+    if (trySetAccessible()) get(receiver) else null
 
 internal class PollingV2Client(
     private val delegate: CircleCIAPIClientV2,

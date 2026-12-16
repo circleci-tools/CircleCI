@@ -2,6 +2,9 @@ package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v2.response.Workflow
 import io.reactivex.rxjava3.core.Observable
+import io.reactivex.rxjava3.core.Observer
+import io.reactivex.rxjava3.observers.DefaultObserver
+import io.reactivex.rxjava3.observers.TestObserver
 import io.reactivex.rxjava3.schedulers.TestScheduler
 import io.reactivex.rxjava3.subjects.PublishSubject
 import okhttp3.Request
@@ -11,6 +14,7 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.spekframework.spek2.Spek
 import retrofit2.Invocation
+import java.time.Instant
 import java.util.concurrent.TimeUnit.SECONDS
 import java.util.concurrent.TimeoutException
 import kotlin.time.Duration.Companion.seconds
@@ -42,6 +46,36 @@ object WorkflowPollingSpec : Spek({
                 Observable.just(workflow("success"))
             }.retry(1)
         }
+    }
+
+    test("a cycle in an independent observer chain stops deadline propagation") {
+        assertIndependentLookup { lookup ->
+            Observable.defer {
+                val values = mutableListOf<Workflow>()
+                lookup.subscribe(object : DefaultObserver<Workflow>() {
+                    val downstream: Observer<Workflow> = this
+                    override fun onNext(value: Workflow) { values.add(value) }
+                    override fun onError(error: Throwable) = throw error
+                    override fun onComplete() = Unit
+                })
+                assertEquals(listOf(workflow("running")), values)
+                Observable.just(workflow("success"))
+            }.retry(1)
+        }
+    }
+
+    test("an observer with ambiguous downstream targets does not inherit the poll deadline") {
+        assertIndependentLookup { lookup ->
+            fun <T : Any> wrap(observer: Observer<T>) = object : Observer<T> by observer {
+                val other = TestObserver<T>()
+            }
+            lookup.lift<Workflow> { downstream -> wrap(downstream) }.map { workflow("success") }.retry(1)
+        }
+    }
+
+    test("a field in a closed JDK package cannot be read as a downstream target") {
+        val field = Instant::class.java.getDeclaredField("seconds")
+        assertNull(field.readIfAccessible(Instant.EPOCH))
     }
 
     test("a same-ID lookup inside a map stays independent") {
