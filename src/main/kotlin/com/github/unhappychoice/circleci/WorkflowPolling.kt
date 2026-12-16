@@ -121,26 +121,39 @@ private class WorkflowPoll(
     override fun onError(e: Throwable) = downstream.onError(e)
     override fun onComplete() = downstream.onComplete()
 
-    // Only disposal tells us which subscription create or a custom operator
-    // actually attached. Wait for setDisposable, but never block a live request.
+    // Indirect subscriptions already have a root, but create may still be
+    // attaching its disposable. Wait for registration only on expiry.
     fun deadline(observer: Observer<*>, subscription: Disposable) =
         PollStopCondition(condition.isStopped, condition.workflowId) { scheduler ->
             registered.observeOn(scheduler).andThen(Single.fromCallable {
-                synchronized(this) { root?.dispose() }
+                synchronized(this) { root!!.dispose() }
                 // unsubscribeOn marks its observer disposed before scheduling transport disposal.
-                subscription.isDisposed || (observer as? Disposable)?.isDisposed == true
+                subscription.isDisposed || observer.disposalRequested()
             })
         }
 
     fun scoped(action: () -> Unit) = currentPoll.scoped(this, action)
 }
 
-// An outer unsubscribeOn delays disposal of the entire decorator. Keep its
-// upstream for the admission check without inspecting callback captures.
-private fun Disposable.admissionRoot(): Disposable {
-    if (javaClass.name != "io.reactivex.rxjava3.internal.operators.observable.ObservableUnsubscribeOn\$UnsubscribeObserver") return this
-    val upstream = javaClass.declaredFields.singleOrNull { it.type == Disposable::class.java } ?: return this
-    return if (upstream.trySetAccessible()) upstream.get(this) as? Disposable ?: this else this
+// hide reports upstream disposal, which can lag behind a downstream unsubscribeOn.
+// Follow only RxJava's forwarding link, never callbacks that may monitor another lookup.
+private tailrec fun Observer<*>.disposalRequested(): Boolean {
+    val downstream = operatorField("ObservableHide\$HideDisposable", Observer::class.java)
+    if (downstream != null) return downstream.disposalRequested()
+    return this is Disposable && isDisposed
+}
+
+// An outer unsubscribeOn delays disposal of the entire decorator.
+private fun Disposable.admissionRoot(): Disposable =
+    operatorField("ObservableUnsubscribeOn\$UnsubscribeObserver", Disposable::class.java) ?: this
+
+private fun <T> Any.operatorField(operator: String, type: Class<T>): T? {
+    if (javaClass.name != "io.reactivex.rxjava3.internal.operators.observable.$operator") return null
+    return javaClass.declaredFields.asSequence()
+        .filter { it.type == type }
+        .filter { it.trySetAccessible() }
+        .map { type.cast(it.get(this)) }
+        .singleOrNull()
 }
 
 internal class PollingV2Client(
@@ -155,7 +168,8 @@ internal class PollingV2Client(
             val root = candidate?.root
             val forwarded = observer.announce(subscription)
             // retry replaces its active subscription instead of announcing again.
-            val direct = forwarded != null && forwarded === candidate || (root as? AtomicReference<*>)?.get() === subscription
+            val replacement = (root as? AtomicReference<*>)?.get()
+            val direct = candidate != null && (forwarded === candidate || replacement === subscription)
             val poll = candidate?.takeIf { direct || root != null }
             val request = Observable.defer { delegate.getWorkflowById(workflowId) }
             val upstream = WorkflowSubscription(observer, subscription, poll)
@@ -172,7 +186,7 @@ internal class PollingV2Client(
                     }
                 }.subscribe(upstream)
                 !direct && root !is ObservableEmitter<*> && root !is Observer<*> &&
-                    (root as? AtomicReference<*>)?.get() !is Disposable -> request.subscribe(upstream)
+                    replacement !is Disposable -> request.subscribe(upstream)
                 else -> {
                     val condition = if (direct) poll.condition else poll.deadline(observer, subscription)
                     Observable.defer {

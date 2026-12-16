@@ -308,6 +308,7 @@ object WorkflowPollingSpec : Spek({
     fun assertSynchronousLookup(
         cancellation: TestScheduler? = null,
         wrapEmitter: Boolean = false,
+        decorate: (Observable<Workflow>) -> Observable<Workflow> = { it },
         subscribeIndependent: (Observable<Workflow>, ObservableEmitter<Workflow>, TestObserver<Workflow>) -> Unit
     ) {
         val busy = CountDownLatch(SYNCHRONOUS_POLL_LIMIT)
@@ -324,7 +325,7 @@ object WorkflowPollingSpec : Spek({
         val service = WorkflowPollingClient(Observable.just(workflow("success")))
         val client = PollingV2Client(service, asynchronous = false)
         val decorated = object : CircleCIAPIClientV2 by client {
-            override fun getWorkflowById(workflowId: String) = Observable.create<Workflow> { emitter ->
+            override fun getWorkflowById(workflowId: String) = decorate(Observable.create<Workflow> { emitter ->
                 val lookup = client.getWorkflowById(workflowId)
                 val forwarded = cancellation?.let { lookup.unsubscribeOn(it) } ?: lookup
                 if (wrapEmitter) {
@@ -338,7 +339,7 @@ object WorkflowPollingSpec : Spek({
                     emitter.setDisposable(forwarded.subscribe(emitter::onNext, emitter::onError, emitter::onComplete))
                 }
                 subscribeIndependent(lookup, emitter, independent)
-            }
+            })
         }
         val clock = TestScheduler()
         val timer = TestScheduler()
@@ -379,6 +380,14 @@ object WorkflowPollingSpec : Spek({
 
     test("a wrapped emitter skips an expired synchronous lookup before unsubscribeOn runs") {
         assertSynchronousLookup(TestScheduler(), wrapEmitter = true, subscribeIndependent = ::monitorEmitter)
+    }
+
+    test("hide around a synchronous decorator preserves the forwarded deadline") {
+        assertSynchronousLookup(TestScheduler(), decorate = { it.hide() }, subscribeIndependent = ::monitorEmitter)
+    }
+
+    test("retry around a synchronous decorator preserves the forwarded deadline") {
+        assertSynchronousLookup(TestScheduler(), decorate = { it.retry(1) }, subscribeIndependent = ::monitorEmitter)
     }
 
     test("a synchronous lookup that monitors the expired emitter still completes") {
