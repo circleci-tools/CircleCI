@@ -1151,11 +1151,28 @@ object CircleCIAPIClientAsyncSpec : Spek({
     }
   }
 
+  test("hide prevents treating the downstream observer as a direct owner of the queued lookup") {
+    val subscription = SerialDisposable()
+    val downstream = TestObserver<Workflow>()
+    Observable.unsafeCreate<Workflow> { observer ->
+      observer.onSubscribe(subscription)
+      assertFalse(observer.hasIndependentOwner(subscription))
+    }.hide().subscribe(downstream)
+    downstream.dispose()
+    assertTrue(subscription.isDisposed)
+  }
+
+  test("a lookup without a completion callback has no identifiable callback owner") {
+    val lookup = LambdaObserver<Workflow>({}, {}, null, {})
+    assertFalse(lookup.hasIndependentOwner(SerialDisposable()))
+  }
+
   test("a completion callback alone does not establish ownership of a queued lookup") {
     val monitored = TestObserver<Workflow>()
     val wrapper = object : Observer<Workflow> by monitored {}
     val lookup = LambdaObserver<Workflow>({}, {}, monitored::onComplete, {})
     val subscription = SerialDisposable()
+    assertFalse(wrapper.hasIndependentOwner(subscription))
     assertFalse(monitored.hasIndependentOwner(subscription))
     assertFalse(LambdaObserver<Workflow>({}, {}, wrapper::onComplete, {}).hasIndependentOwner(subscription))
     assertFalse(lookup.hasIndependentOwner(subscription))
