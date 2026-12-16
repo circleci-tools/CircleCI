@@ -7,6 +7,7 @@ import io.reactivex.rxjava3.core.Observer
 import io.reactivex.rxjava3.disposables.CompositeDisposable
 import io.reactivex.rxjava3.disposables.Disposable
 import io.reactivex.rxjava3.disposables.SerialDisposable
+import io.reactivex.rxjava3.internal.operators.observable.ObservableFilter
 import io.reactivex.rxjava3.internal.operators.observable.ObservableMap
 import io.reactivex.rxjava3.internal.operators.observable.ObservableUnsubscribeOn
 import io.reactivex.rxjava3.observers.DefaultObserver
@@ -55,6 +56,10 @@ object WorkflowPollingSpec : Spek({
 
     test("a mapped lookup still forwards errors when its mapper is unavailable") {
         assertLookupErrorForwarded { ObservableMap(it, null) }
+    }
+
+    test("a filtered lookup still forwards errors when its predicate is unavailable") {
+        assertLookupErrorForwarded { ObservableFilter(it, null) }
     }
 
     test("a map after unsubscribeOn keeps its original workflow transformation") {
