@@ -47,6 +47,45 @@ object WorkflowPollingSpec : Spek({
         assertNull(conditions.single())
     }
 
+    test("monitoring the poll observer leaves synchronous lookups independent before and after onSubscribe") {
+        val scheduler = TestScheduler()
+        val service = WorkflowPollingClient(*Array(3) { Observable.just(workflow("running")) })
+        val client = PollingV2Client(service, asynchronous = false)
+        val decorated = object : CircleCIAPIClientV2 by client {
+            override fun getWorkflowById(workflowId: String) = Observable.unsafeCreate<Workflow> { observer ->
+                fun checkLookup(id: String) {
+                    val independent = TestObserver<Workflow>()
+                    client.getWorkflowById(id).subscribe(object : Observer<Workflow> by independent {
+                        val monitored = observer
+                    })
+                    independent.assertResult(workflow("running"))
+                }
+                checkLookup(workflowId)
+                observer.onSubscribe(Disposable.empty())
+                checkLookup(workflowId)
+                checkLookup("other")
+                observer.onNext(workflow("success"))
+                observer.onComplete()
+            }
+        }
+        val result = decorated.waitForWorkflow("workflow-id", 1.seconds, 5.seconds, scheduler, scheduler).test()
+        scheduler.triggerActions()
+        result.assertResult(workflow("success"))
+        assertEquals(listOf("workflow-id", "workflow-id", "other"), service.requestedIds)
+    }
+
+    test("a create callback can forward a plain observable without installing a transport deadline") {
+        assertIndependentLookup { lookup ->
+            Observable.create { emitter ->
+                emitter.setDisposable(lookup.subscribe(
+                    { emitter.onNext(workflow("success")) },
+                    emitter::onError,
+                    emitter::onComplete
+                ))
+            }
+        }
+    }
+
     test("an independent same-ID subscription can have its own retry operator") {
         assertIndependentLookup { lookup ->
             Observable.defer {
