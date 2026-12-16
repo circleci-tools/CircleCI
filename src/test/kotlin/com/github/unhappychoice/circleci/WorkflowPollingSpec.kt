@@ -4,6 +4,7 @@ import com.github.unhappychoice.circleci.v2.response.Workflow
 import io.reactivex.rxjava3.core.Observable
 import io.reactivex.rxjava3.core.Observer
 import io.reactivex.rxjava3.observers.DefaultObserver
+import io.reactivex.rxjava3.observers.TestObserver
 import io.reactivex.rxjava3.schedulers.TestScheduler
 import io.reactivex.rxjava3.subjects.PublishSubject
 import okhttp3.Request
@@ -44,6 +45,20 @@ object WorkflowPollingSpec : Spek({
                 lookup.retry(1).test().assertResult(workflow("running"))
                 Observable.just(workflow("success"))
             }.retry(1)
+        }
+    }
+
+    test("an independent observer's non-Consumer onNext field does not forward the poll deadline") {
+        assertIndependentLookup { lookup ->
+            Observable.create<Workflow> { emitter ->
+                val independent = TestObserver<Workflow>()
+                lookup.subscribe(object : Observer<Workflow> by independent {
+                    val onNext: Any = emitter
+                })
+                independent.assertResult(workflow("running"))
+                emitter.onNext(workflow("success"))
+                emitter.onComplete()
+            }
         }
     }
 
