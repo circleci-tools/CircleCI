@@ -589,6 +589,10 @@ object CircleCIAPIClientAsyncSpec : Spek({
     }) { it.retry(1) }
   }
 
+  test("retry after a Single mapping keeps only the expired poll off the server") {
+    assertIndependentWorkflow { lookup -> lookup.singleOrError().map { it }.toObservable().retry(1) }
+  }
+
   test("retry around a custom Observable only applies the deadline to its forwarded observer") {
     assertRetryForwarding { it }
   }

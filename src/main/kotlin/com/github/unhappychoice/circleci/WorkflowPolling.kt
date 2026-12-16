@@ -5,6 +5,7 @@ import io.reactivex.rxjava3.core.Observable
 import io.reactivex.rxjava3.core.Observer
 import io.reactivex.rxjava3.core.Scheduler
 import io.reactivex.rxjava3.core.Single
+import io.reactivex.rxjava3.core.SingleObserver
 import io.reactivex.rxjava3.disposables.Disposable
 import io.reactivex.rxjava3.disposables.SerialDisposable
 import io.reactivex.rxjava3.schedulers.Schedulers
@@ -116,6 +117,7 @@ private fun Any.downstreamObservers(): Sequence<Any> =
         .filterNot { Modifier.isStatic(it.modifiers) }
         .filter {
             Observer::class.java.isAssignableFrom(it.type) ||
+                SingleObserver::class.java.isAssignableFrom(it.type) ||
                 (it.name == "parent" && Disposable::class.java.isAssignableFrom(it.type))
         }
         .mapNotNull { it.readIfAccessible(this) }
