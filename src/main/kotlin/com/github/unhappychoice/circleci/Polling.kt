@@ -60,7 +60,7 @@ internal fun <T : Any> pollUntilTerminal(
 internal class PollStopCondition(
     val isStopped: () -> Boolean,
     val workflowId: String? = null,
-    val cancelOnExpiry: ((Scheduler) -> Single<Boolean>)? = null
+    val cancelOnExpiry: ((Scheduler, queued: Boolean) -> Single<Boolean>)? = null
 )
 
 internal val pollStopCondition = ThreadLocal<PollStopCondition>()

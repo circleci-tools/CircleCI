@@ -491,7 +491,9 @@ object CircleCIAPIClientAsyncSpec : Spek({
         api.okHttpV2.dispatcher.maxRequests = 1
         val client = api.clientV2()
         val stopped = AtomicBoolean()
-        val condition = PollStopCondition(stopped::get, "same") { decision.doOnSubscribe { checking.countDown() } }
+        val condition = PollStopCondition(stopped::get, "same") { _, _ ->
+          decision.doOnSubscribe { checking.countDown() }
+        }
         try {
           val first = client.getMe().test()
           assertEquals("/api/v2/me", server.takeRequest(5, SECONDS)?.target)
@@ -1227,7 +1229,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
     }
   }
 
-  test("expiry between subscribe and setDisposable prevents the forwarded HTTP call from starting") {
+  fun assertExpiryBeforeRegistration(runIo: (TestScheduler) -> Unit) {
     val io = TestScheduler()
     val clock = TestScheduler()
     val timer = TestScheduler()
@@ -1248,7 +1250,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
             val lookup = client.getWorkflowById(workflowId)
             val forwarded = lookup.subscribe(emitter::onNext, emitter::onError, emitter::onComplete)
             clock.advanceTimeBy(1, SECONDS)
-            io.triggerActions()
+            runIo(io)
             emitter.setDisposable(forwarded)
           }
         }
@@ -1264,6 +1266,18 @@ object CircleCIAPIClientAsyncSpec : Spek({
       }
     } finally {
       RxJavaPlugins.setIoSchedulerHandler(previous)
+    }
+  }
+
+  test("expiry between subscribe and setDisposable prevents the forwarded HTTP call from starting") {
+    assertExpiryBeforeRegistration { it.triggerActions() }
+  }
+
+  test("expiry on another I/O thread waits for setDisposable before admitting the forwarded call") {
+    Executors.newSingleThreadExecutor().use { worker ->
+      assertExpiryBeforeRegistration { io ->
+        worker.submit { io.triggerActions() }.get(5, SECONDS)
+      }
     }
   }
 

@@ -155,7 +155,7 @@ private class WorkflowPoll(
         // subscribeOn announces its holder before the scheduled upstream is attached.
         val disposed = trackDisposal(attempt) ?: rootDisposal
         val emitter = attempt.operatorChain(Disposable::class.java).last() as? ObservableEmitter<*>
-        return PollStopCondition(condition.isStopped, condition.workflowId) { scheduler ->
+        return PollStopCondition(condition.isStopped, condition.workflowId) { scheduler, queued ->
             val checkDisposal = Single.defer {
                 synchronized(this) { root.dispose() }
                 val canceled = { subscription.isDisposed || observer.disposalRequested() }
@@ -166,9 +166,9 @@ private class WorkflowPoll(
                     else -> disposed.observeOn(scheduler).andThen(Single.fromCallable(canceled))
                 }
             }.subscribeOn(scheduler)
-            // Reentrant admission can run between subscribe and setDisposable.
-            // A queue worker must be able to finish a lookup that create is awaiting.
-            if (currentPoll.get() === this) registered.andThen(checkDisposal) else checkDisposal
+            // Initial admission can race setDisposable on any I/O worker.
+            // A queue worker must still finish a lookup that create is awaiting.
+            if (queued && currentPoll.get() !== this) checkDisposal else registered.andThen(checkDisposal)
         }
     }
 
@@ -303,7 +303,7 @@ internal class PollingV2Client(
                 else -> {
                     Observable.defer {
                         if (!condition.isStopped()) request
-                        else condition.cancelOnExpiry?.invoke(synchronousPollScheduler)?.flatMapObservable { canceled ->
+                        else condition.cancelOnExpiry?.invoke(synchronousPollScheduler, false)?.flatMapObservable { canceled ->
                             if (canceled) Observable.never() else request
                         } ?: Observable.never()
                     }.subscribeOn(synchronousPollScheduler).subscribe(upstream)
