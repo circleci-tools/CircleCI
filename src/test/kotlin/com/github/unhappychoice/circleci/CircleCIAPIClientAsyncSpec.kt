@@ -762,6 +762,28 @@ object CircleCIAPIClientAsyncSpec : Spek({
     }
   }
 
+  test("callbacks capturing only the emitter for logging cannot replace the custom cancellable's lookup") {
+    assertIndependentWorkflow(
+      beforeCleanup = { it.awaitDone(5, SECONDS).assertComplete().assertNoErrors() },
+      subscribe = { lookup, independent ->
+        Observable.create { emitter ->
+          val forwarded = lookup.subscribe(emitter::onNext, emitter::onError, emitter::onComplete)
+          independent.onSubscribe(lookup.doOnNext(independent::onNext)
+            .doOnError(independent::onError)
+            .doOnComplete(independent::onComplete)
+            .subscribe(
+              { println(emitter.isDisposed) },
+              { println(emitter.isDisposed) },
+              { println(emitter.isDisposed) }
+            ))
+          emitter.setCancellable(object : Cancellable {
+            override fun cancel() = forwarded.dispose()
+          })
+        }
+      }
+    ) { it }
+  }
+
   test("an independent lookup completes before custom cancellable cleanup") {
     assertScheduledCleanup { forwarded ->
       object : Cancellable {

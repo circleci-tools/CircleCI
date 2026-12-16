@@ -7,6 +7,7 @@ import io.reactivex.rxjava3.core.ObservableEmitter
 import io.reactivex.rxjava3.core.Observer
 import io.reactivex.rxjava3.core.Scheduler
 import io.reactivex.rxjava3.core.Single
+import io.reactivex.rxjava3.disposables.CompositeDisposable
 import io.reactivex.rxjava3.disposables.Disposable
 import io.reactivex.rxjava3.disposables.SerialDisposable
 import io.reactivex.rxjava3.internal.disposables.CancellableDisposable
@@ -14,6 +15,7 @@ import io.reactivex.rxjava3.internal.disposables.SequentialDisposable
 import io.reactivex.rxjava3.internal.observers.DisposableLambdaObserver
 import io.reactivex.rxjava3.internal.observers.LambdaObserver
 import io.reactivex.rxjava3.internal.operators.observable.ObservableUnsubscribeOn
+import io.reactivex.rxjava3.internal.util.OpenHashSet
 import io.reactivex.rxjava3.schedulers.Schedulers
 import io.reactivex.rxjava3.subjects.CompletableSubject
 import okhttp3.Request
@@ -108,9 +110,6 @@ private class WorkflowPoll(
     var root: Disposable? = null
         private set
 
-    @Volatile
-    private var forwarding: Pair<ObservableEmitter<*>, Disposable>? = null
-
     private val registered = CompletableSubject.create()
     private var rootDisposal = Completable.complete()
 
@@ -154,15 +153,11 @@ private class WorkflowPoll(
         val attempt = retry?.let { it.get() ?: return null } ?: root
         val disposed = if (retry == null) rootDisposal else trackDisposal(attempt) ?: rootDisposal
         val emitter = attempt.operatorChain(Disposable::class.java).last() as? ObservableEmitter<*>
-        val target = observer.downstreamChain().last()
-        if (emitter != null && target is LambdaObserver<*> && target.forwardsTo(emitter)) {
-            forwarding = emitter to subscription
-        }
         return PollStopCondition(condition.isStopped, condition.workflowId) { scheduler ->
             val checkDisposal = Single.defer {
                 synchronized(this) { root.dispose() }
                 val canceled = { subscription.isDisposed || observer.disposalRequested() }
-                val forwarded = emitter?.forwardedLookup(forwarding)
+                val forwarded = emitter?.forwardedLookup()
                 when {
                     canceled() -> Single.just(true)
                     forwarded != null -> Single.just(forwarded === subscription)
@@ -192,44 +187,34 @@ private class TrackedDisposal(val upstream: Disposable) : Disposable by upstream
 
 // While unsubscribeOn holds cleanup, create still owns the disposable returned
 // by subscribe. Follow its RxJava operators back to the lookup subscription.
-private fun ObservableEmitter<*>.forwardedLookup(
-    forwarding: Pair<ObservableEmitter<*>, Disposable>?
-): Disposable? {
-    val resource = (this as? AtomicReference<*>)?.get()
-    val observer = when (resource) {
+private fun ObservableEmitter<*>.forwardedLookup(): Disposable? {
+    val observer = when (val resource = (this as? AtomicReference<*>)?.get()) {
         is LambdaObserver<*> -> resource
         is CancellableDisposable -> resource.boundObserver()
         else -> null
-    }
-    // Prefer the actual cleanup target. Custom cleanup can hide it, and create
-    // clears its resource before invoking a potentially blocking cancellable.
-    if (observer == null) {
-        if (resource !is CancellableDisposable && !isDisposed) return null
-        return forwarding?.takeIf { it.first === this }?.second
-    }
+    } ?: return null
     // An inner unsubscribeOn must still schedule disposal through the emitter.
     return observer.get()?.operatorChain(Disposable::class.java)
         ?.takeWhile { it.javaClass.enclosingClass != ObservableUnsubscribeOn::class.java }
         ?.lastOrNull() as? SerialDisposable
 }
 
-// A monitoring callback can capture both the emitter and an independent observer.
-// Only infer forwarding when every signal callback captures the emitter alone.
-private fun LambdaObserver<*>.forwardsTo(emitter: ObservableEmitter<*>): Boolean =
-    javaClass.declaredFields.asSequence()
-        .filter { it.name in setOf("onNext", "onError", "onComplete") }
-        .filter { it.trySetAccessible() }
-        .map { it.get(this) }
-        .count { callback ->
-            callback.javaClass.declaredFields.size == 1 &&
-                callback.singleInstanceFieldValue(ObservableEmitter::class.java) === emitter
-        } == 3
-
-// setCancellable(forwarded::dispose) also works with wrapped signal callbacks.
+// Signal callbacks can capture the emitter solely for logging. Follow the
+// cleanup resource instead, waiting for disposal if its target is ambiguous.
 private fun CancellableDisposable.boundObserver(): LambdaObserver<*>? {
     val callback = get() ?: return null
-    if (!callback.javaClass.isSynthetic || callback.javaClass.declaredFields.size != 1) return null
-    return callback.singleInstanceFieldValue(Disposable::class.java) as? LambdaObserver<*>
+    return callback.javaClass.declaredFields.asSequence()
+        .filter { Disposable::class.java.isAssignableFrom(it.type) && !java.lang.reflect.Modifier.isStatic(it.modifiers) }
+        .filter { it.trySetAccessible() }
+        .mapNotNull { it.get(callback) }
+        .flatMap { if (it is CompositeDisposable) it.resourcesSnapshot() else sequenceOf(it) }
+        .filterIsInstance<LambdaObserver<*>>()
+        .singleOrNull()
+}
+
+private fun CompositeDisposable.resourcesSnapshot(): Sequence<*> = synchronized(this) {
+    val resources = singleInstanceFieldValue(OpenHashSet::class.java) as? OpenHashSet<*>
+    resources?.keys()?.copyOf()?.asSequence() ?: emptySequence<Any>()
 }
 
 private fun Observer<*>.downstreamChain() = operatorChain(Observer::class.java, Subscriber::class.java)
