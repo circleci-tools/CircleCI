@@ -1,6 +1,7 @@
 package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v2.response.Workflow
+import io.reactivex.rxjava3.core.Completable
 import io.reactivex.rxjava3.core.Observable
 import io.reactivex.rxjava3.core.ObservableEmitter
 import io.reactivex.rxjava3.core.Observer
@@ -106,7 +107,7 @@ private class WorkflowPoll(
         private set
 
     private val registered = CompletableSubject.create()
-    private val disposed = CompletableSubject.create()
+    private lateinit var rootDisposal: Completable
 
     fun subscribe(lookup: Observable<Workflow>) {
         try {
@@ -118,18 +119,21 @@ private class WorkflowPoll(
 
     // Observe the innermost scheduled disposal before publishing this subscription.
     // The assembled observable and its operators may be shared by other subscribers.
-    private fun trackDisposal(root: Disposable) {
+    @Synchronized
+    private fun trackDisposal(root: Disposable): Completable? {
         val unsubscribe = root.operatorChain(Disposable::class.java)
             .lastOrNull { it.javaClass.enclosingClass == ObservableUnsubscribeOn::class.java }
         val field = unsubscribe?.singleInstanceField(Disposable::class.java)
-        val upstream = field?.get(unsubscribe) as? Disposable
-        if (upstream == null) disposed.onComplete()
-        else field.set(unsubscribe, TrackedDisposal(upstream, disposed))
+        val upstream = field?.get(unsubscribe) as? Disposable ?: return null
+        if (upstream is TrackedDisposal) return upstream.disposed
+        val tracked = TrackedDisposal(upstream)
+        field.set(unsubscribe, tracked)
+        return tracked.disposed
     }
 
     override fun onSubscribe(d: Disposable) {
         onForwarded.get()?.invoke(this)
-        trackDisposal(d)
+        rootDisposal = trackDisposal(d) ?: Completable.complete()
         root = d
         downstream.onSubscribe(d)
     }
@@ -138,8 +142,12 @@ private class WorkflowPoll(
     override fun onError(e: Throwable) = downstream.onError(e)
     override fun onComplete() = downstream.onComplete()
 
-    fun deadline(root: Disposable, observer: Observer<*>, subscription: Disposable) =
-        PollStopCondition(condition.isStopped, condition.workflowId) { scheduler ->
+    fun deadline(root: Disposable, observer: Observer<*>, subscription: Disposable): PollStopCondition? {
+        // retry announces an empty holder, then replaces its contents on each attempt.
+        // Capture the active attempt before disposal clears the holder.
+        val retry = root.operatorChain(Disposable::class.java).last() as? SequentialDisposable
+        val disposed = if (retry == null) rootDisposal else trackDisposal(retry.get() ?: return null) ?: rootDisposal
+        return PollStopCondition(condition.isStopped, condition.workflowId) { scheduler ->
             val checkDisposal = Single.defer {
                 synchronized(this) { root.dispose() }
                 val canceled = { subscription.isDisposed || observer.disposalRequested() }
@@ -154,14 +162,14 @@ private class WorkflowPoll(
             // A queue worker must be able to finish a lookup that create is awaiting.
             if (currentPoll.get() === this) registered.andThen(checkDisposal) else checkDisposal
         }
+    }
 
     fun scoped(action: () -> Unit) = currentPoll.scoped(this, action)
 }
 
-private class TrackedDisposal(
-    val upstream: Disposable,
-    private val disposed: CompletableSubject
-) : Disposable by upstream {
+private class TrackedDisposal(val upstream: Disposable) : Disposable by upstream {
+    val disposed = CompletableSubject.create()
+
     override fun dispose() {
         try {
             upstream.dispose()
@@ -177,13 +185,6 @@ private fun Disposable.forwardedLookup(): SerialDisposable? {
     val emitter = operatorChain(Disposable::class.java).last() as? ObservableEmitter<*> ?: return null
     val observer = (emitter as? AtomicReference<*>)?.get() as? LambdaObserver<*> ?: return null
     return observer.get() as? SerialDisposable
-}
-
-// retry announces an empty holder before subscribing to the decorator. A
-// forwarded onSubscribe fills it synchronously, even under unsubscribeOn.
-private fun Disposable.awaitingRetrySubscription(): Boolean {
-    val retry = operatorChain(Disposable::class.java).last() as? SequentialDisposable ?: return false
-    return retry.get() == null
 }
 
 private fun Observer<*>.downstreamChain() = operatorChain(Observer::class.java, Subscriber::class.java)
@@ -231,7 +232,6 @@ internal class PollingV2Client(
             val condition = when {
                 candidate == null -> null
                 direct -> candidate.condition
-                root?.awaitingRetrySubscription() == true -> null
                 root != null -> candidate.deadline(root, observer, subscription)
                 else -> null
             }

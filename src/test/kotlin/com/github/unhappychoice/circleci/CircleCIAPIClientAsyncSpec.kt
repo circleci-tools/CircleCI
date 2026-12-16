@@ -633,6 +633,10 @@ object CircleCIAPIClientAsyncSpec : Spek({
     }
   }
 
+  test("retry after unsubscribeOn waits for setCancellable to dispose the expired lookup") {
+    assertCancellableWorkflow { it.retry(1) }
+  }
+
   test("hide after unsubscribeOn waits for setCancellable to dispose the expired lookup") {
     assertCancellableWorkflow { it.hide() }
   }
