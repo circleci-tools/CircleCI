@@ -129,7 +129,7 @@ private fun Any.upstreamFields(): Sequence<Any> =
         .filterNot { Modifier.isStatic(it.modifiers) }
         .filter {
             it.name == "upstream" || it.name == "observers" ||
-                ((this is Action || this is Disposable && this !is Observer<*>) &&
+                ((this is Action || (this is Runnable || this is Disposable) && this !is Observer<*>) &&
                     Disposable::class.java.isAssignableFrom(it.type))
         }
         .mapNotNull { it.readIfAccessible(this) }
