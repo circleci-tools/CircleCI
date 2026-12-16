@@ -134,18 +134,11 @@ private fun Any.upstreamFields(): Sequence<Any> =
         }
         .mapNotNull { it.readIfAccessible(this) }
 
-private fun Observable<Workflow>.withEmitterDeadline(
-    chain: Sequence<Any>,
-    subscription: Disposable,
-    condition: PollStopCondition
-): Observable<Workflow> {
-    if (this !is AsyncCallSource || chain.none { it is ObservableEmitter<*> }) return this
-    // create assigns the returned disposable after subscribe returns. Check its
-    // identity at queue admission, when the deadline would actually cancel a call.
-    val stopped = { condition.isStopped() && chain.owns(subscription) }
-    return Observable.unsafeCreate { observer ->
-        withPollStopCondition(PollStopCondition(stopped, condition.workflowId)) { subscribe(observer) }
-    }
+private fun PollStopCondition.emitterDeadline(chain: Sequence<Any>, subscription: Disposable): PollStopCondition? {
+    if (chain.none { it is ObservableEmitter<*> }) return null
+    // create can attach the disposable only after subscribe returns. Recheck
+    // ownership when a worker or the async queue admits the request.
+    return PollStopCondition({ isStopped() && chain.owns(subscription) }, workflowId)
 }
 
 internal fun Field.readIfAccessible(receiver: Any): Any? =
@@ -162,16 +155,18 @@ internal class PollingV2Client(
             observer.onSubscribe(subscription)
             val chain = candidate?.root?.upstreams()
             val poll = candidate?.takeIf { chain?.owns(subscription) == true }
-            val condition = poll?.condition
-            val request = Observable.defer {
-                val source = delegate.getWorkflowById(workflowId)
-                if (candidate == null || poll != null || chain == null) source
-                else source.withEmitterDeadline(chain, subscription, candidate.condition)
-            }
+            val condition = poll?.condition ?: chain?.let { candidate.condition.emitterDeadline(it, subscription) }
+            val request = Observable.defer { delegate.getWorkflowById(workflowId) }
             val upstream = WorkflowSubscription(observer, subscription, poll)
             when {
                 condition == null -> request.subscribe(upstream)
-                asynchronous -> withPollStopCondition(condition) { request.subscribe(upstream) }
+                asynchronous && poll != null -> withPollStopCondition(condition) { request.subscribe(upstream) }
+                asynchronous -> Observable.defer {
+                    val source = delegate.getWorkflowById(workflowId)
+                    if (source !is AsyncCallSource) source else Observable.unsafeCreate { target ->
+                        withPollStopCondition(condition) { source.subscribe(target) }
+                    }
+                }.subscribe(upstream)
                 else -> Observable.defer {
                     if (condition.isStopped()) Observable.never() else request
                 }.subscribeOn(synchronousPollScheduler).subscribe(upstream)

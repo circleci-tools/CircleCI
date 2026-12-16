@@ -7,6 +7,7 @@ import io.reactivex.rxjava3.disposables.CompositeDisposable
 import io.reactivex.rxjava3.disposables.SerialDisposable
 import io.reactivex.rxjava3.observers.DefaultObserver
 import io.reactivex.rxjava3.observers.TestObserver
+import io.reactivex.rxjava3.schedulers.Schedulers
 import io.reactivex.rxjava3.schedulers.TestScheduler
 import io.reactivex.rxjava3.subjects.PublishSubject
 import okhttp3.Request
@@ -17,6 +18,8 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.spekframework.spek2.Spek
 import retrofit2.Invocation
 import java.time.Instant
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit.NANOSECONDS
 import java.util.concurrent.TimeUnit.SECONDS
 import java.util.concurrent.TimeoutException
 import kotlin.time.Duration.Companion.seconds
@@ -176,6 +179,48 @@ object WorkflowPollingSpec : Spek({
         scheduler.triggerActions()
         result.assertResult(workflow("success"))
         assertEquals(listOf("workflow-id", null, "workflow-id"), conditions)
+    }
+
+    test("create queues synchronous lookups and skips only the expired forwarded subscription") {
+        val busy = CountDownLatch(SYNCHRONOUS_POLL_LIMIT)
+        val releaseFirst = CountDownLatch(1)
+        val releaseOthers = CountDownLatch(1)
+        repeat(SYNCHRONOUS_POLL_LIMIT) { index ->
+            synchronousPollScheduler.scheduleDirect {
+                busy.countDown()
+                val release = if (index == 0) releaseFirst else releaseOthers
+                release.await(10, SECONDS)
+            }
+        }
+        val independent = TestObserver<Workflow>()
+        val service = WorkflowPollingClient(Observable.just(workflow("success")))
+        val client = PollingV2Client(service, asynchronous = false)
+        val decorated = object : CircleCIAPIClientV2 by client {
+            override fun getWorkflowById(workflowId: String) = Observable.create<Workflow> { emitter ->
+                val lookup = client.getWorkflowById(workflowId)
+                emitter.setDisposable(lookup.subscribe(emitter::onNext, emitter::onError, emitter::onComplete))
+                lookup.subscribe(independent)
+            }
+        }
+        val clock = TestScheduler()
+        val timer = TestScheduler()
+        try {
+            assertTrue(busy.await(5, SECONDS))
+            val result = decorated.waitForWorkflow(
+                "workflow-id", 1.seconds, 1.seconds, Schedulers.trampoline(), timer, nanoTime = { clock.now(NANOSECONDS) }
+            ).test()
+            assertTrue(service.requestedIds.isEmpty())
+            clock.advanceTimeBy(1, SECONDS)
+            releaseFirst.countDown()
+            independent.awaitDone(5, SECONDS).assertResult(workflow("success"))
+            timer.advanceTimeBy(1, SECONDS)
+            result.assertFailure(TimeoutException::class.java)
+            assertEquals(listOf("workflow-id"), service.requestedIds)
+        } finally {
+            releaseFirst.countDown()
+            releaseOthers.countDown()
+            independent.dispose()
+        }
     }
 
     test("a workflow deadline ignores untagged calls, other endpoints and other workflow IDs") {
