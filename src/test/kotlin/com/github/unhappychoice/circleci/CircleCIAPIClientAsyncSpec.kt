@@ -565,9 +565,11 @@ object CircleCIAPIClientAsyncSpec : Spek({
 
           afterPoll.awaitDone(5, SECONDS).assertComplete().assertNoErrors()
           awaitIo(io)
+          // Drain any calls re-admitted on expiry before allowing scheduled disposal.
+          delegate.getMe().test().awaitDone(5, SECONDS).assertComplete().assertNoErrors()
           beforeCleanup(independentWorkflow)
           cancellation.triggerActions()
-          val expectedPaths = listOf(userPath, userPath, userPath, "/api/v2/workflow/independent", untaggedPath)
+          val expectedPaths = listOf(userPath, userPath, userPath, userPath, "/api/v2/workflow/independent", untaggedPath)
           val receivedPaths = List(expectedPaths.size) { server.takeRequest(5, SECONDS)?.target }
           assertEquals(expectedPaths.groupingBy { it }.eachCount(), receivedPaths.groupingBy { it }.eachCount())
           listOf(eager, deferred, afterPoll, held).forEach { independent ->
@@ -576,7 +578,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
           independentWorkflow.awaitDone(5, SECONDS).assertValue { it.id == "independent" }.assertComplete().assertNoErrors()
           assertEquals(200, untaggedResponse.get(5, SECONDS))
           awaitIo(io)
-          assertEquals(6, server.requestCount)
+          assertEquals(expectedPaths.size + 1, server.requestCount)
           timer.advanceTimeTo(1, SECONDS)
           wait.assertFailure(TimeoutException::class.java)
         } finally {
@@ -641,6 +643,10 @@ object CircleCIAPIClientAsyncSpec : Spek({
 
   test("filter after unsubscribeOn waits for setCancellable to dispose the expired lookup") {
     assertCancellableWorkflow { it.filter { true } }
+  }
+
+  test("doOnNext after unsubscribeOn waits for setCancellable to dispose the expired lookup") {
+    assertCancellableWorkflow { it.doOnNext {} }
   }
 
   test("a forwarding disposable can monitor an independent same-ID subscription without canceling it") {

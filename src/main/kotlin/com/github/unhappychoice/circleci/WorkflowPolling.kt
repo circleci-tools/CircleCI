@@ -8,13 +8,8 @@ import io.reactivex.rxjava3.core.Scheduler
 import io.reactivex.rxjava3.core.Single
 import io.reactivex.rxjava3.disposables.Disposable
 import io.reactivex.rxjava3.disposables.SerialDisposable
-import io.reactivex.rxjava3.functions.Function
-import io.reactivex.rxjava3.functions.Predicate
 import io.reactivex.rxjava3.internal.disposables.SequentialDisposable
 import io.reactivex.rxjava3.internal.observers.LambdaObserver
-import io.reactivex.rxjava3.internal.operators.observable.ObservableFilter
-import io.reactivex.rxjava3.internal.operators.observable.ObservableHide
-import io.reactivex.rxjava3.internal.operators.observable.ObservableMap
 import io.reactivex.rxjava3.internal.operators.observable.ObservableUnsubscribeOn
 import io.reactivex.rxjava3.schedulers.Schedulers
 import io.reactivex.rxjava3.subjects.CompletableSubject
@@ -115,41 +110,26 @@ private class WorkflowPoll(
 
     fun subscribe(lookup: Observable<Workflow>) {
         try {
-            scoped { trackDisposal(lookup).subscribe(this) }
+            scoped { lookup.subscribe(this) }
         } finally {
             registered.onComplete()
         }
     }
 
-    // An opaque decorator may reveal which lookup it owns only when disposal
-    // reaches it. Signal that point on the original unsubscribeOn scheduler.
-    private fun <T : Any> trackDisposal(lookup: Observable<T>): Observable<T> {
-        if (lookup is ObservableHide<T>) {
-            return trackDisposal(Observable.wrap(lookup.source())).hide()
-        }
-        if (lookup is ObservableFilter<T>) {
-            @Suppress("UNCHECKED_CAST")
-            val predicate = lookup.singleInstanceFieldValue(Predicate::class.java) as? Predicate<in T>
-            if (predicate != null) return trackDisposal(Observable.wrap(lookup.source())).filter(predicate)
-        }
-        if (lookup is ObservableMap<*, T>) {
-            // Reapply the original mapper to its own source, which may emit a different type.
-            @Suppress("UNCHECKED_CAST")
-            val mapper = lookup.singleInstanceFieldValue(Function::class.java) as? Function<Any, T>
-            if (mapper != null) return trackDisposal(Observable.wrap(lookup.source())).map(mapper)
-        }
-        if (lookup is ObservableUnsubscribeOn<T>) {
-            val scheduler = lookup.singleInstanceFieldValue(Scheduler::class.java) as? Scheduler
-            if (scheduler != null) {
-                return Observable.wrap(lookup.source()).doFinally(disposed::onComplete).unsubscribeOn(scheduler)
-            }
-        }
-        disposed.onComplete()
-        return lookup
+    // Observe the innermost scheduled disposal before publishing this subscription.
+    // The assembled observable and its operators may be shared by other subscribers.
+    private fun trackDisposal(root: Disposable) {
+        val unsubscribe = root.operatorChain(Disposable::class.java)
+            .lastOrNull { it.javaClass.enclosingClass == ObservableUnsubscribeOn::class.java }
+        val field = unsubscribe?.singleInstanceField(Disposable::class.java)
+        val upstream = field?.get(unsubscribe) as? Disposable
+        if (upstream == null) disposed.onComplete()
+        else field.set(unsubscribe, TrackedDisposal(upstream, disposed))
     }
 
     override fun onSubscribe(d: Disposable) {
         onForwarded.get()?.invoke(this)
+        trackDisposal(d)
         root = d
         downstream.onSubscribe(d)
     }
@@ -178,6 +158,19 @@ private class WorkflowPoll(
     fun scoped(action: () -> Unit) = currentPoll.scoped(this, action)
 }
 
+private class TrackedDisposal(
+    val upstream: Disposable,
+    private val disposed: CompletableSubject
+) : Disposable by upstream {
+    override fun dispose() {
+        try {
+            upstream.dispose()
+        } finally {
+            disposed.onComplete()
+        }
+    }
+}
+
 // While unsubscribeOn holds cleanup, create still owns the disposable returned
 // by subscribe. Only a direct lambda subscription identifies the lookup here.
 private fun Disposable.forwardedLookup(): SerialDisposable? {
@@ -204,17 +197,20 @@ private fun Observer<*>.disposalRequested(): Boolean =
 private fun Any.operatorChain(vararg types: Class<*>): Sequence<Any> {
     val seen = Collections.newSetFromMap(IdentityHashMap<Any, Boolean>())
     return generateSequence(this) { operator ->
+        if (operator is TrackedDisposal) return@generateSequence operator.upstream
         if (!operator.javaClass.name.startsWith("io.reactivex.rxjava3.internal.operators.")) return@generateSequence null
         operator.singleInstanceFieldValue(*types)
     }.takeWhile(seen::add)
 }
 
 internal fun Any.singleInstanceFieldValue(vararg types: Class<*>): Any? =
+    singleInstanceField(*types)?.get(this)
+
+private fun Any.singleInstanceField(vararg types: Class<*>) =
     generateSequence<Class<*>>(javaClass) { it.superclass }
         .flatMap { it.declaredFields.asSequence() }
         .singleOrNull { it.type in types && !java.lang.reflect.Modifier.isStatic(it.modifiers) }
         ?.takeIf { it.trySetAccessible() }
-        ?.let { it.get(this) }
 
 internal class PollingV2Client(
     private val delegate: CircleCIAPIClientV2,
