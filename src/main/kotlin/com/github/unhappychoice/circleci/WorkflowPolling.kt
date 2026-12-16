@@ -10,6 +10,7 @@ import io.reactivex.rxjava3.disposables.CompositeDisposable
 import io.reactivex.rxjava3.disposables.Disposable
 import io.reactivex.rxjava3.disposables.SerialDisposable
 import io.reactivex.rxjava3.functions.Action
+import io.reactivex.rxjava3.functions.Consumer
 import io.reactivex.rxjava3.schedulers.Schedulers
 import okhttp3.Request
 import retrofit2.Invocation
@@ -101,10 +102,23 @@ private class WorkflowPoll(
 // The downstream observer identifies a candidate. Its disposable must still own the lookup.
 private fun Observer<*>.downstreamPoll(): WorkflowPoll? {
     val visited = IdentityHashMap<Observer<*>, Boolean>()
-    return generateSequence(this) { observer -> observer.readField("downstream") as? Observer<*> }
+    return generateSequence(this) { observer ->
+        observer.readField("downstream") as? Observer<*> ?: observer.emitterObserver()
+    }
         .takeWhile { visited.put(it, true) == null }
         .filterIsInstance<WorkflowPoll>()
         .firstOrNull()
+}
+
+// A lambda subscription has no downstream field. A captured create emitter
+// provides the next observer, but only its disposable establishes ownership.
+private fun Observer<*>.emitterObserver(): Observer<*>? {
+    val callback = readField("onNext") as? Consumer<*> ?: return null
+    return callback.javaClass.declaredFields.asSequence()
+        .filterNot { Modifier.isStatic(it.modifiers) }
+        .mapNotNull { it.readIfAccessible(callback) }
+        .filterIsInstance<ObservableEmitter<*>>()
+        .firstNotNullOfOrNull { it.readField("observer") as? Observer<*> }
 }
 
 // Follow the poll's cancellation chain. An observer or callback can reference the
