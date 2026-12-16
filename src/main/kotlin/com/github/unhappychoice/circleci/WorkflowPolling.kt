@@ -150,13 +150,16 @@ private fun <T : Any> T.operatorChain(type: Class<T>): Sequence<T> {
     val seen = Collections.newSetFromMap(IdentityHashMap<T, Boolean>())
     return generateSequence(this) { operator ->
         if (!operator.javaClass.name.startsWith("io.reactivex.rxjava3.internal.operators.")) return@generateSequence null
-        generateSequence<Class<*>>(operator.javaClass) { it.superclass }
-            .flatMap { it.declaredFields.asSequence() }
-            .singleOrNull { it.type == type && !java.lang.reflect.Modifier.isStatic(it.modifiers) }
-            ?.takeIf { it.trySetAccessible() }
-            ?.let { type.cast(it.get(operator)) }
+        operator.singleInstanceFieldValue(type)
     }.takeWhile(seen::add)
 }
+
+internal fun <T : Any> Any.singleInstanceFieldValue(type: Class<T>): T? =
+    generateSequence<Class<*>>(javaClass) { it.superclass }
+        .flatMap { it.declaredFields.asSequence() }
+        .singleOrNull { it.type == type && !java.lang.reflect.Modifier.isStatic(it.modifiers) }
+        ?.takeIf { it.trySetAccessible() }
+        ?.let { type.cast(it.get(this)) }
 
 internal class PollingV2Client(
     private val delegate: CircleCIAPIClientV2,

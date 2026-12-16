@@ -23,9 +23,20 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit.NANOSECONDS
 import java.util.concurrent.TimeUnit.SECONDS
 import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Duration.Companion.seconds
 
 object WorkflowPollingSpec : Spek({
+    test("a static disposable does not obscure the operator's instance subscription") {
+        val subscription = Disposable.empty()
+        assertEquals(subscription, OperatorWithStaticDisposable(subscription).singleInstanceFieldValue(Disposable::class.java))
+    }
+
+    test("an inaccessible field in a closed JDK module stops operator traversal") {
+        val reference = AtomicReference(Disposable.empty())
+        assertNull(reference.singleInstanceFieldValue(Any::class.java))
+    }
+
     fun assertIndependentLookup(
         scheduler: TestScheduler = TestScheduler(),
         decorate: (Observable<Workflow>) -> Observable<Workflow>
@@ -510,3 +521,9 @@ private fun workflow(status: String) = Workflow(
     "workflow-id", "release", "gh/org/repo", status, "2026-12-10T00:00:00Z",
     null, null, null, "user-id", null, null, null
 )
+
+private class OperatorWithStaticDisposable(val upstream: Disposable) {
+    companion object {
+        @JvmField val sentinel = Disposable.disposed()
+    }
+}
