@@ -8,6 +8,7 @@ import io.reactivex.rxjava3.core.Scheduler
 import io.reactivex.rxjava3.core.Single
 import io.reactivex.rxjava3.disposables.Disposable
 import io.reactivex.rxjava3.disposables.SerialDisposable
+import io.reactivex.rxjava3.internal.disposables.SequentialDisposable
 import io.reactivex.rxjava3.internal.operators.observable.ObservableUnsubscribeOn
 import io.reactivex.rxjava3.schedulers.Schedulers
 import io.reactivex.rxjava3.subjects.CompletableSubject
@@ -153,6 +154,13 @@ private class WorkflowPoll(
     fun scoped(action: () -> Unit) = currentPoll.scoped(this, action)
 }
 
+// retry announces an empty holder before subscribing to the decorator. A
+// forwarded onSubscribe fills it synchronously, even under unsubscribeOn.
+private fun Disposable.awaitingRetrySubscription(): Boolean {
+    val retry = operatorChain(Disposable::class.java).last() as? SequentialDisposable ?: return false
+    return retry.get() == null
+}
+
 private fun Observer<*>.downstreamChain() = operatorChain(Observer::class.java, Subscriber::class.java)
 
 // A downstream unsubscribeOn can be disposed while its upstream still reports active.
@@ -195,6 +203,7 @@ internal class PollingV2Client(
             val condition = when {
                 candidate == null -> null
                 direct -> candidate.condition
+                root?.awaitingRetrySubscription() == true -> null
                 root != null -> candidate.deadline(root, observer, subscription)
                 else -> null
             }

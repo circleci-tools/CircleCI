@@ -1067,7 +1067,12 @@ object CircleCIAPIClientAsyncSpec : Spek({
   }
 
   test("retry around the entire decorator leaves the independent same-ID subscription eligible") {
-    assertIndependentWorkflow(decorate = { it.retry(1) }) { it }
+    assertIndependentWorkflow(
+      beforeCleanup = { independent ->
+        independent.awaitDone(5, SECONDS).assertValue { it.id == "independent" }.assertComplete().assertNoErrors()
+      },
+      decorate = { it.retry(1) }
+    ) { it }
   }
 
   test("flatMap keeps the expired inner lookup off the server while the independent same-ID lookup proceeds") {
