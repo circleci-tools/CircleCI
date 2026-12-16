@@ -478,6 +478,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
   }
 
   fun assertIndependentWorkflow(
+    subscriptionScheduler: Scheduler? = null,
     decorate: (Observable<Workflow>) -> Observable<Workflow> = { it },
     subscribe: (Observable<Workflow>, Observer<Workflow>) -> Observable<Workflow> = { lookup, independent ->
       lookup.subscribe(independent)
@@ -537,6 +538,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
           val wait = decorated.waitForWorkflow(
             "independent", 1.seconds, 1.seconds, Schedulers.trampoline(), timer
           ).test().also(subscriptions::add)
+          subscriptionScheduler?.let(::awaitIo)
           val afterPoll = delegate.getMe().test().also(subscriptions::add)
           awaitIo(io)
           wait.assertEmpty()
@@ -692,7 +694,15 @@ object CircleCIAPIClientAsyncSpec : Spek({
   }
 
   test("subscribeOn keeps the expired poll off the server while the independent same-ID lookup proceeds") {
-    assertIndependentWorkflow { it.subscribeOn(Schedulers.trampoline()) }
+    val scheduler = Schedulers.single()
+    assertIndependentWorkflow(subscriptionScheduler = scheduler) { it.subscribeOn(scheduler) }
+  }
+
+  test("subscribeOn around the decorator keeps same-ID subscriptions separate on the worker") {
+    val scheduler = Schedulers.single()
+    assertIndependentWorkflow(subscriptionScheduler = scheduler, decorate = { it.subscribeOn(scheduler) }) {
+      it.map { workflow -> workflow }
+    }
   }
 
   test("timeout keeps the expired poll off the server while the independent same-ID lookup proceeds") {

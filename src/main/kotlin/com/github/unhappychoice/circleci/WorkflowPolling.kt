@@ -69,13 +69,22 @@ private val currentPoll = ThreadLocal<WorkflowPoll>()
 private class WorkflowPoll(
     val condition: PollStopCondition,
     private val downstream: Observer<in Workflow>
-) {
+) : Observer<Workflow> {
     var root: Disposable? = null
         private set
 
     fun subscribe(lookup: Observable<Workflow>) {
-        scoped { lookup.doOnSubscribe { root = it }.subscribe(downstream) }
+        scoped { lookup.subscribe(this) }
     }
+
+    override fun onSubscribe(d: Disposable) {
+        root = d
+        downstream.onSubscribe(d)
+    }
+
+    override fun onNext(value: Workflow) = downstream.onNext(value)
+    override fun onError(e: Throwable) = downstream.onError(e)
+    override fun onComplete() = downstream.onComplete()
 
     fun scoped(action: () -> Unit) {
         val previous = currentPoll.get()
@@ -86,6 +95,16 @@ private class WorkflowPoll(
             if (previous == null) currentPoll.remove() else currentPoll.set(previous)
         }
     }
+}
+
+// subscribeOn can move subscription to a worker without the thread-local scope.
+// The downstream observer identifies a candidate. Its disposable must still own the lookup.
+private fun Observer<*>.downstreamPoll(): WorkflowPoll? {
+    val visited = IdentityHashMap<Observer<*>, Boolean>()
+    return generateSequence(this) { observer -> observer.readField("downstream") as? Observer<*> }
+        .takeWhile { visited.put(it, true) == null }
+        .filterIsInstance<WorkflowPoll>()
+        .firstOrNull()
 }
 
 // Follow the poll's cancellation chain. An observer or callback can reference the
@@ -120,7 +139,9 @@ private fun CompositeDisposable.children(): List<Disposable> = synchronized(this
 }
 
 internal fun Any.readField(name: String): Any? =
-    javaClass.declaredFields.firstOrNull { it.name == name }?.readIfAccessible(this)
+    generateSequence<Class<*>>(javaClass) { it.superclass }
+        .mapNotNull { type -> type.declaredFields.firstOrNull { it.name == name } }
+        .firstOrNull()?.readIfAccessible(this)
 
 // RxJava stores upstreams in inherited fields, atomic references and (for zip
 // and flatMap) arrays of inner observers. Custom disposables may delegate disposal.
@@ -153,7 +174,8 @@ internal class PollingV2Client(
     override fun getWorkflowById(workflowId: String): Observable<Workflow> {
         val lookup = Observable.unsafeCreate<Workflow> { observer ->
             val subscription = SerialDisposable()
-            val candidate = currentPoll.get()?.takeIf { it.condition.workflowId == workflowId }
+            val candidate = (currentPoll.get() ?: observer.downstreamPoll())
+                ?.takeIf { it.condition.workflowId == workflowId }
             observer.onSubscribe(subscription)
             val chain = candidate?.root?.upstreams()
             val poll = candidate?.takeIf { chain?.owns(subscription) == true }
