@@ -417,6 +417,21 @@ object WorkflowPollingSpec : Spek({
         assertSynchronousLookup(subscribeIndependent = ::monitorEmitter)
     }
 
+    test("a non-atomic emitter cancels only the expired synchronous lookup") {
+        class WrappedEmitter<T : Any>(emitter: ObservableEmitter<T>, private val upstream: Disposable) :
+            ObservableEmitter<T> by emitter, Disposable {
+            override fun dispose() = upstream.dispose()
+            override fun isDisposed() = upstream.isDisposed
+        }
+
+        fun <T : Any> wrap(observer: Observer<T>) = object : Observer<T> by observer {
+            override fun onSubscribe(d: Disposable) {
+                observer.onSubscribe(WrappedEmitter(d as ObservableEmitter<*>, d))
+            }
+        }
+        assertSynchronousLookup(decorate = { it.lift { downstream -> wrap(downstream) } }, subscribeIndependent = ::monitorEmitter)
+    }
+
     test("a non-disposable observer monitoring the expired emitter still receives its independent lookup") {
         assertSynchronousLookup { lookup, emitter, independent ->
             lookup.subscribe(object : Observer<Workflow> by independent {
