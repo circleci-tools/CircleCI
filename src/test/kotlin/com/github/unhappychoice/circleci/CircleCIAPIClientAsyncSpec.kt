@@ -586,6 +586,24 @@ object CircleCIAPIClientAsyncSpec : Spek({
     }
   }
 
+  test("reading the poll emitter for logging leaves an independent same-ID lookup eligible") {
+    val logged = CompletableFuture<Boolean>()
+    assertIndependentWorkflow(subscribe = { lookup, independent ->
+      Observable.create { emitter ->
+        independent.onSubscribe(lookup.subscribe(
+          {
+            logged.complete(emitter.isDisposed)
+            independent.onNext(it)
+          },
+          independent::onError,
+          independent::onComplete
+        ))
+        emitter.setDisposable(lookup.subscribe(emitter::onNext, emitter::onError, emitter::onComplete))
+      }
+    }) { it }
+    assertTrue(logged.isDone)
+  }
+
   test("retry announces its subscription early but only the independent same-ID lookup reaches the server") {
     assertIndependentWorkflow { it.retry(1) }
   }
