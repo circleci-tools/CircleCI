@@ -208,14 +208,17 @@ private fun CancellableDisposable.boundObserver(): LambdaObserver<*>? {
     val callback = get() ?: return null
     // An opaque capture (for example a list) may own the poll while the
     // only directly captured observer is being monitored. Wait for disposal.
-    val captures = callback.javaClass.declaredFields.filterNot { java.lang.reflect.Modifier.isStatic(it.modifiers) }
-    if (captures.any { !Disposable::class.java.isAssignableFrom(it.type) || !it.trySetAccessible() }) return null
+    val captures = callback.readableCaptures(Disposable::class.java) ?: return null
     return captures.asSequence()
         .mapNotNull { it.get(callback) }
         .flatMap { if (it is CompositeDisposable) it.resourcesSnapshot() else sequenceOf(it) }
         .filter { it is LambdaObserver<*> || it is SerialDisposable }
         .singleOrNull() as? LambdaObserver<*>
 }
+
+internal fun Any.readableCaptures(type: Class<*>) =
+    javaClass.declaredFields.filterNot { java.lang.reflect.Modifier.isStatic(it.modifiers) }
+        .takeIf { fields -> fields.all { type.isAssignableFrom(it.type) && it.trySetAccessible() } }
 
 private fun CompositeDisposable.resourcesSnapshot(): Sequence<*> = synchronized(this) {
     val resources = singleInstanceFieldValue(OpenHashSet::class.java) as? OpenHashSet<*>

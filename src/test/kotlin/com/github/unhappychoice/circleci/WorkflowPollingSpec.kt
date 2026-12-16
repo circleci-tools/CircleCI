@@ -40,6 +40,11 @@ object WorkflowPollingSpec : Spek({
         assertNull(reference.singleInstanceFieldValue(Any::class.java))
     }
 
+    test("an inaccessible capture prevents identifying a cleanup target") {
+        val reference = AtomicReference(Disposable.empty())
+        assertNull(reference.readableCaptures(Any::class.java))
+    }
+
     test("a subscribeOn observer without a separate upstream reference does not expose its scheduled task") {
         val scheduledTask = AtomicReference(Disposable.empty())
         assertNull(scheduledTask.subscribeOnUpstream())

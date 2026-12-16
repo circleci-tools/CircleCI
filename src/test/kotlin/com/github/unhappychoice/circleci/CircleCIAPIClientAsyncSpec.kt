@@ -946,6 +946,12 @@ object CircleCIAPIClientAsyncSpec : Spek({
     assertTrue(second.isDisposed)
   }
 
+  test("a cancellable bound to a serial disposable leaves the independent lookup eligible") {
+    val resource = SerialDisposable(Disposable.empty())
+    assertIndependentAfterCleanup(CancellableDisposable(resource::dispose))
+    assertTrue(resource.isDisposed)
+  }
+
   test("a cancellable bound to an unrelated composite leaves the independent lookup eligible") {
     val resources: Disposable = CompositeDisposable()
     assertIndependentAfterCleanup(CancellableDisposable(resources::dispose))
