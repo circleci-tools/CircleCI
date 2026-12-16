@@ -113,7 +113,7 @@ private class WorkflowPoll(
 
     override fun onSubscribe(d: Disposable) {
         onForwarded.get()?.invoke(this)
-        root = d.admissionRoot()
+        root = d
         downstream.onSubscribe(d)
     }
 
@@ -126,7 +126,7 @@ private class WorkflowPoll(
     fun deadline(observer: Observer<*>, subscription: Disposable) =
         PollStopCondition(condition.isStopped, condition.workflowId) { scheduler ->
             registered.observeOn(scheduler).andThen(Single.fromCallable {
-                synchronized(this) { root!!.dispose() }
+                synchronized(this) { root!!.disposeForAdmission() }
                 // unsubscribeOn marks its observer disposed before scheduling transport disposal.
                 subscription.isDisposed || observer.disposalRequested()
             })
@@ -135,28 +135,27 @@ private class WorkflowPoll(
     fun scoped(action: () -> Unit) = currentPoll.scoped(this, action)
 }
 
-// hide and map report upstream disposal, which can lag behind a downstream unsubscribeOn.
-// Follow only RxJava's forwarding link, never callbacks that may monitor another lookup.
-private tailrec fun Observer<*>.disposalRequested(): Boolean {
-    val downstream = operatorField("ObservableHide\$HideDisposable", Observer::class.java)
-        ?: operatorField("ObservableMap\$MapObserver", Observer::class.java)
-    if (downstream != null) return downstream.disposalRequested()
-    return this is Disposable && isDisposed
+// A downstream unsubscribeOn can be disposed while its upstream still reports active.
+private fun Observer<*>.disposalRequested(): Boolean =
+    operatorChain(Observer::class.java).any { it is Disposable && it.isDisposed }
+
+// An outer unsubscribeOn can also delay disposal of the decorator itself.
+private fun Disposable.disposeForAdmission() {
+    operatorChain(Disposable::class.java).forEach { if (!it.isDisposed) it.dispose() }
 }
 
-// An outer unsubscribeOn delays disposal of the entire decorator.
-private fun Disposable.admissionRoot(): Disposable =
-    operatorField("ObservableUnsubscribeOn\$UnsubscribeObserver", Disposable::class.java) ?: this
-
-private fun <T> Any.operatorField(operator: String, type: Class<T>): T? {
-    if (javaClass.name != "io.reactivex.rxjava3.internal.operators.observable.$operator") return null
-    // MapObserver inherits its downstream observer from BasicFuseableObserver.
-    return generateSequence<Class<*>>(javaClass) { it.superclass }
-        .flatMap { it.declaredFields.asSequence() }
-        .filter { it.type == type }
-        .filter { it.trySetAccessible() }
-        .map { type.cast(it.get(this)) }
-        .singleOrNull()
+// Follow only unambiguous RxJava links. Custom observers and callbacks can hold
+// references to unrelated subscriptions for monitoring.
+private fun <T : Any> T.operatorChain(type: Class<T>): Sequence<T> {
+    val seen = Collections.newSetFromMap(IdentityHashMap<T, Boolean>())
+    return generateSequence(this) { operator ->
+        if (!operator.javaClass.name.startsWith("io.reactivex.rxjava3.internal.operators.")) return@generateSequence null
+        generateSequence<Class<*>>(operator.javaClass) { it.superclass }
+            .flatMap { it.declaredFields.asSequence() }
+            .singleOrNull { it.type == type && !java.lang.reflect.Modifier.isStatic(it.modifiers) }
+            ?.takeIf { it.trySetAccessible() }
+            ?.let { type.cast(it.get(operator)) }
+    }.takeWhile(seen::add)
 }
 
 internal class PollingV2Client(
