@@ -179,8 +179,7 @@ private class WorkflowPoll(
 
 internal fun Observer<*>.hasIndependentOwner(subscription: Disposable): Boolean {
     val lookup = downstreamChain().last()
-    // A direct observer can own the lookup itself while create awaits its result.
-    if (lookup !is LambdaObserver<*>) return lookup === this && this is Disposable && owns(subscription)
+    if (lookup !is LambdaObserver<*>) return lookup is Disposable && lookup.owns(subscription)
     val complete = lookup.singleInstanceFieldValue(Action::class.java) ?: return false
     val owner = complete.readableCaptures(Observer::class.java)?.singleOrNull()?.get(complete) ?: return false
     // A callback may merely log another observer's state. Verify it owns this subscription.
@@ -189,7 +188,8 @@ internal fun Observer<*>.hasIndependentOwner(subscription: Disposable): Boolean 
 
 private fun Any.owns(subscription: Disposable): Boolean {
     val upstream = singleInstanceFieldValue(AtomicReference::class.java) as? AtomicReference<*>
-    return upstream?.get() === subscription
+    // Operators such as hide replace the disposable delivered to the owner.
+    return upstream?.get()?.operatorChain(Disposable::class.java)?.any { it === subscription } == true
 }
 
 private class TrackedDisposal(val upstream: Disposable) : Disposable by upstream {
