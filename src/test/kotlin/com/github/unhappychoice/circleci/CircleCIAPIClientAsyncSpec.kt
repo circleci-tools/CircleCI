@@ -766,6 +766,13 @@ object CircleCIAPIClientAsyncSpec : Spek({
     assertDisposalCallback { d -> Disposable.fromAction { d.dispose() } }
   }
 
+  test("retry preserves the queued deadline through an action that disposes a list of resources") {
+    assertDisposalCallback { d ->
+      val resources = listOf(d)
+      Disposable.fromAction { resources.forEach(Disposable::dispose) }
+    }
+  }
+
   test("retry preserves the queued deadline through a runnable that disposes the upstream") {
     assertDisposalCallback { d -> Disposable.fromRunnable { d.dispose() } }
   }

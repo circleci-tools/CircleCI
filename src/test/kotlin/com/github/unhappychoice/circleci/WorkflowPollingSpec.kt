@@ -86,6 +86,20 @@ object WorkflowPollingSpec : Spek({
         }
     }
 
+    test("a nested poll started during an independent onSubscribe does not lend it a deadline") {
+        assertIndependentLookup { lookup ->
+            Observable.defer {
+                lookup.doOnSubscribe {
+                    val nested = WorkflowPollingClient(Observable.just(workflow("success")))
+                    val scheduler = Schedulers.trampoline()
+                    nested.waitForWorkflow("workflow-id", 1.seconds, 5.seconds, scheduler, TestScheduler())
+                        .test().assertResult(workflow("success"))
+                }.test().assertResult(workflow("running"))
+                Observable.just(workflow("success"))
+            }
+        }
+    }
+
     test("an independent same-ID subscription can have its own retry operator") {
         assertIndependentLookup { lookup ->
             Observable.defer {

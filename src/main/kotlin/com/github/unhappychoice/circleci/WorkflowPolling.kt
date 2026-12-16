@@ -11,6 +11,7 @@ import io.reactivex.rxjava3.core.SingleObserver
 import io.reactivex.rxjava3.disposables.CompositeDisposable
 import io.reactivex.rxjava3.disposables.Disposable
 import io.reactivex.rxjava3.disposables.SerialDisposable
+import io.reactivex.rxjava3.functions.Action
 import io.reactivex.rxjava3.functions.Consumer
 import io.reactivex.rxjava3.schedulers.Schedulers
 import okhttp3.Request
@@ -194,6 +195,12 @@ private fun Any.upstreamFields(): Sequence<Any> = sequence {
         return@sequence
     }
     if (this@upstreamFields is AtomicReference<*>) get()?.let { yield(it) }
+    // A disposal action can capture its resources as a list instead of individual fields.
+    if (this@upstreamFields is Action) {
+        yieldAll(this@upstreamFields.fields { List::class.java.isAssignableFrom(it) }
+            .filterIsInstance<List<*>>()
+            .flatMap { it.filterIsInstance<Disposable>() })
+    }
     yieldAll(this@upstreamFields.fields { type ->
         Disposable::class.java.isAssignableFrom(type) || Subscription::class.java.isAssignableFrom(type) ||
             type == AtomicReference::class.java ||
