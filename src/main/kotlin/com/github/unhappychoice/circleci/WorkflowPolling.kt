@@ -89,15 +89,21 @@ private fun Observer<*>.subscribeWorkflow(workflowId: String, subscription: Disp
 // A separate subscribe() from a decorator callback starts a new chain within the same scope.
 private val subscriptionStack = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE)
 
-private fun isOperatorSubscription(): Boolean = subscriptionStack.walk { frames ->
-    frames.iterator().asSequence()
+private fun Observer<*>.isOperatorSubscription(): Boolean = subscriptionStack.walk { frames ->
+    val callers = frames.iterator().asSequence()
         .map { it.declaringClass }
         .takeWhile { it != WorkflowPoll::class.java }
         .zipWithNext()
-        .all { (callee, caller) ->
-            callee != Observable::class.java || Observable::class.java.isAssignableFrom(caller) ||
-                caller.name.startsWith("io.reactivex.rxjava3.")
-        }
+        .filter { (callee, caller) -> callee == Observable::class.java && caller != AsyncObservable::class.java }
+        .map { it.second }
+        .toList()
+
+    // A custom subscribeActual can start a second chain before forwarding retry's observer.
+    // Only treat it as a direct handoff when that observer is the operator subscribing to it.
+    callers.withIndex().all { (index, caller) ->
+        caller.name.startsWith("io.reactivex.rxjava3.") ||
+            (index == 0 && Observable::class.java.isAssignableFrom(caller) && callers.getOrNull(1) == javaClass)
+    }
 }
 
 internal class PollingV2Client(

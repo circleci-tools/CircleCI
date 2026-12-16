@@ -479,6 +479,10 @@ object CircleCIAPIClientAsyncSpec : Spek({
 
   fun assertIndependentWorkflow(
     decorate: (Observable<Workflow>) -> Observable<Workflow> = { it },
+    subscribe: (Observable<Workflow>, Observer<Workflow>) -> Observable<Workflow> = { lookup, independent ->
+      lookup.subscribe(independent)
+      lookup
+    },
     forward: (Observable<Workflow>) -> Observable<Workflow>
   ) {
     withSerialIo { io ->
@@ -511,8 +515,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
         val decorated = object : CircleCIAPIClientV2 by delegate {
           override fun getWorkflowById(workflowId: String) = decorate(Observable.defer {
             delegate.getMe().subscribe(deferred)
-            val lookup = delegate.getWorkflowById(workflowId)
-            lookup.subscribe(independentWorkflow)
+            val lookup = subscribe(delegate.getWorkflowById(workflowId), independentWorkflow)
             val call = callFactory.newCall(request).also { untaggedCall = it }
             call.enqueue(object : Callback {
               override fun onFailure(call: Call, e: IOException) {
@@ -573,6 +576,17 @@ object CircleCIAPIClientAsyncSpec : Spek({
 
   test("retry announces its subscription early but only the independent same-ID lookup reaches the server") {
     assertIndependentWorkflow { it.retry(1) }
+  }
+
+  test("retry around a custom Observable only applies the deadline to its forwarded observer") {
+    assertIndependentWorkflow(subscribe = { lookup, independent ->
+      object : Observable<Workflow>() {
+        override fun subscribeActual(observer: Observer<in Workflow>) {
+          lookup.subscribe(independent)
+          lookup.subscribe(observer)
+        }
+      }
+    }) { it.retry(1) }
   }
 
   test("retry preserves the queued deadline through a custom forwarding disposable") {
