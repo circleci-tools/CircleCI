@@ -69,6 +69,19 @@ object WorkflowPollingSpec : Spek({
         }
     }
 
+    test("an independent same-ID callback can capture a serialized emitter without a downstream observer field") {
+        val scheduler = TestScheduler()
+        assertIndependentLookup(scheduler) { lookup ->
+            Observable.create<Workflow> { emitter ->
+                val serialized = emitter.serialize()
+                lookup.subscribe({ value ->
+                    assertEquals(workflow("running"), value)
+                    serialized.onNext(workflow("success"))
+                }, serialized::onError, serialized::onComplete)
+            }.subscribeOn(scheduler)
+        }
+    }
+
     test("a cycle in an independent observer chain stops deadline propagation outside the poll scope") {
         val scheduler = TestScheduler()
         assertIndependentLookup(scheduler) { lookup ->
