@@ -19,7 +19,6 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.spekframework.spek2.Spek
 import retrofit2.Invocation
-import java.time.Instant
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit.NANOSECONDS
 import java.util.concurrent.TimeUnit.SECONDS
@@ -193,14 +192,6 @@ object WorkflowPollingSpec : Spek({
         }
     }
 
-    test("a field in a closed JDK package cannot be read as an upstream target") {
-        assertTrue(Instant.EPOCH.references().none())
-    }
-
-    test("a missing upstream field is treated as absent") {
-        assertTrue(Any().references().none())
-    }
-
     listOf(SerialDisposable(), CompositeDisposable()).forEach { disposable ->
         test("a same-ID lookup stays independent while the poll's ${disposable.javaClass.simpleName} is empty") {
             assertIndependentLookup { lookup ->
@@ -316,6 +307,7 @@ object WorkflowPollingSpec : Spek({
 
     fun assertSynchronousLookup(
         cancellation: TestScheduler? = null,
+        wrapEmitter: Boolean = false,
         subscribeIndependent: (Observable<Workflow>, ObservableEmitter<Workflow>, TestObserver<Workflow>) -> Unit
     ) {
         val busy = CountDownLatch(SYNCHRONOUS_POLL_LIMIT)
@@ -335,7 +327,16 @@ object WorkflowPollingSpec : Spek({
             override fun getWorkflowById(workflowId: String) = Observable.create<Workflow> { emitter ->
                 val lookup = client.getWorkflowById(workflowId)
                 val forwarded = cancellation?.let { lookup.unsubscribeOn(it) } ?: lookup
-                emitter.setDisposable(forwarded.subscribe(emitter::onNext, emitter::onError, emitter::onComplete))
+                if (wrapEmitter) {
+                    val target = listOf(emitter)
+                    emitter.setDisposable(forwarded.subscribe(
+                        { target.single().onNext(it) },
+                        { target.single().onError(it) },
+                        { target.single().onComplete() }
+                    ))
+                } else {
+                    emitter.setDisposable(forwarded.subscribe(emitter::onNext, emitter::onError, emitter::onComplete))
+                }
                 subscribeIndependent(lookup, emitter, independent)
             }
         }
@@ -373,7 +374,11 @@ object WorkflowPollingSpec : Spek({
     }
 
     test("delayed disposal skips the expired synchronous lookup while its monitor completes") {
-        assertSynchronousLookup(TestScheduler(), ::monitorEmitter)
+        assertSynchronousLookup(TestScheduler(), subscribeIndependent = ::monitorEmitter)
+    }
+
+    test("a wrapped emitter skips an expired synchronous lookup before unsubscribeOn runs") {
+        assertSynchronousLookup(TestScheduler(), wrapEmitter = true, subscribeIndependent = ::monitorEmitter)
     }
 
     test("a synchronous lookup that monitors the expired emitter still completes") {

@@ -7,6 +7,7 @@ import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import io.reactivex.rxjava3.core.BackpressureStrategy
 import io.reactivex.rxjava3.core.Observable
+import io.reactivex.rxjava3.core.ObservableEmitter
 import io.reactivex.rxjava3.core.Observer
 import io.reactivex.rxjava3.core.Scheduler
 import io.reactivex.rxjava3.disposables.CompositeDisposable
@@ -618,6 +619,28 @@ object CircleCIAPIClientAsyncSpec : Spek({
           }, independent::onError, independent::onComplete))
         }
       }) { it }
+    } finally {
+      cancellation.triggerActions()
+    }
+  }
+
+  test("a wrapped emitter skips the expired lookup even when unsubscribeOn delays disposal") {
+    class Forwarder(private val emitter: ObservableEmitter<Workflow>) {
+      fun next(value: Workflow) = emitter.onNext(value)
+      fun error(error: Throwable) = emitter.onError(error)
+      fun complete() = emitter.onComplete()
+    }
+
+    val cancellation = TestScheduler()
+    try {
+      assertIndependentWorkflow(delayTimeout = true) { lookup ->
+        Observable.create { emitter ->
+          val target = Forwarder(emitter)
+          emitter.setDisposable(lookup.unsubscribeOn(cancellation).subscribe(
+            target::next, target::error, target::complete
+          ))
+        }
+      }
     } finally {
       cancellation.triggerActions()
     }
