@@ -15,6 +15,7 @@ import io.reactivex.rxjava3.schedulers.Schedulers
 import okhttp3.Request
 import org.reactivestreams.Subscriber
 import retrofit2.Invocation
+import java.lang.reflect.Field
 import java.lang.reflect.Modifier
 import java.util.IdentityHashMap
 import java.util.concurrent.TimeUnit.NANOSECONDS
@@ -149,8 +150,8 @@ private class ForwardingPath(
 
 private fun Any.upstreamSlot(): AtomicReference<*>? =
     javaClass.declaredFields.firstOrNull {
-        it.name == "upstream" && !Modifier.isStatic(it.modifiers) &&
-            AtomicReference::class.java.isAssignableFrom(it.type) && it.trySetAccessible()
+        it.name == "upstream" && AtomicReference::class.java.isAssignableFrom(it.type) &&
+            it.isReadableInstanceField()
     }?.get(this) as? AtomicReference<*>
 
 private fun Observer<*>.forwardingPath(): ForwardingPath? {
@@ -177,11 +178,12 @@ private fun Any.isDownstream(): Boolean =
         // zip routes each inner observer through a disposable coordinator.
         this is Disposable && references().any { it is Observer<*> }
 
+private fun Field.isReadableInstanceField(): Boolean = !Modifier.isStatic(modifiers) && trySetAccessible()
+
 internal fun Any.references(): Sequence<Any> =
     generateSequence<Class<*>>(javaClass) { it.superclass }
         .flatMap { it.declaredFields.asSequence() }
-        .filterNot { Modifier.isStatic(it.modifiers) }
-        .filter { it.trySetAccessible() }
+        .filter { it.isReadableInstanceField() }
         .mapNotNull { it.get(this) }
 
 internal class PollingV2Client(

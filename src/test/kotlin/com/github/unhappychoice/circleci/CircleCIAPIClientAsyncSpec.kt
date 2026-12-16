@@ -43,6 +43,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeUnit.SECONDS
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Duration.Companion.seconds
 
 @Suppress("DEPRECATION")
@@ -688,6 +689,10 @@ object CircleCIAPIClientAsyncSpec : Spek({
     assertIndependentWorkflow { it.retry(1) }
   }
 
+  test("nested retries keep the deadline on the forwarded same-ID lookup") {
+    assertIndependentWorkflow { it.retry(1).retry(1) }
+  }
+
   fun assertRetryForwarding(wrap: (Observable<Workflow>) -> Observable<Workflow>) {
     assertIndependentWorkflow(subscribe = { lookup, independent ->
       object : Observable<Workflow>() {
@@ -859,6 +864,14 @@ object CircleCIAPIClientAsyncSpec : Spek({
     assertIndependentWorkflow { lookup -> Observable.just(Unit).hide().flatMap { lookup } }
   }
 
+  test("a static upstream field cannot claim the inner lookup's subscription") {
+    assertIndependentWorkflow { lookup ->
+      Observable.just(Unit).hide().flatMap {
+        lookup.lift<Workflow> { downstream -> StaticUpstreamObserver(downstream) }
+      }
+    }
+  }
+
   test("switchMap keeps the expired inner lookup off the server while the independent same-ID lookup proceeds") {
     assertIndependentWorkflow { lookup -> Observable.just(Unit).hide().switchMap { lookup } }
   }
@@ -1023,6 +1036,12 @@ private fun assertAsyncRequestProgress(
       releaseCallbacks.complete(Unit)
       subscriptions.dispose()
     }
+  }
+}
+
+private class StaticUpstreamObserver<T : Any>(observer: Observer<T>) : Observer<T> by observer {
+  companion object {
+    val upstream = AtomicReference<Disposable>()
   }
 }
 
