@@ -169,7 +169,7 @@ private class WorkflowPoll(
             }.subscribeOn(scheduler)
             // Even a queued call can reach a worker before create calls setDisposable.
             // Only bypass registration when create can be awaiting a separately owned lookup.
-            if (queued && !registered.hasComplete() && observer.hasIndependentOwner()) checkDisposal
+            if (queued && !registered.hasComplete() && observer.hasIndependentOwner(subscription)) checkDisposal
             else registered.andThen(checkDisposal)
         }
     }
@@ -177,13 +177,19 @@ private class WorkflowPoll(
     fun scoped(action: () -> Unit) = currentPoll.scoped(this, action)
 }
 
-internal fun Observer<*>.hasIndependentOwner(): Boolean {
-    val lookup = downstreamChain().last() as? LambdaObserver<*>
-    val complete = lookup?.singleInstanceFieldValue(Action::class.java) ?: return false
+internal fun Observer<*>.hasIndependentOwner(subscription: Disposable): Boolean {
+    val lookup = downstreamChain().last()
+    // A direct observer can own the lookup itself while create awaits its result.
+    if (lookup !is LambdaObserver<*>) return lookup === this && this is Disposable && owns(subscription)
+    val complete = lookup.singleInstanceFieldValue(Action::class.java) ?: return false
     val owner = complete.readableCaptures(Observer::class.java)?.singleOrNull()?.get(complete) ?: return false
     // A callback may merely log another observer's state. Verify it owns this subscription.
-    val upstream = owner.singleInstanceFieldValue(AtomicReference::class.java) as? AtomicReference<*>
-    return upstream?.get() === lookup
+    return owner.owns(lookup)
+}
+
+private fun Any.owns(subscription: Disposable): Boolean {
+    val upstream = singleInstanceFieldValue(AtomicReference::class.java) as? AtomicReference<*>
+    return upstream?.get() === subscription
 }
 
 private class TrackedDisposal(val upstream: Disposable) : Disposable by upstream {

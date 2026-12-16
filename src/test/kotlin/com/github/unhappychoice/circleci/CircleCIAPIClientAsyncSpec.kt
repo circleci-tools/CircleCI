@@ -1155,20 +1155,23 @@ object CircleCIAPIClientAsyncSpec : Spek({
     val monitored = TestObserver<Workflow>()
     val wrapper = object : Observer<Workflow> by monitored {}
     val lookup = LambdaObserver<Workflow>({}, {}, monitored::onComplete, {})
-    assertFalse(monitored.hasIndependentOwner())
-    assertFalse(LambdaObserver<Workflow>({}, {}, wrapper::onComplete, {}).hasIndependentOwner())
-    assertFalse(lookup.hasIndependentOwner())
+    val subscription = SerialDisposable()
+    assertFalse(monitored.hasIndependentOwner(subscription))
+    assertFalse(LambdaObserver<Workflow>({}, {}, wrapper::onComplete, {}).hasIndependentOwner(subscription))
+    assertFalse(lookup.hasIndependentOwner(subscription))
     monitored.onSubscribe(lookup)
-    assertTrue(lookup.hasIndependentOwner())
+    assertFalse(monitored.hasIndependentOwner(subscription))
+    assertTrue(lookup.hasIndependentOwner(subscription))
     monitored.dispose()
   }
 
-  fun assertQueuedLookupBeforeRegistration(queueForwarded: Boolean) {
+  fun assertQueuedLookupBeforeRegistration(queueForwarded: Boolean, directObserver: Boolean = false) {
     withSerialIo { io ->
       val release = CountDownLatch(1)
       val clock = TestScheduler()
       val timer = TestScheduler()
       val logged = TestObserver<Boolean>()
+      var independent: TestObserver<*> = logged
       MockWebServer().use { server ->
         server.dispatcher = object : Dispatcher() {
           override fun dispatch(request: RecordedRequest): MockResponse {
@@ -1189,13 +1192,17 @@ object CircleCIAPIClientAsyncSpec : Spek({
             val lookup = client.getWorkflowById(workflowId)
             fun forward() = lookup.subscribe(emitter::onNext, emitter::onError, emitter::onComplete)
             val forwarded = if (queueForwarded) forward() else null
-            logged.onSubscribe(lookup.subscribe(
-              { logged.onNext(emitter.isDisposed) }, logged::onError, logged::onComplete
-            ))
+            if (directObserver) {
+              independent = lookup.test()
+            } else {
+              logged.onSubscribe(lookup.subscribe(
+                { logged.onNext(emitter.isDisposed) }, logged::onError, logged::onComplete
+              ))
+            }
             awaitIo(io)
             clock.advanceTimeBy(1, SECONDS)
             release.countDown()
-            logged.awaitDone(5, SECONDS)
+            independent.awaitDone(5, SECONDS)
             emitter.setDisposable(forwarded ?: forward())
           }
         }
@@ -1205,7 +1212,8 @@ object CircleCIAPIClientAsyncSpec : Spek({
             "workflow-id", 1.seconds, 1.seconds, Schedulers.trampoline(), timer,
             nanoTime = { clock.now(TimeUnit.NANOSECONDS) }
           ).test()
-          logged.assertResult(true)
+          independent.assertComplete().assertNoErrors().assertValueCount(1)
+          if (!directObserver) logged.assertResult(true)
           timer.advanceTimeBy(1, SECONDS)
           wait.assertFailure(TimeoutException::class.java)
           held.awaitDone(5, SECONDS).assertComplete().assertNoErrors()
@@ -1213,7 +1221,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
           assertEquals(2, server.requestCount)
         } finally {
           release.countDown()
-          logged.dispose()
+          independent.dispose()
           held.dispose()
         }
       }
@@ -1222,6 +1230,10 @@ object CircleCIAPIClientAsyncSpec : Spek({
 
   test("create can await a queued same-ID lookup after the poll expires") {
     assertQueuedLookupBeforeRegistration(queueForwarded = false)
+  }
+
+  test("create can await a queued same-ID lookup with a direct TestObserver after expiry") {
+    assertQueuedLookupBeforeRegistration(queueForwarded = true, directObserver = true)
   }
 
   test("only the independent queued lookup starts when the poll expires before setDisposable") {
