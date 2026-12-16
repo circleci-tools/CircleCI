@@ -14,6 +14,7 @@ import io.reactivex.rxjava3.disposables.CompositeDisposable
 import io.reactivex.rxjava3.disposables.Disposable
 import io.reactivex.rxjava3.functions.Cancellable
 import io.reactivex.rxjava3.internal.disposables.CancellableDisposable
+import io.reactivex.rxjava3.internal.observers.LambdaObserver
 import io.reactivex.rxjava3.observers.TestObserver
 import io.reactivex.rxjava3.plugins.RxJavaPlugins
 import io.reactivex.rxjava3.schedulers.Schedulers
@@ -706,16 +707,35 @@ object CircleCIAPIClientAsyncSpec : Spek({
     }
   }
 
-  test("a cleared cancellable leaves the independent lookup eligible after scheduled cleanup") {
+  fun assertIndependentAfterCleanup(resource: Disposable) {
     assertIndependentWorkflow(
       beforeCleanup = { it.assertEmpty() },
       subscribe = { lookup, independent ->
         Observable.create { emitter ->
           lookup.subscribe(independent)
-          emitter.setDisposable(CancellableDisposable {}.apply { dispose() })
+          emitter.setDisposable(resource)
         }
       }
     ) { it }
+    assertTrue(resource.isDisposed)
+  }
+
+  test("a cleared cancellable leaves the independent lookup eligible after scheduled cleanup") {
+    assertIndependentAfterCleanup(CancellableDisposable {}.apply { dispose() })
+  }
+
+  test("an observer without an upstream leaves the independent lookup eligible after scheduled cleanup") {
+    assertIndependentAfterCleanup(LambdaObserver<Workflow>({}, {}, {}, {}))
+  }
+
+  test("an inner unsubscribeOn keeps disposal on its own scheduler after outer cleanup") {
+    val scheduler = TestScheduler()
+    val upstream = Disposable.empty()
+    val source = Observable.create<Workflow> { it.setDisposable(upstream) }
+    assertIndependentAfterCleanup(source.unsubscribeOn(scheduler).subscribe())
+    assertFalse(upstream.isDisposed)
+    scheduler.triggerActions()
+    assertTrue(upstream.isDisposed)
   }
 
   test("retry after unsubscribeOn waits for setCancellable to dispose the expired lookup") {
