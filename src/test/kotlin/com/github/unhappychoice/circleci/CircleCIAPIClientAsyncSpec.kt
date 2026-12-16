@@ -710,6 +710,10 @@ object CircleCIAPIClientAsyncSpec : Spek({
     assertIndependentCancellableWorkflow { it }
   }
 
+  test("subscribeOn after unsubscribeOn lets only the independent same-ID lookup inside create reach the server") {
+    assertIndependentCancellableWorkflow { it.subscribeOn(Schedulers.trampoline()) }
+  }
+
   test("expiry cancels only the forwarded same-ID lookup within a retry attempt") {
     assertIndependentCancellableWorkflow { it.retry(1) }
   }

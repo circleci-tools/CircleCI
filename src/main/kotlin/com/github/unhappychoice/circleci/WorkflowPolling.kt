@@ -14,6 +14,7 @@ import io.reactivex.rxjava3.internal.disposables.CancellableDisposable
 import io.reactivex.rxjava3.internal.disposables.SequentialDisposable
 import io.reactivex.rxjava3.internal.observers.DisposableLambdaObserver
 import io.reactivex.rxjava3.internal.observers.LambdaObserver
+import io.reactivex.rxjava3.internal.operators.observable.ObservableSubscribeOn
 import io.reactivex.rxjava3.internal.operators.observable.ObservableUnsubscribeOn
 import io.reactivex.rxjava3.internal.util.OpenHashSet
 import io.reactivex.rxjava3.schedulers.Schedulers
@@ -151,7 +152,8 @@ private class WorkflowPoll(
         // Capture the active attempt before disposal clears the holder.
         val retry = root.operatorChain(Disposable::class.java).last() as? SequentialDisposable
         val attempt = retry?.let { it.get() ?: return null } ?: root
-        val disposed = if (retry == null) rootDisposal else trackDisposal(attempt) ?: rootDisposal
+        // subscribeOn announces its holder before the scheduled upstream is attached.
+        val disposed = trackDisposal(attempt) ?: rootDisposal
         val emitter = attempt.operatorChain(Disposable::class.java).last() as? ObservableEmitter<*>
         return PollStopCondition(condition.isStopped, condition.workflowId) { scheduler ->
             val checkDisposal = Single.defer {
@@ -233,6 +235,11 @@ private fun Any.operatorChain(vararg types: Class<*>): Sequence<Any> {
         if (operator !is DisposableLambdaObserver<*> &&
             !operator.javaClass.name.startsWith("io.reactivex.rxjava3.internal.operators.")
         ) return@generateSequence null
+        // SubscribeOnObserver itself holds the scheduled task in a separate reference.
+        if (Disposable::class.java in types && operator.javaClass.enclosingClass == ObservableSubscribeOn::class.java) {
+            val upstream = operator.singleInstanceFieldValue(AtomicReference::class.java) as? AtomicReference<*>
+            return@generateSequence upstream?.get() as? Disposable
+        }
         operator.singleInstanceFieldValue(*types)
     }.takeWhile(seen::add)
 }
