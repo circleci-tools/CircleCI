@@ -111,9 +111,10 @@ private fun Disposable.upstreamDisposables(): List<Disposable> {
 
 internal fun Field.subscriptions(receiver: Disposable): List<Disposable> = when (type) {
     Disposable::class.java -> listOfNotNull(readIfAccessible(receiver) as? Disposable)
-    AtomicReference::class.java -> {
-        val inners = (readIfAccessible(receiver) as? AtomicReference<*>)?.get() as? Array<*>
-        inners?.mapNotNull { (it as? AtomicReference<*>)?.get() as? Disposable }.orEmpty()
+    AtomicReference::class.java -> when (val value = (readIfAccessible(receiver) as? AtomicReference<*>)?.get()) {
+        is Disposable -> listOf(value)
+        is Array<*> -> value.mapNotNull { (it as? AtomicReference<*>)?.get() as? Disposable }
+        else -> emptyList()
     }
     else -> emptyList()
 }
