@@ -623,19 +623,23 @@ object CircleCIAPIClientAsyncSpec : Spek({
     }
   }
 
-  fun assertIndependentLoggingLookup(scheduler: Scheduler? = null) {
+  fun assertIndependentLoggingLookup(scheduler: Scheduler? = null, monitor: Boolean = false) {
     val logged = CompletableFuture<Boolean>()
     assertIndependentWorkflow(subscriptionScheduler = scheduler, subscribe = { lookup, independent ->
       Observable.create<Workflow> { emitter ->
-        independent.onSubscribe(lookup.subscribe(
+        val monitored = lookup.subscribe(
           {
             logged.complete(emitter.isDisposed)
             independent.onNext(it)
           },
           independent::onError,
           independent::onComplete
-        ))
-        emitter.setDisposable(lookup.subscribe(emitter::onNext, emitter::onError, emitter::onComplete))
+        )
+        independent.onSubscribe(monitored)
+        val forwarded = lookup.subscribe(emitter::onNext, emitter::onError, emitter::onComplete)
+        emitter.setDisposable(if (monitor) object : Disposable by forwarded {
+          val observed = monitored
+        } else forwarded)
       }.let { if (scheduler == null) it else it.subscribeOn(scheduler) }
     }) { it }
     assertTrue(logged.isDone)
@@ -643,6 +647,10 @@ object CircleCIAPIClientAsyncSpec : Spek({
 
   test("reading the poll emitter for logging leaves an independent same-ID lookup eligible") {
     assertIndependentLoggingLookup()
+  }
+
+  test("a monitored same-ID lookup can log the poll emitter state without inheriting its deadline") {
+    assertIndependentLoggingLookup(monitor = true)
   }
 
   test("create on another thread distinguishes forwarding from logging the same emitter") {

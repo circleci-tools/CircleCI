@@ -163,6 +163,15 @@ private fun CompositeDisposable.children(): List<Disposable> = synchronized(this
 // Operators can hold a disposable directly, inside an atomic reference
 // (switchMap), or in an array of inner observers (flatMap and zip).
 private fun Any.upstreamFields(): Sequence<Any> = sequence {
+    // For Kotlin's "Disposable by delegate", only the delegate receives dispose().
+    // Other disposable properties can be independent subscriptions kept for monitoring.
+    val delegate = this@upstreamFields.javaClass.declaredFields.singleOrNull {
+        it.isSynthetic && it.name.startsWith("\$\$delegate_") && it.type == Disposable::class.java
+    }
+    if (delegate != null && delegate.trySetAccessible()) {
+        yield(delegate.get(this@upstreamFields))
+        return@sequence
+    }
     if (this@upstreamFields is AtomicReference<*>) get()?.let { yield(it) }
     yieldAll(this@upstreamFields.fields { type ->
         Disposable::class.java.isAssignableFrom(type) || type == AtomicReference::class.java ||
