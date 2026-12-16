@@ -2,6 +2,7 @@ package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v2.response.Workflow
 import io.reactivex.rxjava3.core.Observable
+import io.reactivex.rxjava3.core.ObservableEmitter
 import io.reactivex.rxjava3.core.Observer
 import io.reactivex.rxjava3.disposables.CompositeDisposable
 import io.reactivex.rxjava3.disposables.Disposable
@@ -313,7 +314,10 @@ object WorkflowPollingSpec : Spek({
         assertEquals(listOf("workflow-id", null, "workflow-id"), conditions)
     }
 
-    fun assertSynchronousLookup(monitor: Boolean, cancellation: TestScheduler? = null) {
+    fun assertSynchronousLookup(
+        cancellation: TestScheduler? = null,
+        subscribeIndependent: (Observable<Workflow>, ObservableEmitter<Workflow>, TestObserver<Workflow>) -> Unit
+    ) {
         val busy = CountDownLatch(SYNCHRONOUS_POLL_LIMIT)
         val releaseFirst = CountDownLatch(1)
         val releaseOthers = CountDownLatch(1)
@@ -332,12 +336,7 @@ object WorkflowPollingSpec : Spek({
                 val lookup = client.getWorkflowById(workflowId)
                 val forwarded = cancellation?.let { lookup.unsubscribeOn(it) } ?: lookup
                 emitter.setDisposable(forwarded.subscribe(emitter::onNext, emitter::onError, emitter::onComplete))
-                if (monitor) {
-                    independent.onSubscribe(lookup.subscribe({
-                        assertTrue(emitter.isDisposed)
-                        independent.onNext(it)
-                    }, independent::onError, independent::onComplete))
-                } else lookup.subscribe(independent)
+                subscribeIndependent(lookup, emitter, independent)
             }
         }
         val clock = TestScheduler()
@@ -362,16 +361,34 @@ object WorkflowPollingSpec : Spek({
         }
     }
 
+    fun monitorEmitter(lookup: Observable<Workflow>, emitter: ObservableEmitter<Workflow>, independent: TestObserver<Workflow>) {
+        independent.onSubscribe(lookup.subscribe({
+            assertTrue(emitter.isDisposed)
+            independent.onNext(it)
+        }, independent::onError, independent::onComplete))
+    }
+
     test("create queues synchronous lookups and skips only the expired forwarded subscription") {
-        assertSynchronousLookup(monitor = false)
+        assertSynchronousLookup { lookup, _, independent -> lookup.subscribe(independent) }
     }
 
     test("delayed disposal skips the expired synchronous lookup while its monitor completes") {
-        assertSynchronousLookup(monitor = true, cancellation = TestScheduler())
+        assertSynchronousLookup(TestScheduler(), ::monitorEmitter)
     }
 
     test("a synchronous lookup that monitors the expired emitter still completes") {
-        assertSynchronousLookup(monitor = true)
+        assertSynchronousLookup(subscribeIndependent = ::monitorEmitter)
+    }
+
+    test("a non-disposable observer monitoring the expired emitter still receives its independent lookup") {
+        assertSynchronousLookup { lookup, emitter, independent ->
+            lookup.subscribe(object : Observer<Workflow> by independent {
+                override fun onNext(value: Workflow) {
+                    assertTrue(emitter.isDisposed)
+                    independent.onNext(value)
+                }
+            })
+        }
     }
 
     test("a workflow deadline ignores untagged calls, other endpoints and other workflow IDs") {
