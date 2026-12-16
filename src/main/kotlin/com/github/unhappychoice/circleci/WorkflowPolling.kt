@@ -196,28 +196,34 @@ private fun ObservableEmitter<*>.forwardedLookup(
     forwarding: Pair<ObservableEmitter<*>, Disposable>?
 ): Disposable? {
     val resource = (this as? AtomicReference<*>)?.get()
-    // create clears its resource before invoking a potentially blocking cancellable.
-    if (resource is CancellableDisposable || isDisposed) {
-        forwarding?.takeIf { it.first === this }?.let { return it.second }
-    }
     val observer = when (resource) {
         is LambdaObserver<*> -> resource
         is CancellableDisposable -> resource.boundObserver()
         else -> null
-    } ?: return null
+    }
+    // Prefer the actual cleanup target. Custom cleanup can hide it, and create
+    // clears its resource before invoking a potentially blocking cancellable.
+    if (observer == null) {
+        if (resource !is CancellableDisposable && !isDisposed) return null
+        return forwarding?.takeIf { it.first === this }?.second
+    }
     // An inner unsubscribeOn must still schedule disposal through the emitter.
     return observer.get()?.operatorChain(Disposable::class.java)
         ?.takeWhile { it.javaClass.enclosingClass != ObservableUnsubscribeOn::class.java }
         ?.lastOrNull() as? SerialDisposable
 }
 
-// Custom cleanup can own several resources. Identify the subscriber by all three
-// signal callbacks so merely logging the emitter state does not claim the deadline.
+// A monitoring callback can capture both the emitter and an independent observer.
+// Only infer forwarding when every signal callback captures the emitter alone.
 private fun LambdaObserver<*>.forwardsTo(emitter: ObservableEmitter<*>): Boolean =
     javaClass.declaredFields.asSequence()
         .filter { it.name in setOf("onNext", "onError", "onComplete") }
         .filter { it.trySetAccessible() }
-        .count { it.get(this).singleInstanceFieldValue(ObservableEmitter::class.java) === emitter } == 3
+        .map { it.get(this) }
+        .count { callback ->
+            callback.javaClass.declaredFields.size == 1 &&
+                callback.singleInstanceFieldValue(ObservableEmitter::class.java) === emitter
+        } == 3
 
 // setCancellable(forwarded::dispose) also works with wrapped signal callbacks.
 private fun CancellableDisposable.boundObserver(): LambdaObserver<*>? {

@@ -720,6 +720,48 @@ object CircleCIAPIClientAsyncSpec : Spek({
     assertSame(Thread.currentThread(), disposed.get(5, SECONDS))
   }
 
+  fun assertIndependentEmitterLogging(cleanup: (Disposable) -> Cancellable) {
+    val states = mutableListOf<Boolean>()
+    assertIndependentWorkflow(
+      beforeCleanup = { independent ->
+        independent.awaitDone(5, SECONDS).assertComplete().assertNoErrors()
+        assertEquals(listOf(false, false), states)
+      },
+      subscribe = { lookup, independent ->
+        Observable.create { emitter ->
+          val forwarded = lookup.subscribe(emitter::onNext, emitter::onError, emitter::onComplete)
+          independent.onSubscribe(lookup.subscribe(
+            {
+              states.add(emitter.isDisposed)
+              independent.onNext(it)
+            },
+            {
+              states.add(emitter.isDisposed)
+              independent.onError(it)
+            },
+            {
+              states.add(emitter.isDisposed)
+              independent.onComplete()
+            }
+          ))
+          emitter.setCancellable(cleanup(forwarded))
+        }
+      }
+    ) { it }
+  }
+
+  test("logging emitter state in every callback leaves the bound cancellable's lookup as the poll") {
+    assertIndependentEmitterLogging { Cancellable(it::dispose) }
+  }
+
+  test("logging emitter state in every callback leaves the custom cancellable's lookup as the poll") {
+    assertIndependentEmitterLogging { forwarded ->
+      object : Cancellable {
+        override fun cancel() = forwarded.dispose()
+      }
+    }
+  }
+
   test("an independent lookup completes before custom cancellable cleanup") {
     assertScheduledCleanup { forwarded ->
       object : Cancellable {
