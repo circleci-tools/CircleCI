@@ -482,6 +482,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
 
   fun assertIndependentWorkflow(
     subscriptionScheduler: Scheduler? = null,
+    lateSubscription: TestScheduler? = null,
     delayTimeout: Boolean = false,
     decorate: (Observable<Workflow>) -> Observable<Workflow> = { it },
     subscribe: (Observable<Workflow>, Observer<Workflow>) -> Observable<Workflow> = { lookup, independent ->
@@ -545,7 +546,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
             nanoTime = { clock.now(TimeUnit.NANOSECONDS) }
           ).test().also(subscriptions::add)
           subscriptionScheduler?.let(::awaitIo)
-          val afterPoll = delegate.getMe().test().also(subscriptions::add)
+          val afterPoll = delegate.getMe().subscribeOn(lateSubscription ?: Schedulers.trampoline()).test().also(subscriptions::add)
           awaitIo(io)
           wait.assertEmpty()
           eager.assertEmpty()
@@ -553,6 +554,10 @@ object CircleCIAPIClientAsyncSpec : Spek({
 
           clock.advanceTimeBy(1, SECONDS)
           if (delayTimeout) wait.assertEmpty() else wait.assertFailure(TimeoutException::class.java)
+          lateSubscription?.let {
+            it.triggerActions()
+            awaitIo(io)
+          }
           // Release capacity while disposal of the queued lookup is still scheduled.
           releaseResponse.countDown()
 
@@ -1014,6 +1019,11 @@ object CircleCIAPIClientAsyncSpec : Spek({
   test("subscribeOn keeps the expired poll off the server while the independent same-ID lookup proceeds") {
     val scheduler = Schedulers.single()
     assertIndependentWorkflow(subscriptionScheduler = scheduler) { it.subscribeOn(scheduler) }
+  }
+
+  test("subscribeOn starts after timeout while unsubscribeOn still holds the cancellation") {
+    val scheduler = TestScheduler()
+    assertIndependentWorkflow(lateSubscription = scheduler) { it.subscribeOn(scheduler) }
   }
 
   test("subscribeOn after a Single mapping keeps only the expired poll off the server") {

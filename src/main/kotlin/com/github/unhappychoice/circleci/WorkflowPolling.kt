@@ -137,9 +137,11 @@ private class WorkflowPoll(
     fun scoped(action: () -> Unit) = currentPoll.scoped(this, action)
 }
 
+private fun Observer<*>.downstreamChain() = operatorChain(Observer::class.java, Subscriber::class.java)
+
 // A downstream unsubscribeOn can be disposed while its upstream still reports active.
 private fun Observer<*>.disposalRequested(): Boolean =
-    operatorChain(Observer::class.java, Subscriber::class.java).any { it is Disposable && it.isDisposed }
+    downstreamChain().any { it is Disposable && it.isDisposed }
 
 // An outer unsubscribeOn can also delay disposal of the decorator itself.
 private fun Disposable.disposeForAdmission() {
@@ -170,7 +172,9 @@ internal class PollingV2Client(
     override fun getWorkflowById(workflowId: String): Observable<Workflow> {
         val lookup = Observable.unsafeCreate<Workflow> { observer ->
             val subscription = SerialDisposable()
-            val candidate = (currentPoll.get() ?: activePolls[workflowId])
+            // subscribeOn can start after doFinally removes the poll while unsubscribeOn
+            // still holds its cancellation. Only the forwarded observer leads back to that poll.
+            val candidate = (currentPoll.get() ?: activePolls[workflowId] ?: observer.downstreamChain().last() as? WorkflowPoll)
                 ?.takeIf { it.condition.workflowId == workflowId }
             val root = candidate?.root
             val forwarded = observer.announce(subscription)
