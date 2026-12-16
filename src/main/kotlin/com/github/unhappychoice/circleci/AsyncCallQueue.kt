@@ -16,7 +16,7 @@ internal class AsyncCallQueue(private val maxPendingCalls: Int, dispatcher: Disp
     // Serialize admission and enqueue for Retrofit calls sharing this transport.
     private val enqueueLock = Any()
     // Compare only the heads of eligible host queues to preserve arrival order.
-    private val pendingByHost = linkedMapOf<String, LinkedHashMap<() -> Unit, Long>>()
+    private val pendingByHost = linkedMapOf<String, LinkedHashMap<QueuedCall, Long>>()
     private val needsCapacityPolling = dispatcher != null
     private var pendingCount = 0
     private var nextSequence = 0L
@@ -37,18 +37,18 @@ internal class AsyncCallQueue(private val maxPendingCalls: Int, dispatcher: Disp
         return QueuedCall(delegate.newCall(taggedRequest), delegate, pendingLookup, pollingStopped)
     }
 
-    private fun enqueuePending(host: String, start: () -> Unit) {
+    private fun enqueuePending(host: String, call: QueuedCall) {
         val wasEmpty = pendingByHost.isEmpty()
-        pendingByHost.getOrPut(host) { linkedMapOf() }[start] = nextSequence++
+        pendingByHost.getOrPut(host) { linkedMapOf() }[call] = nextSequence++
         pendingCount++
         if (wasEmpty || !needsCapacityPolling || pendingCount > maxPendingCalls) admitPending()
     }
 
     private fun onCapacityAvailable() = synchronized(enqueueLock) { admitPending() }
 
-    private fun removePending(host: String, start: () -> Unit) {
+    private fun removePending(host: String, call: QueuedCall) {
         val calls = pendingByHost.getValue(host)
-        calls.remove(start)
+        calls.remove(call)
         pendingCount--
         if (calls.isEmpty()) pendingByHost.remove(host)
     }
@@ -58,12 +58,11 @@ internal class AsyncCallQueue(private val maxPendingCalls: Int, dispatcher: Disp
             val running = dispatcher.runningCalls()
             if (running.size >= dispatcher.maxRequests) break
             val runningByHost = running.groupingBy { it.request().url.host }.eachCount()
-            val (host, calls) = pendingByHost.entries.asSequence()
+            val next = pendingByHost.entries.asSequence()
                 .filter { (host, _) -> (runningByHost[host] ?: 0) < dispatcher.maxRequestsPerHost }
-                .minByOrNull { (_, calls) -> calls.entries.first().value } ?: break
-            val start = calls.keys.first()
-            removePending(host, start)
-            start()
+                .mapNotNull { (_, calls) -> calls.entries.firstOrNull { !it.key.checkingExpiry } }
+                .minByOrNull { it.value } ?: break
+            next.key.start()
         }
         if (needsCapacityPolling && pendingByHost.isNotEmpty() && !retryScheduled) {
             // Check for capacity changes outside the async executor, such as a raised limit.
@@ -87,7 +86,10 @@ internal class AsyncCallQueue(private val maxPendingCalls: Int, dispatcher: Disp
         private val requestHost = call.request().url.host
         @Volatile
         private var canceled = false
-        private var pendingStart: (() -> Unit)? = null
+        private var pendingCallback: Callback? = null
+        private var condition = pollingStopped
+        var checkingExpiry = false
+            private set
 
         override fun isExecuted(): Boolean = executed.get()
 
@@ -101,53 +103,67 @@ internal class AsyncCallQueue(private val maxPendingCalls: Int, dispatcher: Disp
 
         override fun enqueue(responseCallback: Callback) {
             check(executed.compareAndSet(false, true)) { "Already Executed" }
-            admit(responseCallback, pollingStopped)
+            admit(responseCallback)
         }
 
-        private fun admit(responseCallback: Callback, condition: PollStopCondition?) {
+        private fun admit(responseCallback: Callback) {
             synchronized(enqueueLock) {
-                if (skipOrDefer(responseCallback, condition)) return
-                val start: () -> Unit = {
-                    pendingStart = null
-                    if (!skipOrDefer(responseCallback, condition)) call.enqueue(responseCallback)
-                }
-                pendingStart = start
+                if (skipOrDefer(responseCallback)) return
+                pendingCallback = responseCallback
                 // Consider the new call alongside older eligible calls before charging it a pending slot.
-                enqueuePending(requestHost, start)
+                enqueuePending(requestHost, this)
                 if (pendingCount <= maxPendingCalls) return
-                removePending(requestHost, start)
-                pendingStart = null
+                leaveQueue()
             }
             responseCallback.onFailure(this, AsyncCallOverloadException(maxPendingCalls))
+        }
+
+        fun start() {
+            val callback = checkNotNull(pendingCallback)
+            if (skipOrDefer(callback)) return
+            leaveQueue()
+            call.enqueue(callback)
         }
 
         override fun cancel() {
             synchronized(enqueueLock) {
                 cancelTransport()
-                pendingStart?.let { start ->
-                    removePending(requestHost, start)
-                    start()
+                pendingCallback?.let { callback ->
+                    leaveQueue()
+                    notifyCanceled(callback)
                 }
             }
         }
 
         override fun clone(): Call = newQueuedCall(delegate, call.request(), pollingStopped)
 
-        private fun skipOrDefer(callback: Callback, condition: PollStopCondition?): Boolean {
+        private fun leaveQueue() {
+            removePending(requestHost, this)
+            pendingCallback = null
+        }
+
+        private fun skipOrDefer(callback: Callback): Boolean {
             if (!canceled && condition?.isStopped?.invoke() != true) return false
             val cancelOnExpiry = condition?.cancelOnExpiry
             if (!canceled && cancelOnExpiry != null) {
-                // A decorator's dispose may call back into the queue. Run it outside
-                // the admission lock and recheck capacity for an independent lookup.
+                // Keep an accepted call's slot and sequence while disposal runs outside the lock.
+                condition = null
+                checkingExpiry = pendingCallback != null
                 cancelOnExpiry(Schedulers.io()).subscribe { expired ->
                     if (expired) cancel()
-                    admit(callback, null)
+                    if (checkingExpiry) resumePending() else admit(callback)
                 }
             } else {
+                if (pendingCallback != null) leaveQueue()
                 if (!canceled) cancelTransport()
                 notifyCanceled(callback)
             }
             return true
+        }
+
+        private fun resumePending() = synchronized(enqueueLock) {
+            checkingExpiry = false
+            if (pendingCallback != null) admitPending()
         }
 
         private fun cancelTransport() {

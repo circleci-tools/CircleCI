@@ -19,6 +19,7 @@ import io.reactivex.rxjava3.observers.TestObserver
 import io.reactivex.rxjava3.plugins.RxJavaPlugins
 import io.reactivex.rxjava3.schedulers.Schedulers
 import io.reactivex.rxjava3.schedulers.TestScheduler
+import io.reactivex.rxjava3.subjects.SingleSubject
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -43,9 +44,11 @@ import java.net.Proxy
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeUnit.SECONDS
 import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Duration.Companion.seconds
@@ -465,6 +468,50 @@ object CircleCIAPIClientAsyncSpec : Spek({
         releaseWorkers.countDown()
         releaseResponse.countDown()
         subscriptions.dispose()
+      }
+    }
+  }
+
+  test("an accepted independent lookup keeps its pending slot while expiry is resolved") {
+    withSerialIo { io ->
+      val release = Semaphore(0)
+      val checking = CountDownLatch(1)
+      val decision = SingleSubject.create<Boolean>()
+      MockWebServer().use { server ->
+        server.dispatcher = object : Dispatcher() {
+          override fun dispatch(request: RecordedRequest): MockResponse {
+            if (request.target != "/api/v2/me") return MockResponse(body = """{"id":"same","status":"success"}""")
+            release.tryAcquire(10, SECONDS)
+            return MockResponse(body = USER_JSON)
+          }
+        }
+        server.start()
+        val api = CircleCIAPIClient.async("test-token", server.url("/api/").toString(), maxPendingCalls = 1)
+        api.okHttpV2.dispatcher.maxRequests = 1
+        val client = api.clientV2()
+        val stopped = AtomicBoolean()
+        val condition = PollStopCondition(stopped::get, "same") { decision.doOnSubscribe { checking.countDown() } }
+        try {
+          val first = client.getMe().test()
+          assertEquals("/api/v2/me", server.takeRequest(5, SECONDS)?.target)
+          val independent = withPollStopCondition(condition) { client.getWorkflowById("same").test() }
+          awaitIo(io)
+          stopped.set(true)
+          release.release()
+          assertTrue(checking.await(5, SECONDS))
+          val second = client.getMe().test()
+          assertEquals("/api/v2/me", server.takeRequest(5, SECONDS)?.target)
+          val excess = client.getMe().test()
+          awaitIo(io)
+          decision.onSuccess(false)
+          release.release()
+          independent.awaitDone(5, SECONDS).assertValue { it.id == "same" }.assertComplete().assertNoErrors()
+          excess.awaitDone(5, SECONDS).assertFailure(AsyncCallOverloadException::class.java)
+          listOf(first, second).forEach { it.awaitDone(5, SECONDS).assertComplete().assertNoErrors() }
+          assertEquals(3, server.requestCount)
+        } finally {
+          release.release(3)
+        }
       }
     }
   }
