@@ -723,6 +723,10 @@ object CircleCIAPIClientAsyncSpec : Spek({
     assertIndependentWorkflow { it.singleElement().toObservable() }
   }
 
+  test("retry after a Maybe mapping keeps only the expired poll off the server") {
+    assertIndependentWorkflow { lookup -> lookup.singleElement().map { it }.toObservable().retry(1) }
+  }
+
   test("retry after a Single mapping keeps only the expired poll off the server") {
     assertIndependentWorkflow { lookup -> lookup.singleOrError().map { it }.toObservable().retry(1) }
   }
@@ -794,6 +798,13 @@ object CircleCIAPIClientAsyncSpec : Spek({
   test("retry preserves the queued deadline through an action that disposes a list of resources") {
     assertDisposalCallback { d ->
       val resources = listOf(d)
+      Disposable.fromAction { resources.forEach(Disposable::dispose) }
+    }
+  }
+
+  test("retry preserves the queued deadline through an action that disposes a set of resources") {
+    assertDisposalCallback { d ->
+      val resources = setOf(d)
       Disposable.fromAction { resources.forEach(Disposable::dispose) }
     }
   }

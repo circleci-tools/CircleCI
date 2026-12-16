@@ -154,11 +154,11 @@ object WorkflowPollingSpec : Spek({
     }
 
     test("a field in a closed JDK package cannot be read as an upstream target") {
-        assertTrue(Instant.EPOCH.fields { true }.none())
+        assertTrue(Instant.EPOCH.references().none())
     }
 
     test("a missing upstream field is treated as absent") {
-        assertTrue(Any().fields { true }.none())
+        assertTrue(Any().references().none())
     }
 
     listOf(SerialDisposable(), CompositeDisposable()).forEach { disposable ->
@@ -274,7 +274,7 @@ object WorkflowPollingSpec : Spek({
         assertEquals(listOf("workflow-id", null, "workflow-id"), conditions)
     }
 
-    test("create queues synchronous lookups and skips only the expired forwarded subscription") {
+    fun assertSynchronousLookup(monitor: Boolean) {
         val busy = CountDownLatch(SYNCHRONOUS_POLL_LIMIT)
         val releaseFirst = CountDownLatch(1)
         val releaseOthers = CountDownLatch(1)
@@ -292,7 +292,12 @@ object WorkflowPollingSpec : Spek({
             override fun getWorkflowById(workflowId: String) = Observable.create<Workflow> { emitter ->
                 val lookup = client.getWorkflowById(workflowId)
                 emitter.setDisposable(lookup.subscribe(emitter::onNext, emitter::onError, emitter::onComplete))
-                lookup.subscribe(independent)
+                if (monitor) {
+                    independent.onSubscribe(lookup.subscribe({
+                        assertTrue(emitter.isDisposed)
+                        independent.onNext(it)
+                    }, independent::onError, independent::onComplete))
+                } else lookup.subscribe(independent)
             }
         }
         val clock = TestScheduler()
@@ -314,6 +319,14 @@ object WorkflowPollingSpec : Spek({
             releaseOthers.countDown()
             independent.dispose()
         }
+    }
+
+    test("create queues synchronous lookups and skips only the expired forwarded subscription") {
+        assertSynchronousLookup(monitor = false)
+    }
+
+    test("a synchronous lookup that monitors the expired emitter still completes") {
+        assertSynchronousLookup(monitor = true)
     }
 
     test("a workflow deadline ignores untagged calls, other endpoints and other workflow IDs") {
