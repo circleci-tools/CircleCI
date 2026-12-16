@@ -176,16 +176,18 @@ interface CircleCIAPIClientV2 {
         @Query("reporting-window") reportingWindow: String? = null
     ): Observable<JobMetricsResponse>
 
-    @GET("insights/{project-slug}/workflows/{workflow-name}/jobs")
+    /** Custom clients must override this overload to support a non-null job name. */
     fun getProjectWorkflowJobMetrics(
-        @Path("project-slug") projectSlug: String,
-        @Path("workflow-name") workflowName: String,
-        @Query("page-token") pageToken: String? = null,
-        @Query("all-branches") allBranches: Boolean? = null,
-        @Query("branch") branch: String? = null,
-        @Query("reporting-window") reportingWindow: String? = null,
-        @Query("job-name") jobName: String?
-    ): Observable<JobMetricsResponse>
+        projectSlug: String,
+        workflowName: String,
+        pageToken: String? = null,
+        allBranches: Boolean? = null,
+        branch: String? = null,
+        reportingWindow: String? = null,
+        jobName: String?
+    ): Observable<JobMetricsResponse> =
+        if (jobName == null) getProjectWorkflowJobMetrics(projectSlug, workflowName, pageToken, allBranches, branch, reportingWindow)
+        else Observable.error(UnsupportedOperationException("This client does not support filtering job metrics by job name"))
 
     @GET("insights/{project-slug}/workflows/{workflow-name}/summary")
     fun getWorkflowSummary(
@@ -778,6 +780,17 @@ internal interface CircleCIAPIClientV2Service : CircleCIAPIClientV2 {
         reportingWindow: String?
     ): Observable<JobMetricsResponse> =
         getProjectWorkflowJobMetrics(projectSlug, workflowName, pageToken, allBranches, branch, reportingWindow, jobName = null)
+
+    @GET("insights/{project-slug}/workflows/{workflow-name}/jobs")
+    override fun getProjectWorkflowJobMetrics(
+        @Path("project-slug") projectSlug: String,
+        @Path("workflow-name") workflowName: String,
+        @Query("page-token") pageToken: String?,
+        @Query("all-branches") allBranches: Boolean?,
+        @Query("branch") branch: String?,
+        @Query("reporting-window") reportingWindow: String?,
+        @Query("job-name") jobName: String?
+    ): Observable<JobMetricsResponse>
 
     override fun getProjectEnvironmentVariables(projectSlug: String): Observable<ProjectEnvironmentVariableListResponse> =
         getProjectEnvironmentVariables(projectSlug, pageToken = null)

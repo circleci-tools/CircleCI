@@ -277,16 +277,6 @@ class MockCircleCIAPIClientV2 : CircleCIAPIClientV2 {
         )
     )
 
-    override fun getProjectWorkflowJobMetrics(
-        projectSlug: String,
-        workflowName: String,
-        pageToken: String?,
-        allBranches: Boolean?,
-        branch: String?,
-        reportingWindow: String?,
-        jobName: String?
-    ): Observable<JobMetricsResponse> = error("No stub for getProjectWorkflowJobMetrics")
-
     override fun getWorkflowSummary(projectSlug: String, workflowName: String, allBranches: Boolean?, branch: String?): Observable<WorkflowSummary> = Observable.just(
         WorkflowSummary(
             metrics = WorkflowSummary.Metrics(
