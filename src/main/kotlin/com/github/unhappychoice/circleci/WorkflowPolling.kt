@@ -97,16 +97,15 @@ private fun Disposable.forwards(subscription: Disposable): Boolean {
     return false
 }
 
-// retry replaces its upstream, while flatMap tracks active inner observers in an atomic array.
+// subscribeOn stores the scheduled task in the inherited reference and the subscription in a separate field.
 private fun Disposable.upstreamDisposables(): List<Disposable> {
     if (!javaClass.name.startsWith("io.reactivex.rxjava3.internal.")) return emptyList()
-    if (this is AtomicReference<*>) return listOfNotNull(get() as? Disposable)
-    return generateSequence<Class<*>>(javaClass) { it.superclass }
+    val referenced = (this as? AtomicReference<*>)?.get() as? Disposable
+    return listOfNotNull(referenced) + generateSequence<Class<*>>(javaClass) { it.superclass }
         .takeWhile { it.name.startsWith("io.reactivex.rxjava3.internal.") }
         .flatMap { it.declaredFields.asSequence() }
         .filterNot { Modifier.isStatic(it.modifiers) }
         .flatMap { it.subscriptions(this) }
-        .toList()
 }
 
 internal fun Field.subscriptions(receiver: Disposable): List<Disposable> = when (type) {
