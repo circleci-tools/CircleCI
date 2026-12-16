@@ -100,11 +100,11 @@ object WorkflowPollingSpec : Spek({
     }
 
     test("a field in a closed JDK package cannot be read as an upstream target") {
-        assertNull(Instant.EPOCH.readField("seconds"))
+        assertTrue(Instant.EPOCH.fields { true }.none())
     }
 
     test("a missing upstream field is treated as absent") {
-        assertNull(Any().readField("resources"))
+        assertTrue(Any().fields { true }.none())
     }
 
     listOf(SerialDisposable(), CompositeDisposable()).forEach { disposable ->

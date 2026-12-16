@@ -742,6 +742,17 @@ object CircleCIAPIClientAsyncSpec : Spek({
     assertIndependentWorkflow { lookup -> Observable.just(Unit).hide().flatMap { lookup } }
   }
 
+  test("switchMap keeps the expired inner lookup off the server while the independent same-ID lookup proceeds") {
+    assertIndependentWorkflow { lookup -> Observable.just(Unit).hide().switchMap { lookup } }
+  }
+
+  test("switchMap forwards the deadline when the inner lookup subscribes on another thread") {
+    val scheduler = Schedulers.single()
+    assertIndependentWorkflow(subscriptionScheduler = scheduler) { lookup ->
+      Observable.just(Unit).hide().switchMap { lookup.subscribeOn(scheduler) }
+    }
+  }
+
   test("zipWith keeps the expired poll off the server while the independent same-ID lookup proceeds") {
     assertIndependentWorkflow { lookup -> lookup.zipWith(Observable.just(Unit)) { workflow, _ -> workflow } }
   }
