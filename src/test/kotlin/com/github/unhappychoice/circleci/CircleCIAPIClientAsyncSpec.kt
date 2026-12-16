@@ -574,6 +574,18 @@ object CircleCIAPIClientAsyncSpec : Spek({
     assertIndependentWorkflow { it }
   }
 
+  test("create forwards the deadline through lambdas while an independent same-ID lookup completes") {
+    assertIndependentWorkflow { lookup ->
+      Observable.create { emitter ->
+        emitter.setDisposable(lookup.subscribe(
+          { emitter.onNext(it) },
+          { emitter.onError(it) },
+          { emitter.onComplete() }
+        ))
+      }
+    }
+  }
+
   test("retry announces its subscription early but only the independent same-ID lookup reaches the server") {
     assertIndependentWorkflow { it.retry(1) }
   }

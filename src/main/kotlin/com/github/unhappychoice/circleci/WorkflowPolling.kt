@@ -2,12 +2,14 @@ package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v2.response.Workflow
 import io.reactivex.rxjava3.core.Observable
+import io.reactivex.rxjava3.core.ObservableEmitter
 import io.reactivex.rxjava3.core.Observer
 import io.reactivex.rxjava3.core.Scheduler
 import io.reactivex.rxjava3.core.Single
 import io.reactivex.rxjava3.core.SingleObserver
 import io.reactivex.rxjava3.disposables.Disposable
 import io.reactivex.rxjava3.disposables.SerialDisposable
+import io.reactivex.rxjava3.functions.Consumer
 import io.reactivex.rxjava3.schedulers.Schedulers
 import okhttp3.Request
 import retrofit2.Invocation
@@ -102,7 +104,7 @@ private fun Observer<*>.forwardsTo(downstream: Observer<*>): Boolean {
         val observer = pending.removeLast()
         if (observer === downstream) return true
         if (visited.put(observer, true) == null) {
-            observer.downstreamObservers().forEach(pending::add)
+            observer.downstreamTargets().forEach(pending::add)
         }
     }
     return false
@@ -110,7 +112,8 @@ private fun Observer<*>.forwardsTo(downstream: Observer<*>): Boolean {
 
 // RxJava exposes no downstream accessor. Inner observers can forward through a parent
 // coordinator (zip), while operators such as map inherit their downstream field.
-private fun Any.downstreamObservers(): Sequence<Any> =
+// Observable.create can forward values through an emitter captured by the onNext lambda.
+private fun Any.downstreamTargets(): Sequence<Any> =
     generateSequence<Class<*>>(javaClass) { it.superclass }
         .takeWhile { it != Any::class.java }
         .flatMap { it.declaredFields.asSequence() }
@@ -118,6 +121,8 @@ private fun Any.downstreamObservers(): Sequence<Any> =
         .filter {
             Observer::class.java.isAssignableFrom(it.type) ||
                 SingleObserver::class.java.isAssignableFrom(it.type) ||
+                ObservableEmitter::class.java.isAssignableFrom(it.type) ||
+                (it.name == "onNext" && Consumer::class.java.isAssignableFrom(it.type)) ||
                 (it.name == "parent" && Disposable::class.java.isAssignableFrom(it.type))
         }
         .mapNotNull { it.readIfAccessible(this) }
