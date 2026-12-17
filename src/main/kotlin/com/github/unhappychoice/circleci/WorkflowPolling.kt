@@ -195,8 +195,7 @@ internal fun Observer<*>.hasIndependentOwner(subscription: Disposable): Boolean 
 }
 
 private fun LambdaObserver<*>.capturesOnlyFutureOnNext(): Boolean {
-    val onNext = javaClass.declaredFields.singleOrNull { it.name == "onNext" && it.trySetAccessible() }
-        ?.get(this) ?: return false
+    val onNext = readableFieldValue("onNext") ?: return false
     return onNext.readableCaptures(CompletableFuture::class.java)?.singleOrNull()?.get(onNext) is CompletableFuture<*>
 }
 
@@ -246,6 +245,9 @@ private fun CancellableDisposable.boundObserver(): LambdaObserver<*>? {
         .filter { it is LambdaObserver<*> || it is SerialDisposable }
         .singleOrNull() as? LambdaObserver<*>
 }
+
+internal fun Any.readableFieldValue(name: String): Any? =
+    javaClass.declaredFields.singleOrNull { it.name == name && it.trySetAccessible() }?.get(this)
 
 internal fun Any.readableCaptures(type: Class<*>) =
     javaClass.declaredFields.filterNot { java.lang.reflect.Modifier.isStatic(it.modifiers) }

@@ -1163,6 +1163,18 @@ object CircleCIAPIClientAsyncSpec : Spek({
     assertTrue(subscription.isDisposed)
   }
 
+  test("a lookup without an onNext callback can still belong to its completion observer") {
+    val owner = TestObserver<Workflow>()
+    val lookup = LambdaObserver<Workflow>(null, {}, owner::onComplete, {})
+    val subscription = SerialDisposable()
+    lookup.onSubscribe(subscription)
+    assertFalse(lookup.hasIndependentOwner(subscription))
+    owner.onSubscribe(lookup)
+    assertTrue(lookup.hasIndependentOwner(subscription))
+    owner.dispose()
+    assertTrue(subscription.isDisposed)
+  }
+
   test("a lookup without a completion callback has no identifiable callback owner") {
     val lookup = LambdaObserver<Workflow>({}, {}, null, {})
     assertFalse(lookup.hasIndependentOwner(SerialDisposable()))
