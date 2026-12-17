@@ -27,8 +27,8 @@ class QuickStartTest(unittest.TestCase):
                 self.assertIn("com.github.circleci-tools:circleci:1.2.3-ci", build)
                 self.assertIn("ignoreGradleMetadataRedirection()", build)
                 source = (cwd / "src/main/kotlin/Main.kt").read_text()
-                self.assertIn("suspend fun downloadCloudArtifact", source)
-                self.assertIn("suspend fun downloadServerArtifact", source)
+                self.assertEqual(source.count("suspend fun "), 1)
+                self.assertIn("suspend fun downloadArtifact(client: CircleCIArtifactClient", source)
                 self.assertTrue(check)
 
             gradle.side_effect = inspect_compile
