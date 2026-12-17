@@ -578,12 +578,14 @@ interface CircleCIAPIClientV2 {
         @Query("digest") digest: String?
     ): Observable<CheckoutKeyListResponse>
 
-    @GET("project/{project-slug}/checkout-key")
+    /** Custom clients must override this overload to support a non-null page token. */
     fun getProjectCheckoutKeys(
-        @Path("project-slug") projectSlug: String,
-        @Query("digest") digest: String?,
-        @Query("page-token") pageToken: String?
-    ): Observable<CheckoutKeyListResponse>
+        projectSlug: String,
+        digest: String?,
+        pageToken: String?
+    ): Observable<CheckoutKeyListResponse> =
+        if (pageToken == null) getProjectCheckoutKeys(projectSlug, digest)
+        else Observable.error(UnsupportedOperationException("This client does not support checkout key pagination"))
 
     @POST("project/{project-slug}/checkout-key")
     fun createProjectCheckoutKey(
@@ -606,11 +608,13 @@ interface CircleCIAPIClientV2 {
     @GET("project/{project-slug}/envvar")
     fun getProjectEnvironmentVariables(@Path("project-slug") projectSlug: String): Observable<ProjectEnvironmentVariableListResponse>
 
-    @GET("project/{project-slug}/envvar")
+    /** Custom clients must override this overload to support a non-null page token. */
     fun getProjectEnvironmentVariables(
-        @Path("project-slug") projectSlug: String,
-        @Query("page-token") pageToken: String?
-    ): Observable<ProjectEnvironmentVariableListResponse>
+        projectSlug: String,
+        pageToken: String?
+    ): Observable<ProjectEnvironmentVariableListResponse> =
+        if (pageToken == null) getProjectEnvironmentVariables(projectSlug)
+        else Observable.error(UnsupportedOperationException("This client does not support project environment variable pagination"))
 
     @POST("project/{project-slug}/envvar")
     fun createProjectEnvironmentVariable(
@@ -795,6 +799,12 @@ internal interface CircleCIAPIClientV2Service : CircleCIAPIClientV2 {
     override fun getProjectEnvironmentVariables(projectSlug: String): Observable<ProjectEnvironmentVariableListResponse> =
         getProjectEnvironmentVariables(projectSlug, pageToken = null)
 
+    @GET("project/{project-slug}/envvar")
+    override fun getProjectEnvironmentVariables(
+        @Path("project-slug") projectSlug: String,
+        @Query("page-token") pageToken: String?
+    ): Observable<ProjectEnvironmentVariableListResponse>
+
     override fun getJobArtifacts(projectSlug: String, jobNumber: String): Observable<Artifact.ArtifactListResponse> =
         getJobArtifacts(projectSlug, jobNumber, pageToken = null)
 
@@ -820,6 +830,13 @@ internal interface CircleCIAPIClientV2Service : CircleCIAPIClientV2 {
 
     override fun getProjectCheckoutKeys(projectSlug: String, digest: String?): Observable<CheckoutKeyListResponse> =
         getProjectCheckoutKeys(projectSlug, digest, pageToken = null)
+
+    @GET("project/{project-slug}/checkout-key")
+    override fun getProjectCheckoutKeys(
+        @Path("project-slug") projectSlug: String,
+        @Query("digest") digest: String?,
+        @Query("page-token") pageToken: String?
+    ): Observable<CheckoutKeyListResponse>
 
     override fun getOrganizationGroups(orgId: String, pageToken: String?): Observable<GroupListResponse> =
         getOrganizationGroups(orgId, pageToken, limit = null)
