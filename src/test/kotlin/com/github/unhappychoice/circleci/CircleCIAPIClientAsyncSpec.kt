@@ -1194,6 +1194,19 @@ object CircleCIAPIClientAsyncSpec : Spek({
     assertFalse(lookup.hasIndependentOwner(SerialDisposable()))
   }
 
+  test("a plain observer forwarding to create still waits for registration") {
+    Observable.create<Workflow> { emitter ->
+      val observer = object : Observer<Workflow> {
+        override fun onSubscribe(d: Disposable) = Unit
+        override fun onNext(value: Workflow) = emitter.onNext(value)
+        override fun onError(e: Throwable) = emitter.onError(e)
+        override fun onComplete() = emitter.onComplete()
+      }
+      assertFalse(observer.hasIndependentOwner(SerialDisposable()))
+      observer.onComplete()
+    }.test().assertResult()
+  }
+
   test("an empty completion callback does not make a forwarding subscription independent") {
     Observable.create<Workflow> { emitter ->
       val lookup = LambdaObserver<Workflow>(emitter::onNext, emitter::onError, {}, {})
@@ -1329,6 +1342,29 @@ object CircleCIAPIClientAsyncSpec : Spek({
 
   test("create can await a queued same-ID lookup with a direct TestObserver after expiry") {
     assertQueuedLookupBeforeRegistration(queueForwarded = true) { it.test() }
+  }
+
+  test("create can await a queued same-ID lookup with a plain observer after expiry") {
+    assertQueuedLookupBeforeRegistration(queueForwarded = true) { lookup ->
+      Observable.fromCallable {
+        val result = CompletableFuture<Workflow>()
+        lookup.subscribe(object : Observer<Workflow> {
+          override fun onSubscribe(d: Disposable) = Unit
+          override fun onNext(value: Workflow) { result.complete(value) }
+          override fun onError(e: Throwable) { result.completeExceptionally(e) }
+          override fun onComplete() = Unit
+        })
+        result.get(5, SECONDS)
+      }.test()
+    }
+  }
+
+  test("create can await a queued same-ID lookup with a delegating observer after expiry") {
+    assertQueuedLookupBeforeRegistration(queueForwarded = true) { lookup ->
+      TestObserver<Workflow>().also { owner ->
+        lookup.subscribe(object : Observer<Workflow> by owner {})
+      }
+    }
   }
 
   test("create can await a queued same-ID lookup through hide after expiry") {

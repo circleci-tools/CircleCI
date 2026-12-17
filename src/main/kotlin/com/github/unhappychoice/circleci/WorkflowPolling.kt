@@ -185,7 +185,14 @@ private class WorkflowPoll(
 
 internal fun Observer<*>.hasIndependentOwner(subscription: Disposable): Boolean {
     val lookup = downstreamChain().last()
-    if (lookup !is LambdaObserver<*>) return lookup is Disposable && lookup.owns(subscription)
+    if (lookup !is LambdaObserver<*>) {
+        if (lookup is Disposable) return lookup.owns(subscription)
+        // A plain observer can await a result without retaining the disposable.
+        // A delegate must own this lookup, and forwarding to create still needs registration.
+        return lookup is Observer<*> && lookup.allCapturesMatch {
+            it !is ObservableEmitter<*> && (it !is Observer<*> || it.owns(subscription))
+        }
+    }
     val complete = lookup.singleInstanceFieldValue(Action::class.java) ?: return false
     if (complete === Functions.EMPTY_ACTION) return lookup.owns(subscription)
     val owner = complete.readableCaptures(Observer::class.java)?.singleOrNull()?.get(complete)
