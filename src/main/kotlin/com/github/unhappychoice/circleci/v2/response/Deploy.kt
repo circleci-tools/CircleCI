@@ -23,17 +23,17 @@ data class ComponentListResponse(
 )
 
 data class ComponentVersion(
-    val name: String,
-    @SerializedName("environment_id") val environmentId: String,
-    val namespace: String,
-    @SerializedName("is_live") val isLive: Boolean,
-    @SerializedName("pipeline_id") val pipelineId: String,
-    @SerializedName("workflow_id") val workflowId: String,
-    @SerializedName("job_id") val jobId: String,
-    @SerializedName("job_number") val jobNumber: Long,
-    @SerializedName("last_deployed_at") val lastDeployedAt: String
+    val name: String? = null,
+    @SerializedName("environment_id") val environmentId: String? = null,
+    val namespace: String? = null,
+    @SerializedName("is_live") val isLive: Boolean? = null,
+    @SerializedName("pipeline_id") val pipelineId: String? = null,
+    @SerializedName("workflow_id") val workflowId: String? = null,
+    @SerializedName("job_id") val jobId: String? = null,
+    @SerializedName("job_number") val jobNumber: Long? = null,
+    @SerializedName("last_deployed_at") val lastDeployedAt: String? = null
 ) {
-    val version: String get() = name
+    val version: String? get() = name
 }
 
 data class ComponentVersionListResponse(
