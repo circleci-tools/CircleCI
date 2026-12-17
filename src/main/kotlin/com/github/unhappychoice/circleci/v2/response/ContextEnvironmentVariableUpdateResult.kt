@@ -13,6 +13,8 @@ sealed class ContextEnvironmentVariableUpdateResult {
     data class Acknowledgment(val message: String) : ContextEnvironmentVariableUpdateResult()
 }
 
+private val updateFields = setOf("variable", "created_at", "updated_at", "context_id", "message")
+
 internal fun JsonReader.readContextUpdate(): ContextEnvironmentVariableUpdateResult {
     if (peek() != JsonToken.BEGIN_OBJECT) {
         throw JsonParseException("Expected a context environment variable update object")
@@ -20,11 +22,8 @@ internal fun JsonReader.readContextUpdate(): ContextEnvironmentVariableUpdateRes
     val fields = mutableMapOf<String, String?>()
     beginObject()
     while (hasNext()) {
-        when (val name = nextName()) {
-            "variable", "created_at", "updated_at", "context_id", "message" ->
-                fields[name] = readStringOrNull()
-            else -> skipValue()
-        }
+        val name = nextName()
+        if (name in updateFields) fields[name] = readStringOrNull() else skipValue()
     }
     endObject()
     return fields.toUpdateResult()
