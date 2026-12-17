@@ -196,14 +196,11 @@ object CircleCIAPIClientV2Spec : Spek({
                 val response = subscriber.values().first()
                 assertNotNull(response.orgId)
                 assertNotNull(response.projectId)
-                assertNotNull(response.projectData)
-                expectNotNull(response.projectData)
-                assertTrue(response.projectWorkflowData.isNotEmpty())
-                expectNotNull(response.projectWorkflowData.first())
-                assertTrue(response.projectWorkflowBranchData.isNotEmpty())
-                expectNotNull(response.projectWorkflowBranchData.first())
-                assertTrue(response.allBranches.isNotEmpty())
-                assertTrue(response.allWorkflows.isNotEmpty())
+                expectNotNull(requireNotNull(response.projectData))
+                expectNotNull(requireNotNull(response.projectWorkflowData).first())
+                expectNotNull(requireNotNull(response.projectWorkflowBranchData).first())
+                assertFalse(response.allBranches.isNullOrEmpty())
+                assertFalse(response.allWorkflows.isNullOrEmpty())
             }
 
             test("#getProjectWorkflowJobMetrics() should return response") {
