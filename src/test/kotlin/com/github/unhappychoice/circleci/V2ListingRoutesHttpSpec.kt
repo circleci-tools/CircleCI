@@ -18,10 +18,12 @@ object V2ListingRoutesHttpSpec : Spek({
         ListingRoute("$job/tests") { it.getTests(slug, job) },
         ListingRoute("checkout-key") { it.getProjectCheckoutKeys(slug) },
         ListingRoute("checkout-key", digestQuery) { it.getProjectCheckoutKeys(slug, "sha256") },
-        ListingRoute("checkout-key", digestQuery + pageQuery) { it.getProjectCheckoutKeys(slug, "sha256", cursor) }
+        ListingRoute("envvar") { it.getProjectEnvironmentVariables(slug) }
     )
 
     val serviceRoutes = routes + listOf(
+        ListingRoute("checkout-key", digestQuery + pageQuery) { it.getProjectCheckoutKeys(slug, "sha256", cursor) },
+        ListingRoute("envvar", pageQuery) { it.getProjectEnvironmentVariables(slug, cursor) },
         ListingRoute("$job/artifacts", pageQuery) { it.getJobArtifacts(slug, job, cursor) },
         ListingRoute("$job/tests", pageQuery) { it.getTests(slug, job, cursor) }
     )

@@ -6,6 +6,7 @@ import com.google.gson.JsonParser
 import com.sun.net.httpserver.HttpServer
 import io.reactivex.rxjava3.core.Observable
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.spekframework.spek2.Spek
 import java.net.InetSocketAddress
 
@@ -26,6 +27,40 @@ object WorkflowRerunSpec : Spek({
         assertRerun("{}") { client ->
             @Suppress("UNCHECKED_CAST")
             (rerunWithDefaults.invoke(null, client, "workflow-id", null, omittedRequestMask, null) as Observable<WorkflowId>)
+        }
+    }
+
+    test("reruns a workflow from the failed job") {
+        assertRerun("""{"from_failed":true}""") {
+            it.rerunWorkflow("workflow-id", RerunWorkflowRequest(fromFailed = true))
+        }
+    }
+
+    test("allows disabled job-specific options without jobs") {
+        assertRerun("""{"enable_ssh":false,"sparse_tree":false}""") {
+            it.rerunWorkflow("workflow-id", RerunWorkflowRequest(enableSsh = false, sparseTree = false))
+        }
+    }
+
+    test("rejects selected jobs combined with a rerun from the failed job") {
+        assertThrows(IllegalArgumentException::class.java) {
+            RerunWorkflowRequest(jobs = listOf("job-id"), fromFailed = true)
+        }
+    }
+
+    test("rejects an explicit empty jobs array when rerunning from the failed job") {
+        assertThrows(IllegalArgumentException::class.java) {
+            RerunWorkflowRequest(jobs = emptyList(), fromFailed = true)
+        }
+    }
+
+    listOf(null, emptyList<String>()).forEach { jobs ->
+        test("rejects SSH reruns with jobs = $jobs") {
+            assertThrows(IllegalArgumentException::class.java) { RerunWorkflowRequest(jobs = jobs, enableSsh = true) }
+        }
+
+        test("rejects sparse tree reruns with jobs = $jobs") {
+            assertThrows(IllegalArgumentException::class.java) { RerunWorkflowRequest(jobs = jobs, sparseTree = true) }
         }
     }
 

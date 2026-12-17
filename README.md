@@ -74,12 +74,14 @@ With `CircleCIAPIClient.async(token)`, `subscribe()` returns without waiting for
 Keep the application running until the success or error callback executes.
 Use `CircleCIAPIClient(token)` for synchronous subscriptions.
 
-Each async client queues up to 256 pending HTTP calls across all hosts. Set
-`maxPendingCalls` on `async` or `serverAsync` to change this limit, for example
-`CircleCIAPIClient.async(token, maxPendingCalls = 64)`. A limit of zero accepts
-only calls that can start immediately. When a call would exceed the pending limit,
-the subscription receives an `AsyncCallOverloadException`. Disposing a queued
-subscription frees its pending slot.
+Each async client prepares up to five requests concurrently across all API versions.
+By default, up to 256 subscriptions can wait for preparation and a separate 256
+prepared calls can wait for HTTP admission across all hosts. Set `maxPendingCalls`
+on `async` or `serverAsync` to change both queue limits, for example
+`CircleCIAPIClient.async(token, maxPendingCalls = 64)`. A limit of zero disables
+waiting at either stage. If either queue is full and the call cannot start
+immediately, the subscription receives an `AsyncCallOverloadException`.
+Disposing a queued subscription frees its pending slot.
 
 ### CircleCI Cloud API v3
 
@@ -176,8 +178,10 @@ waits for the configured interval after each response. It returns the first
 response whose phase is `ended`, even if an earlier response had a
 `currentOutcome`. A later rerun can change the observed outcome.
 
-Synchronous clients share a limit of eight concurrent `waitForRun` requests.
-Polls queue when all eight slots are busy. The timeout covers the full wait,
+Synchronous clients share eight workers and 256 pending slots across
+`waitForRun` and `waitForWorkflow`. When the queue is full, the `Single` emits
+a `RejectedExecutionException` without sending the request. Disposing a queued
+wait or reaching its deadline frees its slot. The timeout covers the full wait,
 including time spent queued, awaiting approval, or fetching status. It emits a
 `TimeoutException` when the deadline
 expires. Request errors, including HTTP 429, terminate the wait immediately if

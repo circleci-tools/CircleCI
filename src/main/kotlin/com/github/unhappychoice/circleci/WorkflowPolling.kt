@@ -7,6 +7,8 @@ import io.reactivex.rxjava3.core.Single
 import io.reactivex.rxjava3.schedulers.Schedulers
 import okhttp3.Request
 import retrofit2.Invocation
+import java.util.Collections
+import java.util.IdentityHashMap
 import java.util.concurrent.TimeUnit.NANOSECONDS
 import java.util.concurrent.TimeoutException
 import kotlin.time.Duration
@@ -14,8 +16,9 @@ import kotlin.time.Duration
 /**
  * Polls [CircleCIAPIClientV2.getWorkflowById] on subscription and returns the first terminal snapshot.
  * The first poll is scheduled immediately and subsequent polls wait [pollInterval] after completion.
+ * Synchronous run and workflow polls share eight workers and 256 pending slots across clients.
+ * A full queue emits a [java.util.concurrent.RejectedExecutionException].
  * Both durations must be positive and finite. [timeout] includes queueing and requests.
- * Synchronous workflow and run polls share up to eight request workers across clients.
  * Unknown nonblank statuses continue polling until a known terminal status or the deadline.
  * A response with a missing, null, or blank status emits an [IllegalStateException].
  * A timeout emits a [TimeoutException]. Request errors are forwarded and disposing stops polling.
@@ -48,22 +51,24 @@ internal fun CircleCIAPIClientV2.waitForWorkflow(
 
 private fun CircleCIAPIClientV2.workflowLookup(workflowId: String, pollingStopped: () -> Boolean): Observable<Workflow> =
     Observable.defer {
-        val lookup = getWorkflowById(workflowId)
-        val stopCondition = PollStopCondition(pollingStopped, workflowId)
-        Observable.unsafeCreate { observer ->
+        // A distinct ID instance identifies this poll across scheduler switches, even for equal IDs.
+        val pollId = String(workflowId.toCharArray())
+        val lookup = getWorkflowById(pollId)
+        val stopCondition = PollStopCondition(pollingStopped, pollId)
+        workflowPolls[pollId] = pollingStopped
+        Observable.unsafeCreate<Workflow> { observer ->
             withPollStopCondition(stopCondition) {
                 lookup.subscribe(observer)
             }
-        }
+        }.doFinally { workflowPolls.remove(pollId) }
     }
 
 internal class SynchronousV2Client(private val delegate: CircleCIAPIClientV2) : CircleCIAPIClientV2 by delegate {
     override fun getWorkflowById(workflowId: String): Observable<Workflow> = Observable.defer {
         val pollingStopped = pollStopCondition.get()?.takeIf { it.workflowId == workflowId }?.isStopped
+            ?: workflowPolls[workflowId]
             ?: return@defer delegate.getWorkflowById(workflowId)
-        Observable.defer {
-            if (pollingStopped()) Observable.never() else delegate.getWorkflowById(workflowId)
-        }.subscribeOn(synchronousPollScheduler)
+        synchronousPoll(pollingStopped) { delegate.getWorkflowById(workflowId) }
     }
 }
 
@@ -72,6 +77,8 @@ internal fun PollStopCondition.matches(request: Request): Boolean {
     val invocation = request.tag(Invocation::class.java) ?: return false
     return invocation.method() == workflowLookupMethod && invocation.arguments().singleOrNull() == workflowId
 }
+
+private val workflowPolls = Collections.synchronizedMap(IdentityHashMap<String, () -> Boolean>())
 
 private val terminalWorkflowStatuses = setOf("success", "failed", "canceled", "error", "unauthorized", "not_run")
 

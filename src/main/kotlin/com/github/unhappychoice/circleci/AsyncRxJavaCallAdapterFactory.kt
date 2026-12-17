@@ -11,8 +11,9 @@ import retrofit2.Retrofit
 import retrofit2.adapter.rxjava3.RxJava3CallAdapterFactory
 import java.lang.reflect.Type
 
-internal class AsyncRxJavaCallAdapterFactory : CallAdapter.Factory() {
+internal class AsyncRxJavaCallAdapterFactory(maxPendingCalls: Int) : CallAdapter.Factory() {
   private val delegate = RxJava3CallAdapterFactory.create()
+  private val preparation = AsyncRequestPreparation(maxPendingCalls)
 
   override fun get(returnType: Type, annotations: Array<Annotation>, retrofit: Retrofit): CallAdapter<*, *>? =
     delegate.get(returnType, annotations, retrofit)?.let(::scheduleCall)
@@ -31,11 +32,11 @@ internal class AsyncRxJavaCallAdapterFactory : CallAdapter.Factory() {
               withPollStopCondition(pollingStopped) { source.subscribe(observer) }
             }
             // Retrofit emits at most one value. Schedule the result only once it is ready.
-            request.unsubscribeOn(scheduler).subscribeOn(scheduler)
+            preparation.ready.andThen(request.unsubscribeOn(scheduler))
               .singleElement().observeOn(scheduler).toObservable()
           })
           is Completable -> AsyncCompletable(
-            source.unsubscribeOn(scheduler).subscribeOn(scheduler).observeOn(scheduler),
+            preparation.ready.andThen(source.unsubscribeOn(scheduler)).observeOn(scheduler),
           )
           else -> error("Unsupported async RxJava return type")
         }

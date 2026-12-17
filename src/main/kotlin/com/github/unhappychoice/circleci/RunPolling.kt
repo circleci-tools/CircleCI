@@ -12,6 +12,8 @@ import kotlin.time.Duration
 /**
  * Polls [CircleCIAPIClientV3.getRun] on subscription until the phase is `ended`.
  * The first poll is scheduled on subscription, with [pollInterval] between subsequent polls.
+ * Synchronous run and workflow polls share eight workers and 256 pending slots across clients.
+ * A full queue emits a [java.util.concurrent.RejectedExecutionException].
  * Both durations must be positive and finite. [timeout] includes queueing and requests.
  * A timeout emits a [java.util.concurrent.TimeoutException]. Request errors, including HTTP 429,
  * are forwarded immediately if they arrive before the deadline. Disposing stops polling.
@@ -61,8 +63,6 @@ internal class AsyncV3Client(private val delegate: CircleCIAPIClientV3) : Circle
 internal class SynchronousV3Client(private val delegate: CircleCIAPIClientV3) : CircleCIAPIClientV3 by delegate {
     override fun getRun(id: String): Observable<RunResponse> = Observable.defer {
         val pollingStopped = RunPollContext.stopConditionFor(id) ?: return@defer delegate.getRun(id)
-        Observable.defer {
-            if (pollingStopped()) Observable.never() else delegate.getRun(id)
-        }.subscribeOn(synchronousPollScheduler)
+        synchronousPoll(pollingStopped) { delegate.getRun(id) }
     }
 }

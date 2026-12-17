@@ -110,6 +110,26 @@ object SameOriginRedirectSpec : Spek({
         }
     }
 
+    test("same-origin 308 does not replay a duplex POST body") {
+        withOrigin { origin ->
+            origin.redirect(308)
+            origin.enqueue(MockResponse())
+            val body = object : RequestBody() {
+                override fun contentType() = json
+                override fun isDuplex() = true
+                override fun writeTo(sink: BufferedSink) {
+                    sink.use { it.writeUtf8(payload) }
+                }
+            }
+            val request = Request.Builder().url(origin.url("/start")).post(body).build()
+
+            client.newCall(request).execute().use { assertEquals(308, it.code) }
+
+            assertEquals(1, origin.requestCount)
+            assertEquals(payload, origin.takeRequest().body?.utf8())
+        }
+    }
+
     test("same-origin 302 preserves a PROPFIND body") {
         withOrigin { origin ->
             origin.redirect()

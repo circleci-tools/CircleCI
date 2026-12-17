@@ -306,6 +306,21 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         }
     }
 
+    test("distinguishes omitted component version fields from explicit false and zero") {
+        val response = """{"items":[{"name":"1.0.0"},{"is_live":false,"job_number":0}]}"""
+        withResponse(response, "GET", "/deploy/components/component-id/versions") { client ->
+            val (partial, inactive) = client.listComponentVersions("component-id").blockingSingle().items
+            assertEquals(ComponentVersion(name = "1.0.0"), partial.copy())
+            assertNull(partial.isLive)
+            assertNull(partial.jobNumber)
+            assertEquals(false, inactive.isLive)
+            assertEquals(0L, inactive.jobNumber)
+            assertNull(inactive.copy().name)
+            assertNull(inactive.version)
+            assertTrue(ComponentVersion::version.returnType.isMarkedNullable)
+        }
+    }
+
     test("decodes deployed component versions using the CircleCI response schema") {
         val componentId = "b9291e0d-a11e-41fb-8517-c545388b5953"
         val response = """
@@ -688,9 +703,10 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         }
     }
 
-    test("returns typed metadata when adding or updating a context environment variable") {
+    test("prefers complete context environment variable metadata over an acknowledgment") {
         val response = """
             {
+              "message": "Updated",
               "variable": "VAR",
               "context_id": "context-id",
               "created_at": "2025-01-02T03:04:05.042Z",
@@ -715,6 +731,18 @@ object CircleCIAPIClientV2HttpSpec : Spek({
     test("returns an acknowledgment when a context environment variable update returns only a message") {
         val path = "/context/context-id/environment-variable/VAR"
         withResponse("""{"message":"Updated"}""", "PUT", path) { client ->
+            client.addEnvironmentVariableToContext("context-id", "VAR", AddEnvironmentVariableRequest("test-value"))
+                .test()
+                .assertResult(ContextEnvironmentVariableUpdateResult.Acknowledgment("Updated"))
+        }
+    }
+
+    test("falls back to the acknowledgment before parsing incomplete metadata") {
+        val path = "/context/context-id/environment-variable/VAR"
+        val response = """
+            {"variable":"VAR","created_at":"invalid","updated_at":"invalid","context_id":123,"message":"Updated"}
+        """.trimIndent()
+        withResponse(response, "PUT", path) { client ->
             client.addEnvironmentVariableToContext("context-id", "VAR", AddEnvironmentVariableRequest("test-value"))
                 .test()
                 .assertResult(ContextEnvironmentVariableUpdateResult.Acknowledgment("Updated"))

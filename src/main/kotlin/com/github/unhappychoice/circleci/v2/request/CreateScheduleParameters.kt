@@ -11,6 +11,10 @@ data class CreateScheduleParameters(
     @Redacted val parameters: Map<String, Any>,
     val description: String? = null
 ) {
+    init {
+        requireScheduleRef(parameters)
+    }
+
     override fun toString() = redactedToString(this)
 }
 
@@ -34,4 +38,10 @@ enum class ScheduleAttributionActor {
 
     @SerializedName("system")
     SYSTEM
+}
+
+internal fun requireScheduleRef(parameters: Map<String, Any>) {
+    require("branch" in parameters || "tag" in parameters) {
+        "Schedule parameters must include a branch or tag."
+    }
 }

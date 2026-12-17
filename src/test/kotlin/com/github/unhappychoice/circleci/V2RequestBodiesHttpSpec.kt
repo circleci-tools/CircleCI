@@ -165,6 +165,23 @@ object V2RequestBodiesHttpSpec : Spek({
         assertEquals(JsonParser.parseString(json), gson.toJsonTree(request))
     }
 
+    test("updateTrigger preserves numbers and explicit nulls in a decoded request") {
+        val json = """{"parameters":{"replicas":2,"marker":9007199254740993,"threshold":0.1234567890123456789,"optional":null}}"""
+        val request = Gson().fromJson(json, UpdateTriggerRequest::class.java)
+
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse(body = """{"id":"trigger-id"}"""))
+            val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
+
+            client.updateTrigger("project-id", "trigger-id", request).blockingSingle()
+
+            val patch = server.takeRequest()
+            assertEquals("PATCH", patch.method)
+            assertEquals(json, requireNotNull(patch.body).utf8())
+        }
+    }
+
     test("updateWebhook sends the supplied fields and omits unspecified fields") {
         assertRequest("PUT", "/api/v2/webhook/webhook-id", """{"name":"Build events","verify-tls":false}""") {
             it.updateWebhook("webhook-id", UpdateWebhookRequest(name = "Build events", verifyTls = false))

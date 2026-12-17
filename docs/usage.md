@@ -54,6 +54,25 @@ overload with `pageToken = null` to fetch the first page. Pass the response's
 For `getOrganizationGroups(orgId, pageToken, limit)`, the annotated declaration
 is on `CircleCIAPIClientV2Service` itself.
 
+### Waiting for a V2 workflow on master
+
+Use `getWorkflowById(workflowId)` for a single snapshot. To wait for a workflow
+to finish on Cloud or Server, import `com.github.unhappychoice.circleci.waitForWorkflow`
+and call `client.waitForWorkflow(workflowId, pollInterval, timeout)` on the V2 client.
+Both durations must be positive, finite `kotlin.time.Duration` values.
+
+The returned `Single<Workflow>` emits the first snapshot with status `success`,
+`failed`, `canceled`, `error`, `unauthorized`, or `not_run`. Check
+`workflow.status == "success"` before starting a dependent step. Other nonblank
+statuses, including `failing` and `on_hold`, keep the wait active. A missing,
+null, or blank status causes an `IllegalStateException`.
+
+Subscribing schedules the first lookup immediately. Each subsequent lookup
+starts after the previous request completes and `pollInterval` elapses.
+The overall `timeout` includes queueing and HTTP requests. Expiry signals a
+`TimeoutException`. Request errors end the wait without a retry. Disposing
+the subscription stops polling without canceling the workflow.
+
 ### V2 pipeline numbers on master
 
 `Pipeline.number` and the number returned by `triggerNewPipeline` are `Long`

@@ -4,6 +4,7 @@ import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.spekframework.spek2.Spek
 import retrofit2.HttpException
 import java.time.OffsetDateTime
@@ -36,6 +37,40 @@ object ContextListingHttpSpec : Spek({
             assertEquals("$firstTarget&page-token=page%20%2B%20token", server.takeRequest(1, SECONDS)?.target)
             assertEquals(emptyList<Nothing>(), lastPage.items)
             assertNull(lastPage.nextPageToken)
+        }
+    }
+
+    test("lists account contexts by ID with a continuation token") {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse(body = contextPage(createdAt)))
+
+            server.contextListingClient().listContexts("account-id", null, "account", "page + token").blockingSingle()
+
+            assertEquals(
+                "/api/v2/context?owner-id=account-id&owner-type=account&page-token=page%20%2B%20token",
+                server.takeRequest(1, SECONDS)?.target
+            )
+        }
+    }
+
+    mapOf(
+        "no owner identifier" to Triple(null, null, null),
+        "both owner identifiers" to Triple("org-id", "gh/example", "organization"),
+        "an account slug" to Triple(null, "gh/example", "account")
+    ).forEach { (variant, owner) ->
+        test("rejects $variant before sending a request") {
+            MockWebServer().use { server ->
+                server.start()
+                server.enqueue(MockResponse(body = contextPage(createdAt)))
+                val (id, slug, type) = owner
+                val client = server.contextListingClient()
+
+                assertThrows(IllegalArgumentException::class.java) {
+                    client.listContexts(id, slug, type).blockingSingle()
+                }
+                assertEquals(0, server.requestCount)
+            }
         }
     }
 

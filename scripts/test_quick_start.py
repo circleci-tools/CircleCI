@@ -23,10 +23,10 @@ class QuickStartTest(unittest.TestCase):
                 self.assertEqual(
                     command[-2:], [f"-Dmaven.repo.local={repository}", "compileKotlin"]
                 )
-                build = (cwd / "build.gradle").read_text()
+                build = (cwd / "build.gradle").read_text(encoding="utf-8")
                 self.assertIn("com.github.circleci-tools:circleci:1.2.3-ci", build)
                 self.assertIn("ignoreGradleMetadataRedirection()", build)
-                source = (cwd / "src/main/kotlin/Main.kt").read_text()
+                source = (cwd / "src/main/kotlin/Main.kt").read_text(encoding="utf-8")
                 self.assertEqual(source.count("suspend fun "), 1)
                 self.assertIn("suspend fun downloadArtifact(client: CircleCIArtifactClient", source)
                 self.assertTrue(check)
@@ -77,13 +77,13 @@ class QuickStartTest(unittest.TestCase):
         def inspect_build(command: list[Path | str], *, cwd: Path, check: bool) -> None:
             self.assertEqual(command[-1], "compileKotlin")
             self.assertTrue(check)
-            self.assertEqual((cwd / "gradle.properties").read_text(), properties)
+            self.assertEqual((cwd / "gradle.properties").read_text(encoding="utf-8"), properties)
             self.assertIn(
                 "providers.gradleProperty('kotlin_version').get()",
-                (cwd / "settings.gradle").read_text(),
+                (cwd / "settings.gradle").read_text(encoding="utf-8"),
             )
             (build_file,) = cwd.glob("build.gradle*")
-            plugin, dependencies = build_file.read_text().split("\n\n", 1)
+            plugin, dependencies = build_file.read_text(encoding="utf-8").split("\n\n", 1)
             self.assertEqual(plugin, 'plugins { id("org.jetbrains.kotlin.jvm") }')
             self.assertIn("com.github.circleci-tools:circleci:2.1.2", dependencies)
             build_files.append(build_file.name)
@@ -94,7 +94,7 @@ class QuickStartTest(unittest.TestCase):
                 destination = project / name
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 copyfile(ROOT / name, destination)
-            (project / "gradle.properties").write_text(properties)
+            (project / "gradle.properties").write_text(properties, encoding="utf-8")
             script = project / "scripts/check-quick-start.py"
             with (
                 patch("sys.argv", [str(script)]),

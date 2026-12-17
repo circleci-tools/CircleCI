@@ -13,14 +13,16 @@ import org.spekframework.spek2.Spek
 
 object GroupHttpSpec : Spek({
     val orgId = "b9291e0d-a11e-41fb-8517-c545388b5953"
+    val groupId = "bdbe5e8d-50a5-4f73-a917-074592949844"
+    val groupName = "Release Managers"
     val group = Group(
-        id = "bdbe5e8d-50a5-4f73-a917-074592949844",
-        name = "Release Managers",
+        id = groupId,
+        name = groupName,
         organizationId = null,
         description = "Can manage releases."
     )
     val groupJson = """
-        {"id":"bdbe5e8d-50a5-4f73-a917-074592949844","name":"Release Managers","description":"Can manage releases."}
+        {"id":"$groupId","name":"$groupName","description":"Can manage releases."}
     """.trimIndent()
 
     test("getOrganizationGroups omits both query parameters when called with only an organization ID") {
@@ -28,6 +30,25 @@ object GroupHttpSpec : Spek({
             client.getOrganizationGroups(orgId).test().assertResult(GroupListResponse(listOf(group), null))
             val url = server.takeRequest().url
             assertEquals(emptySet<String>(), url.queryParameterNames)
+        }
+    }
+
+    test("getOrganizationGroups defaults omitted items to an empty list and retains the total count") {
+        withGroupResponse("""{"total_count":0}""") { client, _ ->
+            val page = client.getOrganizationGroups(orgId).blockingFirst()
+            assertEquals(0, page.items.size)
+            assertEquals(GroupListResponse(emptyList(), null, 0), page.copy())
+        }
+    }
+
+    test("getOrganizationGroups preserves a group without an ID and the pagination metadata") {
+        val body = """{"items":[{"name":"$groupName"}],"next_page_token":"next","total_count":2}"""
+        withGroupResponse(body) { client, _ ->
+            val page = client.getOrganizationGroups(orgId).blockingFirst()
+            val item = page.items.single()
+            assertNull(item.id)
+            assertEquals(Group(name = groupName), item.copy())
+            assertEquals(GroupListResponse(listOf(item), "next", 2), page.copy())
         }
     }
 
@@ -102,39 +123,47 @@ object GroupHttpSpec : Spek({
 
     test("createOrganizationGroup decodes the description without an organization ID") {
         withGroupResponse(groupJson, status = 201) { client, _ ->
-            client.createOrganizationGroup(orgId, CreateGroupRequest(group.name)).test()
+            client.createOrganizationGroup(orgId, CreateGroupRequest(groupName)).test()
                 .assertResult(group)
         }
     }
 
     test("createOrganizationGroup sends the name and description when a description is supplied") {
         withGroupResponse(groupJson, status = 201) { client, server ->
-            client.createOrganizationGroup(orgId, CreateGroupRequest(group.name, group.description)).test()
+            client.createOrganizationGroup(orgId, CreateGroupRequest(groupName, group.description)).test()
                 .assertResult(group)
             val body = server.takeRequest().body?.utf8()
-            assertEquals("""{"name":"${group.name}","description":"${group.description}"}""", body)
+            assertEquals("""{"name":"$groupName","description":"${group.description}"}""", body)
         }
     }
 
     test("createOrganizationGroup omits the description when only a name is supplied") {
         withGroupResponse(groupJson, status = 201) { client, server ->
-            client.createOrganizationGroup(orgId, CreateGroupRequest(group.name)).test()
+            client.createOrganizationGroup(orgId, CreateGroupRequest(groupName)).test()
                 .assertResult(group)
             val body = server.takeRequest().body?.utf8()
-            assertEquals("""{"name":"${group.name}"}""", body)
+            assertEquals("""{"name":"$groupName"}""", body)
+        }
+    }
+
+    test("getGroup preserves the ID when the name is omitted") {
+        withGroupResponse("""{"id":"$groupId"}""") { client, _ ->
+            val response = client.getGroup(orgId, groupId).blockingFirst()
+            assertNull(response.name)
+            assertEquals(Group(id = groupId), response.copy())
         }
     }
 
     test("getGroup decodes the description without an organization ID") {
         withGroupResponse(groupJson) { client, _ ->
-            client.getGroup(orgId, group.id).test().assertResult(group)
+            client.getGroup(orgId, groupId).test().assertResult(group)
         }
     }
 
     test("getGroup preserves an organization ID when provided") {
-        val body = """{"id":"${group.id}","name":"${group.name}","organization_id":"$orgId"}"""
+        val body = """{"id":"$groupId","name":"$groupName","organization_id":"$orgId"}"""
         withGroupResponse(body) { client, _ ->
-            client.getGroup(orgId, group.id).test().assertResult(group.copy(organizationId = orgId, description = null))
+            client.getGroup(orgId, groupId).test().assertResult(group.copy(organizationId = orgId, description = null))
         }
     }
 })
