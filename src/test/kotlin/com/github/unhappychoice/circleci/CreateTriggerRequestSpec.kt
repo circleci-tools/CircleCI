@@ -1,0 +1,70 @@
+package com.github.unhappychoice.circleci
+
+import com.github.unhappychoice.circleci.v2.request.CreateTriggerRequest
+import com.github.unhappychoice.circleci.v2.request.CreateTriggerRequest.EventSource
+import org.junit.jupiter.api.Assertions.assertThrows
+import org.spekframework.spek2.Spek
+
+object CreateTriggerRequestSpec : Spek({
+    val repo = EventSource.Repo("repo-id")
+    val schedule = EventSource.Schedule(attributionActor = "current")
+
+    test("rejects unsupported providers and invalid schedule settings") {
+        assertThrows(IllegalArgumentException::class.java) { EventSource("unknown") }
+        assertThrows(IllegalArgumentException::class.java) { EventSource("schedule") }
+        assertThrows(IllegalArgumentException::class.java) {
+            EventSource("schedule", schedule = EventSource.Schedule(attributionActor = "unknown"))
+        }
+    }
+
+    listOf(EventSource("webhook"), EventSource("schedule", schedule = schedule)).forEach { source ->
+        test("${source.provider} requires a name and both refs and excludes presets and repositories") {
+            val request = CreateTriggerRequest(source, eventName = "build", checkoutRef = "main", configRef = "config")
+            assertThrows(IllegalArgumentException::class.java) { CreateTriggerRequest(source) }
+            assertThrows(IllegalArgumentException::class.java) { request.copy(eventName = null) }
+            assertThrows(IllegalArgumentException::class.java) { request.copy(checkoutRef = null) }
+            assertThrows(IllegalArgumentException::class.java) { request.copy(configRef = null) }
+            assertThrows(IllegalArgumentException::class.java) { request.copy(eventPreset = "all-pushes") }
+            assertThrows(IllegalArgumentException::class.java) { source.copy(repo = repo) }
+        }
+    }
+
+    test("webhook excludes schedule settings and parameters") {
+        val source = EventSource("webhook")
+        val request = CreateTriggerRequest(source, eventName = "alert", checkoutRef = "main", configRef = "config")
+        assertThrows(IllegalArgumentException::class.java) { source.copy(schedule = schedule) }
+        assertThrows(IllegalArgumentException::class.java) { request.copy(parameters = emptyMap()) }
+    }
+
+    listOf("github_app", "github_server", "github_oauth").forEach { provider ->
+        test("$provider requires a repository and excludes unrelated settings") {
+            val source = EventSource(provider, repo = repo)
+            val request = CreateTriggerRequest(source, eventPreset = "all-pushes")
+            assertThrows(IllegalArgumentException::class.java) { EventSource(provider) }
+            assertThrows(IllegalArgumentException::class.java) { source.copy(repo = EventSource.Repo(" ")) }
+            assertThrows(IllegalArgumentException::class.java) { source.copy(webhook = EventSource.Webhook()) }
+            assertThrows(IllegalArgumentException::class.java) { source.copy(schedule = schedule) }
+            assertThrows(IllegalArgumentException::class.java) { request.copy(eventName = "build") }
+            assertThrows(IllegalArgumentException::class.java) { request.copy(parameters = emptyMap()) }
+            assertThrows(IllegalArgumentException::class.java) { request.copy(eventPreset = "unknown") }
+        }
+    }
+
+    test("github_oauth requires an OAuth preset and excludes refs and disabled") {
+        val source = EventSource("github_oauth", repo = repo)
+        val request = CreateTriggerRequest(source, eventPreset = "only-build-prs")
+        assertThrows(IllegalArgumentException::class.java) { CreateTriggerRequest(source) }
+        assertThrows(IllegalArgumentException::class.java) { request.copy(eventPreset = "only-tags") }
+        assertThrows(IllegalArgumentException::class.java) { request.copy(checkoutRef = "main") }
+        assertThrows(IllegalArgumentException::class.java) { request.copy(configRef = "main") }
+        assertThrows(IllegalArgumentException::class.java) { request.copy(disabled = false) }
+    }
+
+    listOf("github_app", "github_server").forEach { provider ->
+        test("$provider allows optional presets and independent cross-repository refs") {
+            val source = EventSource(provider, repo = repo)
+            CreateTriggerRequest(source, checkoutRef = "main", disabled = true)
+            CreateTriggerRequest(source, configRef = "config", eventPreset = "only-tags")
+        }
+    }
+})
