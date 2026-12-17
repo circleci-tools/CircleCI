@@ -20,12 +20,12 @@ interface CircleCIAPIClientV2 {
     @GET("context/{context-id}")
     fun getContext(@Path("context-id") contextId: String): Observable<Context>
 
-    @GET("context")
+    /** Specify exactly one owner ID or slug. Accounts and CircleCI Server require an ID. */
     fun listContexts(
-        @Query("owner-id") ownerId: String?,
-        @Query("owner-slug") ownerSlug: String?,
-        @Query("owner-type") ownerType: String?,
-        @Query("page-token") pageToken: String? = null
+        ownerId: String?,
+        ownerSlug: String?,
+        ownerType: String?,
+        pageToken: String? = null
     ): Observable<ContextListResponse>
 
     @POST("context")
@@ -769,6 +769,24 @@ interface CircleCIAPIClientV2 {
 }
 
 internal interface CircleCIAPIClientV2Service : CircleCIAPIClientV2 {
+    override fun listContexts(
+        ownerId: String?,
+        ownerSlug: String?,
+        ownerType: String?,
+        pageToken: String?
+    ): Observable<ContextListResponse> {
+        val owner = CreateContextRequest.Owner(ownerId, ownerSlug, ownerType)
+        return listContextsRequest(owner.id, owner.slug, owner.type, pageToken)
+    }
+
+    @GET("context")
+    fun listContextsRequest(
+        @Query("owner-id") ownerId: String?,
+        @Query("owner-slug") ownerSlug: String?,
+        @Query("owner-type") ownerType: String?,
+        @Query("page-token") pageToken: String?
+    ): Observable<ContextListResponse>
+
     override fun getProjectWorkflowJobMetrics(
         projectSlug: String,
         workflowName: String,
