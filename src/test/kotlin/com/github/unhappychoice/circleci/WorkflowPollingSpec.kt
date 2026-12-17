@@ -58,6 +58,27 @@ object WorkflowPollingSpec : Spek({
         assertFalse(reference.allCapturesMatch { _, _ -> true })
     }
 
+    test("an inaccessible reference to the subscription owner cannot establish delegation") {
+        val subscription = SerialDisposable()
+        val owner = TestObserver<Workflow>()
+        owner.onSubscribe(subscription)
+        assertFalse(AtomicReference(owner).delegatesToOwner(subscription))
+        owner.dispose()
+    }
+
+    test("a disposable observer without a delegate does not own an unrelated subscription") {
+        val observer = object : TestObserver<Workflow>() {}
+        assertFalse(observer.hasIndependentOwner(SerialDisposable()))
+    }
+
+    test("holding a disposable alone does not establish delegation to an observer") {
+        val subscription = SerialDisposable()
+        val observer = object : TestObserver<Workflow>() {
+            val monitored = subscription
+        }
+        assertFalse(observer.hasIndependentOwner(subscription))
+    }
+
     test("a Flowable subscriber without a disposable does not establish independent ownership") {
         val downstream = TestSubscriber<Workflow>()
         val subscriber = object : FlowableSubscriber<Workflow> by downstream {}

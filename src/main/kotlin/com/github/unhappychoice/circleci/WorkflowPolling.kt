@@ -220,7 +220,7 @@ internal fun Any.allCapturesMatch(predicate: (String, Any) -> Boolean): Boolean 
     }
 }
 
-private fun Disposable.delegatesToOwner(subscription: Disposable): Boolean {
+internal fun Any.delegatesToOwner(subscription: Disposable): Boolean {
     // Kotlin can capture the same delegate separately for Observer and Disposable.
     val delegates = readableCaptures(Any::class.java)?.map { it.get(this) } ?: return false
     val owner = delegates.firstOrNull() as? Observer<*> ?: return false
