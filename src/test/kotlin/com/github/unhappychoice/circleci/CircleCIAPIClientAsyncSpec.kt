@@ -1267,6 +1267,20 @@ object CircleCIAPIClientAsyncSpec : Spek({
     assertQueuedLookupBeforeRegistration(queueForwarded = true) { it.hide().test() }
   }
 
+  test("create can join a future completed by an independent queued lookup after expiry") {
+    assertQueuedLookupBeforeRegistration(queueForwarded = true) { lookup ->
+      Observable.fromCallable {
+        val result = CompletableFuture<Workflow>()
+        val subscription = lookup.subscribe({ result.complete(it) }, { result.completeExceptionally(it) })
+        try {
+          result.orTimeout(5, SECONDS).join()
+        } finally {
+          subscription.dispose()
+        }
+      }.test()
+    }
+  }
+
   test("blockingFirst inside create receives the independent queued lookup after expiry") {
     assertQueuedLookupBeforeRegistration(queueForwarded = true) { lookup ->
       Observable.fromCallable { lookup.timeout(5, SECONDS).blockingFirst() }.test()

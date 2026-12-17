@@ -26,6 +26,7 @@ import org.reactivestreams.Subscriber
 import retrofit2.Invocation
 import java.util.Collections
 import java.util.IdentityHashMap
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit.NANOSECONDS
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicReference
@@ -185,14 +186,22 @@ private class WorkflowPoll(
 internal fun Observer<*>.hasIndependentOwner(subscription: Disposable): Boolean {
     val lookup = downstreamChain().last()
     if (lookup !is LambdaObserver<*>) return lookup is Disposable && lookup.owns(subscription)
+    // create may join the future before it can register the forwarded subscription.
+    if (lookup.capturesOnlyFutureOnNext()) return lookup.owns(subscription)
     val complete = lookup.singleInstanceFieldValue(Action::class.java) ?: return false
     val owner = complete.readableCaptures(Observer::class.java)?.singleOrNull()?.get(complete) ?: return false
     // A callback may merely log another observer's state. Verify it owns this subscription.
     return owner.owns(lookup)
 }
 
+private fun LambdaObserver<*>.capturesOnlyFutureOnNext(): Boolean {
+    val onNext = javaClass.declaredFields.singleOrNull { it.name == "onNext" && it.trySetAccessible() }
+        ?.get(this) ?: return false
+    return onNext.readableCaptures(CompletableFuture::class.java)?.singleOrNull()?.get(onNext) is CompletableFuture<*>
+}
+
 private fun Any.owns(subscription: Disposable): Boolean {
-    val upstream = singleInstanceFieldValue(AtomicReference::class.java) as? AtomicReference<*>
+    val upstream = this as? LambdaObserver<*> ?: singleInstanceFieldValue(AtomicReference::class.java) as? AtomicReference<*>
     // Operators such as hide replace the disposable delivered to the owner.
     return upstream?.get()?.operatorChain(Disposable::class.java)?.any { it === subscription } == true
 }
