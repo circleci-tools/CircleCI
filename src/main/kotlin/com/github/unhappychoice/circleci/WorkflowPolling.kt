@@ -208,7 +208,7 @@ internal fun Observer<*>.hasIndependentOwner(subscription: Disposable): Boolean 
     }
 }
 
-private fun Observer<*>.hasIndependentResult(subscription: Disposable): Boolean {
+internal fun Any.hasIndependentResult(subscription: Disposable): Boolean {
     val fields = readableCaptures(Any::class.java) ?: return false
     val captures = fields.map { it.get(this) }
     if (captures.filterIsInstance<Observer<*>>().any { !it.owns(subscription) }) return false

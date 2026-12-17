@@ -25,6 +25,7 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.spekframework.spek2.Spek
 import retrofit2.Invocation
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit.NANOSECONDS
 import java.util.concurrent.TimeUnit.SECONDS
@@ -91,6 +92,44 @@ object WorkflowPollingSpec : Spek({
             val monitored = subscription
         }
         assertFalse(observer.hasIndependentOwner(subscription))
+    }
+
+    test("inaccessible captures cannot establish an independent workflow result") {
+        val result = AtomicReference(CompletableFuture<Workflow>())
+        assertFalse(result.hasIndependentResult(SerialDisposable()))
+    }
+
+    test("a future without a declared result type does not establish independent ownership") {
+        Observable.create<Workflow> { emitter ->
+            val observer = object : Observer<Workflow> {
+                val result: Any = CompletableFuture<Workflow>()
+                override fun onSubscribe(d: Disposable) = Unit
+                override fun onNext(value: Workflow) = emitter.onNext(value)
+                override fun onError(e: Throwable) = emitter.onError(e)
+                override fun onComplete() = emitter.onComplete()
+            }
+            assertFalse(observer.hasIndependentOwner(SerialDisposable()))
+            observer.onComplete()
+        }.test().assertResult()
+    }
+
+    test("a plain observer only owns its workflow result while the future is pending") {
+        Observable.create<Workflow> { emitter ->
+            val observer = object : Observer<Workflow> {
+                val result = CompletableFuture<Workflow>()
+                override fun onSubscribe(d: Disposable) = Unit
+                override fun onNext(value: Workflow) {
+                    result.complete(value)
+                }
+                override fun onError(e: Throwable) = emitter.onError(e)
+                override fun onComplete() = emitter.onComplete()
+            }
+            val subscription = SerialDisposable()
+            assertTrue(observer.hasIndependentOwner(subscription))
+            observer.onNext(workflow("success"))
+            assertFalse(observer.hasIndependentOwner(subscription))
+            observer.onComplete()
+        }.test().assertResult()
     }
 
     test("a Flowable subscriber without a disposable does not establish independent ownership") {
