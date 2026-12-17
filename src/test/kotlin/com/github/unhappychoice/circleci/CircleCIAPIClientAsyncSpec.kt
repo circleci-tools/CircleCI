@@ -1283,9 +1283,13 @@ object CircleCIAPIClientAsyncSpec : Spek({
     assertQueuedLookupBeforeRegistration(queueForwarded = true) { lookup ->
       Observable.fromCallable {
         val result = CompletableFuture<Workflow>()
-        val subscription = lookup.subscribe({ result.complete(it) }, { result.completeExceptionally(it) })
+        val received = AtomicInteger()
+        val subscription = lookup.subscribe({
+          received.incrementAndGet()
+          result.complete(it)
+        }, { result.completeExceptionally(it) })
         try {
-          result.orTimeout(5, SECONDS).join()
+          result.orTimeout(5, SECONDS).join().also { assertEquals(1, received.get()) }
         } finally {
           subscription.dispose()
         }

@@ -13,6 +13,7 @@ import io.reactivex.rxjava3.disposables.SerialDisposable
 import io.reactivex.rxjava3.functions.Action
 import io.reactivex.rxjava3.internal.disposables.CancellableDisposable
 import io.reactivex.rxjava3.internal.disposables.SequentialDisposable
+import io.reactivex.rxjava3.internal.functions.Functions
 import io.reactivex.rxjava3.internal.observers.BlockingBaseObserver
 import io.reactivex.rxjava3.internal.observers.DisposableLambdaObserver
 import io.reactivex.rxjava3.internal.observers.LambdaObserver
@@ -26,7 +27,6 @@ import org.reactivestreams.Subscriber
 import retrofit2.Invocation
 import java.util.Collections
 import java.util.IdentityHashMap
-import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit.NANOSECONDS
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicReference
@@ -186,17 +186,13 @@ private class WorkflowPoll(
 internal fun Observer<*>.hasIndependentOwner(subscription: Disposable): Boolean {
     val lookup = downstreamChain().last()
     if (lookup !is LambdaObserver<*>) return lookup is Disposable && lookup.owns(subscription)
-    // create may join the future before it can register the forwarded subscription.
-    if (lookup.capturesOnlyFutureOnNext()) return lookup.owns(subscription)
     val complete = lookup.singleInstanceFieldValue(Action::class.java) ?: return false
+    // With subscribe(onNext, onError) the lambda observer itself owns the subscription.
+    // Its caller may be waiting for the result before create can return.
+    if (complete === Functions.EMPTY_ACTION) return lookup.owns(subscription)
     val owner = complete.readableCaptures(Observer::class.java)?.singleOrNull()?.get(complete) ?: return false
     // A callback may merely log another observer's state. Verify it owns this subscription.
     return owner.owns(lookup)
-}
-
-private fun LambdaObserver<*>.capturesOnlyFutureOnNext(): Boolean {
-    val onNext = readableFieldValue("onNext") ?: return false
-    return onNext.readableCaptures(CompletableFuture::class.java)?.singleOrNull()?.get(onNext) is CompletableFuture<*>
 }
 
 private fun Any.owns(subscription: Disposable): Boolean {
@@ -245,9 +241,6 @@ private fun CancellableDisposable.boundObserver(): LambdaObserver<*>? {
         .filter { it is LambdaObserver<*> || it is SerialDisposable }
         .singleOrNull() as? LambdaObserver<*>
 }
-
-internal fun Any.readableFieldValue(name: String): Any? =
-    javaClass.declaredFields.singleOrNull { it.name == name && it.trySetAccessible() }?.get(this)
 
 internal fun Any.readableCaptures(type: Class<*>) =
     javaClass.declaredFields.filterNot { java.lang.reflect.Modifier.isStatic(it.modifiers) }

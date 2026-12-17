@@ -40,14 +40,6 @@ object WorkflowPollingSpec : Spek({
         assertNull(reference.singleInstanceFieldValue(Any::class.java))
     }
 
-    test("a missing callback field yields no value") {
-        assertNull(AtomicReference(Disposable.empty()).readableFieldValue("onNext"))
-    }
-
-    test("a named field in a closed JDK module yields no value") {
-        assertNull(AtomicReference(Disposable.empty()).readableFieldValue("value"))
-    }
-
     test("an inaccessible capture prevents identifying a cleanup target") {
         val reference = AtomicReference(Disposable.empty())
         assertNull(reference.readableCaptures(Any::class.java))
