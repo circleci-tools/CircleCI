@@ -27,7 +27,6 @@ import org.reactivestreams.Subscriber
 import retrofit2.Invocation
 import java.util.Collections
 import java.util.IdentityHashMap
-import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit.NANOSECONDS
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicReference
@@ -200,15 +199,19 @@ internal fun Observer<*>.hasIndependentOwner(subscription: Disposable): Boolean 
     // A callback may merely log another observer's state. Verify it owns this subscription.
     if (owner != null) return owner.owns(lookup)
 
-    return lookup.owns(subscription) && lookup.allCapturesMatch { it.isIndependentCallback() }
+    if (!lookup.owns(subscription)) return false
+    val callbacks = lookup.readableCaptures(Any::class.java) ?: return false
+    return callbacks.all { field ->
+        field.get(lookup)?.isIndependentCallback(allowMonitoring = field.name == "onNext") != false
+    }
 }
 
-internal fun Any.isIndependentCallback(): Boolean {
+internal fun Any.isIndependentCallback(allowMonitoring: Boolean = false): Boolean {
     val captures = readableCaptures(Any::class.java)?.map { it.get(this) } ?: return false
-    // A callback completing a future can also log the emitter state while create
-    // waits for that result. Other callbacks may still forward to the emitter.
+    // onNext can record emitter state alongside its own result. A direct emitter
+    // callback or one forwarding terminal signals still needs registration.
     return captures.none { it is Observer<*> } &&
-        (captures.none { it is ObservableEmitter<*> } || captures.any { it is CompletableFuture<*> })
+        (captures.none { it is ObservableEmitter<*> } || allowMonitoring && captures.any { it !is ObservableEmitter<*> })
 }
 
 internal fun Any.allCapturesMatch(predicate: (Any) -> Boolean): Boolean {

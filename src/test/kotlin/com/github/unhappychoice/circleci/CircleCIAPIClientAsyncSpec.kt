@@ -1435,6 +1435,34 @@ object CircleCIAPIClientAsyncSpec : Spek({
     }
   }
 
+  test("create can await a queued lookup that records the emitter state without a future") {
+    assertQueuedLookupBeforeRegistration(queueForwarded = true) { lookup, emitter ->
+      Observable.fromCallable {
+        val result = AtomicReference<Result<Workflow>>()
+        val logged = AtomicBoolean()
+        val completed = CountDownLatch(1)
+        val subscription = lookup.subscribe(
+          {
+            logged.set(emitter.isDisposed)
+            result.set(Result.success(it))
+          },
+          {
+            result.set(Result.failure(it))
+            completed.countDown()
+          },
+          completed::countDown
+        )
+        try {
+          assertTrue(completed.await(5, SECONDS))
+          assertTrue(logged.get())
+          checkNotNull(result.get()).getOrThrow()
+        } finally {
+          subscription.dispose()
+        }
+      }.test()
+    }
+  }
+
   test("blockingFirst inside create receives the independent queued lookup after expiry") {
     assertQueuedLookupBeforeRegistration(queueForwarded = true) { lookup, _ ->
       Observable.fromCallable { lookup.timeout(5, SECONDS).blockingFirst() }.test()
