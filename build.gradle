@@ -136,6 +136,14 @@ test {
     }
 }
 
+def streamingResponseTest = tasks.register('streamingResponseTest', JavaExec) {
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.unhappychoice.circleci.StreamingResponseTestKt'
+    maxHeapSize = '32m'
+}
+
+check.dependsOn streamingResponseTest
+
 jacoco {
     toolVersion = '0.8.16'
 }

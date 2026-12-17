@@ -688,9 +688,10 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         }
     }
 
-    test("returns typed metadata when adding or updating a context environment variable") {
+    test("prefers complete context environment variable metadata over an acknowledgment") {
         val response = """
             {
+              "message": "Updated",
               "variable": "VAR",
               "context_id": "context-id",
               "created_at": "2025-01-02T03:04:05.042Z",
@@ -715,6 +716,18 @@ object CircleCIAPIClientV2HttpSpec : Spek({
     test("returns an acknowledgment when a context environment variable update returns only a message") {
         val path = "/context/context-id/environment-variable/VAR"
         withResponse("""{"message":"Updated"}""", "PUT", path) { client ->
+            client.addEnvironmentVariableToContext("context-id", "VAR", AddEnvironmentVariableRequest("test-value"))
+                .test()
+                .assertResult(ContextEnvironmentVariableUpdateResult.Acknowledgment("Updated"))
+        }
+    }
+
+    test("falls back to the acknowledgment before parsing incomplete metadata") {
+        val path = "/context/context-id/environment-variable/VAR"
+        val response = """
+            {"variable":"VAR","created_at":"invalid","updated_at":"invalid","context_id":123,"message":"Updated"}
+        """.trimIndent()
+        withResponse(response, "PUT", path) { client ->
             client.addEnvironmentVariableToContext("context-id", "VAR", AddEnvironmentVariableRequest("test-value"))
                 .test()
                 .assertResult(ContextEnvironmentVariableUpdateResult.Acknowledgment("Updated"))
