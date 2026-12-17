@@ -1392,6 +1392,26 @@ object CircleCIAPIClientAsyncSpec : Spek({
     }
   }
 
+  test("delegated disposal establishes ownership only for the same observer and subscription") {
+    val owner = TestObserver<Workflow>()
+    val other = TestObserver<Workflow>()
+    val subscription = SerialDisposable()
+    owner.onSubscribe(subscription)
+    val split = object : Observer<Workflow> by owner, Disposable by other {}
+    val shared = object : Observer<Workflow> by owner, Disposable by owner {}
+    assertFalse(split.hasIndependentOwner(subscription))
+    assertFalse(shared.hasIndependentOwner(SerialDisposable()))
+    owner.dispose()
+  }
+
+  test("create can await a queued lookup when the observer also delegates disposal to its owner") {
+    assertQueuedLookupBeforeRegistration(queueForwarded = true) { lookup, _ ->
+      TestObserver<Workflow>().also { owner ->
+        lookup.subscribe(object : Observer<Workflow> by owner, Disposable by owner {})
+      }
+    }
+  }
+
   test("create can await a queued same-ID lookup through hide after expiry") {
     assertQueuedLookupBeforeRegistration(queueForwarded = true) { lookup, _ -> lookup.hide().test() }
   }

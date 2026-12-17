@@ -186,7 +186,7 @@ private class WorkflowPoll(
 internal fun Observer<*>.hasIndependentOwner(subscription: Disposable): Boolean {
     val lookup = downstreamChain().last()
     if (lookup !is LambdaObserver<*>) {
-        if (lookup is Disposable) return lookup.owns(subscription)
+        if (lookup is Disposable) return lookup.owns(subscription) || lookup.delegatesToOwner(subscription)
         // A plain observer can await a result without retaining the disposable.
         // A delegate must own this lookup, and forwarding to create still needs registration.
         return lookup is Observer<*> && lookup.allCapturesMatch { _, capture ->
@@ -218,6 +218,13 @@ internal fun Any.allCapturesMatch(predicate: (String, Any) -> Boolean): Boolean 
         val capture = field.get(this)
         capture == null || predicate(field.name, capture)
     }
+}
+
+private fun Disposable.delegatesToOwner(subscription: Disposable): Boolean {
+    // Kotlin can capture the same delegate separately for Observer and Disposable.
+    val delegates = readableCaptures(Any::class.java)?.map { it.get(this) } ?: return false
+    val owner = delegates.firstOrNull() as? Observer<*> ?: return false
+    return delegates.all { it === owner } && owner.owns(subscription)
 }
 
 private fun Any.owns(subscription: Disposable): Boolean {
