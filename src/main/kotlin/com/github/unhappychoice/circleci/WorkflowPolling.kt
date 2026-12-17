@@ -252,7 +252,7 @@ private fun CancellableDisposable.boundObserver(): LambdaObserver<*>? {
 }
 
 internal fun Any.readableCaptures(type: Class<*>) =
-    javaClass.declaredFields.filterNot { java.lang.reflect.Modifier.isStatic(it.modifiers) }
+    javaClass.declaredFields.filterNot { it.type.isPrimitive || java.lang.reflect.Modifier.isStatic(it.modifiers) }
         .takeIf { fields -> fields.all { type.isAssignableFrom(it.type) && it.trySetAccessible() } }
 
 private fun CompositeDisposable.resourcesSnapshot(): Sequence<*> = synchronized(this) {

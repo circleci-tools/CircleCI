@@ -1211,7 +1211,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
     lookup.dispose()
   }
 
-  test("a callback with a primitive field cannot establish independent ownership") {
+  test("a primitive counter does not prevent independent ownership") {
     val counter = object : Consumer<Workflow> {
       var count = 0
       override fun accept(value: Workflow) { count++ }
@@ -1219,7 +1219,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
     val lookup = LambdaObserver<Workflow>(counter, {}, {}, {})
     val subscription = SerialDisposable()
     lookup.onSubscribe(subscription)
-    assertFalse(lookup.hasIndependentOwner(subscription))
+    assertTrue(lookup.hasIndependentOwner(subscription))
     lookup.dispose()
   }
 
@@ -1326,11 +1326,13 @@ object CircleCIAPIClientAsyncSpec : Spek({
     assertQueuedLookupBeforeRegistration(queueForwarded = true) { lookup ->
       Observable.fromCallable {
         val result = CompletableFuture<Workflow>()
-        val received = AtomicInteger()
         val completed = CountDownLatch(1)
-        val onNext = Consumer<Workflow> { workflow ->
-          received.incrementAndGet()
-          result.complete(workflow)
+        val onNext = object : Consumer<Workflow> {
+          var count = 0
+          override fun accept(value: Workflow) {
+            count++
+            result.complete(value)
+          }
         }
         val onError = Consumer<Throwable> { result.completeExceptionally(it) }
         val subscription = if (withCompletion) {
@@ -1341,7 +1343,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
         try {
           result.orTimeout(5, SECONDS).join().also {
             if (withCompletion) assertTrue(completed.await(5, SECONDS))
-            assertEquals(1, received.get())
+            assertEquals(1, onNext.count)
           }
         } finally {
           subscription.dispose()
@@ -1354,7 +1356,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
     assertQueuedFuture(withCompletion = false)
   }
 
-  test("create can await an independent queued lookup with an onComplete callback after expiry") {
+  test("create can await a queued lookup with a primitive counter and an onComplete callback after expiry") {
     assertQueuedFuture(withCompletion = true)
   }
 
