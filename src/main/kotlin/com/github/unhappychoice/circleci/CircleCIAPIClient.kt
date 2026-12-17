@@ -232,7 +232,7 @@ class CircleCIAPIClient private constructor(
       if (asynchronous) dispatcher(asyncCalls.dispatcher)
     }.build()
   }
-  private val callAdapterFactory = if (asynchronous) AsyncRxJavaCallAdapterFactory()
+  private val callAdapterFactory = if (asynchronous) AsyncRxJavaCallAdapterFactory(maxPendingCalls)
     else RxJava3CallAdapterFactory.createSynchronous()
 
   private val serviceV1 by lazy {
