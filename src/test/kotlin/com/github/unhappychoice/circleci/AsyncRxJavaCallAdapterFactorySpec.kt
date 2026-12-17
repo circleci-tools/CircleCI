@@ -10,7 +10,7 @@ import retrofit2.Retrofit
 import retrofit2.http.GET
 
 object AsyncRxJavaCallAdapterFactorySpec : Spek({
-  val factory = AsyncRxJavaCallAdapterFactory()
+  val factory = AsyncRxJavaCallAdapterFactory(maxPendingCalls = 0)
   val retrofit = Retrofit.Builder()
     .baseUrl("http://localhost/")
     .addCallAdapterFactory(factory)
