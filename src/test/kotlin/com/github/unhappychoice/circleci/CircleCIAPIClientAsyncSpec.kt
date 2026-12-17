@@ -1191,6 +1191,38 @@ object CircleCIAPIClientAsyncSpec : Spek({
     }.test().assertResult()
   }
 
+  test("a lookup with a completion side effect owns only its own subscription") {
+    val completed = CountDownLatch(1)
+    val lookup = LambdaObserver<Workflow>({}, {}, completed::countDown, {})
+    val subscription = SerialDisposable()
+    lookup.onSubscribe(subscription)
+    assertFalse(lookup.hasIndependentOwner(SerialDisposable()))
+    assertTrue(lookup.hasIndependentOwner(subscription))
+    lookup.dispose()
+    assertTrue(subscription.isDisposed)
+  }
+
+  test("forwarding values to another observer prevents treating the lookup as independent") {
+    val downstream = TestObserver<Workflow>()
+    val lookup = LambdaObserver<Workflow>(downstream::onNext, {}, {}, {})
+    val subscription = SerialDisposable()
+    lookup.onSubscribe(subscription)
+    assertFalse(lookup.hasIndependentOwner(subscription))
+    lookup.dispose()
+  }
+
+  test("a callback with a primitive field cannot establish independent ownership") {
+    val counter = object : Consumer<Workflow> {
+      var count = 0
+      override fun accept(value: Workflow) { count++ }
+    }
+    val lookup = LambdaObserver<Workflow>(counter, {}, {}, {})
+    val subscription = SerialDisposable()
+    lookup.onSubscribe(subscription)
+    assertFalse(lookup.hasIndependentOwner(subscription))
+    lookup.dispose()
+  }
+
   test("a completion callback alone does not establish ownership of a queued lookup") {
     val monitored = TestObserver<Workflow>()
     val wrapper = object : Observer<Workflow> by monitored {}

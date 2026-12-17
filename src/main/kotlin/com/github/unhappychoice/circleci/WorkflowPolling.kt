@@ -194,16 +194,14 @@ internal fun Observer<*>.hasIndependentOwner(subscription: Disposable): Boolean 
 
     // A completion side effect does not transfer ownership. A callback forwarding
     // to create must still wait for setDisposable, even with an explicit no-op onComplete.
-    val callbacks = lookup.readableCaptures(Any::class.java) ?: return false
-    return lookup.owns(subscription) && callbacks.mapNotNull { it.get(lookup) }.none { it.capturesObserver() }
+    return lookup.owns(subscription) && lookup.allCapturesMatch { callback ->
+        callback.allCapturesMatch { it !is ObservableEmitter<*> && it !is Observer<*> }
+    }
 }
 
-private fun Any.capturesObserver(): Boolean {
-    val captures = readableCaptures(Any::class.java) ?: return true
-    return captures.any {
-        val target = it.get(this)
-        target is ObservableEmitter<*> || target is Observer<*>
-    }
+private fun Any.allCapturesMatch(predicate: (Any) -> Boolean): Boolean {
+    val captures = readableCaptures(Any::class.java) ?: return false
+    return captures.mapNotNull { it.get(this) }.all(predicate)
 }
 
 private fun Any.owns(subscription: Disposable): Boolean {
