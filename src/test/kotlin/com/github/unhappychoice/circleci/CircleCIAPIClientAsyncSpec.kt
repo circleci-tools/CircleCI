@@ -1170,8 +1170,8 @@ object CircleCIAPIClientAsyncSpec : Spek({
     val downstream = TestObserver<Workflow>()
     Observable.unsafeCreate<Workflow> { observer ->
       observer.onSubscribe(subscription)
-      assertTrue(observer.hasIndependentOwner(subscription))
-      assertFalse(observer.hasIndependentOwner(SerialDisposable()))
+      assertTrue(observer.canCheckDisposalBeforeRegistration(subscription))
+      assertFalse(observer.canCheckDisposalBeforeRegistration(SerialDisposable()))
     }.hide().subscribe(downstream)
     downstream.dispose()
     assertTrue(subscription.isDisposed)
@@ -1182,9 +1182,9 @@ object CircleCIAPIClientAsyncSpec : Spek({
     val lookup = LambdaObserver<Workflow>(null, {}, owner::onComplete, {})
     val subscription = SerialDisposable()
     lookup.onSubscribe(subscription)
-    assertFalse(lookup.hasIndependentOwner(subscription))
+    assertFalse(lookup.canCheckDisposalBeforeRegistration(subscription))
     owner.onSubscribe(lookup)
-    assertTrue(lookup.hasIndependentOwner(subscription))
+    assertTrue(lookup.canCheckDisposalBeforeRegistration(subscription))
     owner.dispose()
     assertTrue(subscription.isDisposed)
   }
@@ -1194,7 +1194,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
     val lookup = LambdaObserver<Workflow>(null, {}, completed::countDown, {})
     val subscription = SerialDisposable()
     lookup.onSubscribe(subscription)
-    assertTrue(lookup.hasIndependentOwner(subscription))
+    assertTrue(lookup.canCheckDisposalBeforeRegistration(subscription))
     lookup.dispose()
     assertTrue(subscription.isDisposed)
   }
@@ -1208,7 +1208,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
       }, {}, {})
       val subscription = SerialDisposable()
       lookup.onSubscribe(subscription)
-      assertFalse(lookup.hasIndependentOwner(subscription))
+      assertFalse(lookup.canCheckDisposalBeforeRegistration(subscription))
       lookup.dispose()
       emitter.onComplete()
     }.test().assertResult()
@@ -1226,7 +1226,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
         val lookup = LambdaObserver<Workflow>(onNext, onError, {}, {})
         val subscription = SerialDisposable()
         lookup.onSubscribe(subscription)
-        assertFalse(lookup.hasIndependentOwner(subscription))
+        assertFalse(lookup.canCheckDisposalBeforeRegistration(subscription))
         lookup.dispose()
       }
       emitter.onComplete()
@@ -1238,7 +1238,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
       val lookup = LambdaObserver<Workflow>({}, {}, {}, emitter::setDisposable)
       val subscription = SerialDisposable()
       lookup.onSubscribe(subscription)
-      assertFalse(lookup.hasIndependentOwner(subscription))
+      assertFalse(lookup.canCheckDisposalBeforeRegistration(subscription))
       emitter.onComplete()
       assertTrue(subscription.isDisposed)
     }.test().assertResult()
@@ -1253,7 +1253,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
       }, {})
       val subscription = SerialDisposable()
       lookup.onSubscribe(subscription)
-      assertTrue(lookup.hasIndependentOwner(subscription))
+      assertTrue(lookup.canCheckDisposalBeforeRegistration(subscription))
       lookup.onComplete()
       assertFalse(logged.join())
       emitter.onComplete()
@@ -1269,7 +1269,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
       }, emitter::onError, {}, {})
       val subscription = SerialDisposable()
       lookup.onSubscribe(subscription)
-      assertFalse(lookup.hasIndependentOwner(subscription))
+      assertFalse(lookup.canCheckDisposalBeforeRegistration(subscription))
       lookup.dispose()
       emitter.onComplete()
     }.test().assertResult()
@@ -1285,7 +1285,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
       }, {})
       val subscription = SerialDisposable()
       lookup.onSubscribe(subscription)
-      assertFalse(lookup.hasIndependentOwner(subscription))
+      assertFalse(lookup.canCheckDisposalBeforeRegistration(subscription))
       lookup.onComplete()
     }.test().assertResult()
   }
@@ -1299,7 +1299,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
       }, {})
       val subscription = SerialDisposable()
       lookup.onSubscribe(subscription)
-      assertFalse(lookup.hasIndependentOwner(subscription))
+      assertFalse(lookup.canCheckDisposalBeforeRegistration(subscription))
       lookup.dispose()
       emitter.onComplete()
     }.test().assertResult()
@@ -1307,37 +1307,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
 
   test("a lookup without a completion callback has no identifiable callback owner") {
     val lookup = LambdaObserver<Workflow>({}, {}, null, {})
-    assertFalse(lookup.hasIndependentOwner(SerialDisposable()))
-  }
-
-  test("a plain observer forwarding to create still waits for registration") {
-    Observable.create<Workflow> { emitter ->
-      val observer = object : Observer<Workflow> {
-        override fun onSubscribe(d: Disposable) = Unit
-        override fun onNext(value: Workflow) = emitter.onNext(value)
-        override fun onError(e: Throwable) = emitter.onError(e)
-        override fun onComplete() = emitter.onComplete()
-      }
-      assertFalse(observer.hasIndependentOwner(SerialDisposable()))
-      observer.onComplete()
-    }.test().assertResult()
-  }
-
-  test("a plain observer recording emitter state in a future still waits when forwarding") {
-    Observable.create<Workflow> { emitter ->
-      val logged = CompletableFuture<Boolean>()
-      val observer = object : Observer<Workflow> {
-        override fun onSubscribe(d: Disposable) = Unit
-        override fun onNext(value: Workflow) {
-          logged.complete(emitter.isDisposed)
-          emitter.onNext(value)
-        }
-        override fun onError(e: Throwable) = emitter.onError(e)
-        override fun onComplete() = emitter.onComplete()
-      }
-      assertFalse(observer.hasIndependentOwner(SerialDisposable()))
-      observer.onComplete()
-    }.test().assertResult()
+    assertFalse(lookup.canCheckDisposalBeforeRegistration(SerialDisposable()))
   }
 
   test("an empty completion callback does not make a forwarding subscription independent") {
@@ -1345,7 +1315,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
       val lookup = LambdaObserver<Workflow>(emitter::onNext, emitter::onError, {}, {})
       val subscription = SerialDisposable()
       lookup.onSubscribe(subscription)
-      assertFalse(lookup.hasIndependentOwner(subscription))
+      assertFalse(lookup.canCheckDisposalBeforeRegistration(subscription))
       emitter.onComplete()
     }.test().assertResult()
   }
@@ -1355,8 +1325,8 @@ object CircleCIAPIClientAsyncSpec : Spek({
     val lookup = LambdaObserver<Workflow>({}, {}, completed::countDown, {})
     val subscription = SerialDisposable()
     lookup.onSubscribe(subscription)
-    assertFalse(lookup.hasIndependentOwner(SerialDisposable()))
-    assertTrue(lookup.hasIndependentOwner(subscription))
+    assertFalse(lookup.canCheckDisposalBeforeRegistration(SerialDisposable()))
+    assertTrue(lookup.canCheckDisposalBeforeRegistration(subscription))
     lookup.dispose()
     assertTrue(subscription.isDisposed)
   }
@@ -1366,7 +1336,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
     val lookup = LambdaObserver<Workflow>(downstream::onNext, {}, {}, {})
     val subscription = SerialDisposable()
     lookup.onSubscribe(subscription)
-    assertFalse(lookup.hasIndependentOwner(subscription))
+    assertFalse(lookup.canCheckDisposalBeforeRegistration(subscription))
     lookup.dispose()
   }
 
@@ -1378,7 +1348,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
     val lookup = LambdaObserver<Workflow>(counter, {}, {}, {})
     val subscription = SerialDisposable()
     lookup.onSubscribe(subscription)
-    assertTrue(lookup.hasIndependentOwner(subscription))
+    assertTrue(lookup.canCheckDisposalBeforeRegistration(subscription))
     lookup.dispose()
   }
 
@@ -1387,13 +1357,13 @@ object CircleCIAPIClientAsyncSpec : Spek({
     val wrapper = object : Observer<Workflow> by monitored {}
     val lookup = LambdaObserver<Workflow>({}, {}, monitored::onComplete, {})
     val subscription = SerialDisposable()
-    assertFalse(wrapper.hasIndependentOwner(subscription))
-    assertFalse(monitored.hasIndependentOwner(subscription))
-    assertFalse(LambdaObserver<Workflow>({}, {}, wrapper::onComplete, {}).hasIndependentOwner(subscription))
-    assertFalse(lookup.hasIndependentOwner(subscription))
+    assertTrue(wrapper.canCheckDisposalBeforeRegistration(subscription))
+    assertFalse(monitored.canCheckDisposalBeforeRegistration(subscription))
+    assertFalse(LambdaObserver<Workflow>({}, {}, wrapper::onComplete, {}).canCheckDisposalBeforeRegistration(subscription))
+    assertFalse(lookup.canCheckDisposalBeforeRegistration(subscription))
     monitored.onSubscribe(lookup)
-    assertFalse(monitored.hasIndependentOwner(subscription))
-    assertTrue(lookup.hasIndependentOwner(subscription))
+    assertFalse(monitored.canCheckDisposalBeforeRegistration(subscription))
+    assertTrue(lookup.canCheckDisposalBeforeRegistration(subscription))
     monitored.dispose()
   }
 
@@ -1518,6 +1488,31 @@ object CircleCIAPIClientAsyncSpec : Spek({
     }
   }
 
+  test("create can wait on a latch for a plain observer that logs the expired emitter state") {
+    assertQueuedLookupBeforeRegistration(queueForwarded = true) { lookup, emitter ->
+      Observable.fromCallable {
+        val completed = CountDownLatch(1)
+        val logged = AtomicBoolean()
+        val result = AtomicReference<Result<Workflow>>()
+        lookup.subscribe(object : Observer<Workflow> {
+          override fun onSubscribe(d: Disposable) = Unit
+          override fun onNext(value: Workflow) {
+            logged.set(emitter.isDisposed)
+            result.set(Result.success(value))
+          }
+          override fun onError(e: Throwable) {
+            result.set(Result.failure(e))
+            completed.countDown()
+          }
+          override fun onComplete() = completed.countDown()
+        })
+        assertTrue(completed.await(5, SECONDS))
+        assertTrue(logged.get())
+        checkNotNull(result.get()).getOrThrow()
+      }.test()
+    }
+  }
+
   test("create can await a queued same-ID lookup with a delegating observer after expiry") {
     assertQueuedLookupBeforeRegistration(queueForwarded = true) { lookup, _ ->
       TestObserver<Workflow>().also { owner ->
@@ -1533,8 +1528,8 @@ object CircleCIAPIClientAsyncSpec : Spek({
     owner.onSubscribe(subscription)
     val split = object : Observer<Workflow> by owner, Disposable by other {}
     val shared = object : Observer<Workflow> by owner, Disposable by owner {}
-    assertFalse(split.hasIndependentOwner(subscription))
-    assertFalse(shared.hasIndependentOwner(SerialDisposable()))
+    assertFalse(split.canCheckDisposalBeforeRegistration(subscription))
+    assertFalse(shared.canCheckDisposalBeforeRegistration(SerialDisposable()))
     owner.dispose()
   }
 
@@ -1775,6 +1770,18 @@ object CircleCIAPIClientAsyncSpec : Spek({
     } finally {
       RxJavaPlugins.setIoSchedulerHandler(previous)
     }
+  }
+
+  test("expiry cancels a plain observer registered with the emitter in onSubscribe") {
+    assertExpiryBeforeRegistration(forward = { lookup, emitter ->
+      lookup.subscribe(object : Observer<Workflow> {
+        override fun onSubscribe(d: Disposable) = emitter.setDisposable(d)
+        override fun onNext(value: Workflow) = emitter.onNext(value)
+        override fun onError(e: Throwable) = emitter.onError(e)
+        override fun onComplete() = emitter.onComplete()
+      })
+      Disposable.empty()
+    }) { it.triggerActions() }
   }
 
   test("expiry between subscribe and setDisposable prevents the forwarded HTTP call from starting") {

@@ -27,7 +27,6 @@ import io.reactivex.rxjava3.subjects.CompletableSubject
 import okhttp3.Request
 import org.reactivestreams.Subscriber
 import retrofit2.Invocation
-import java.lang.reflect.ParameterizedType
 import java.util.Collections
 import java.util.IdentityHashMap
 import java.util.concurrent.CompletableFuture
@@ -182,7 +181,7 @@ private class WorkflowPoll(
             }.subscribeOn(scheduler)
             // create may await an independent lookup even if it starts after expiry.
             // Forwarded lookups still need to wait for setDisposable.
-            if (!registered.hasComplete() && observer.hasIndependentOwner(subscription)) checkDisposal
+            if (!registered.hasComplete() && observer.canCheckDisposalBeforeRegistration(subscription)) checkDisposal
             else registered.andThen(checkDisposal)
         }
     }
@@ -190,11 +189,14 @@ private class WorkflowPoll(
     fun scoped(action: () -> Unit) = currentPoll.scoped(this, action)
 }
 
-internal fun Observer<*>.hasIndependentOwner(subscription: Disposable): Boolean {
+internal fun Observer<*>.canCheckDisposalBeforeRegistration(subscription: Disposable): Boolean {
     val lookup = downstreamChain().last()
     if (lookup !is LambdaObserver<*>) {
         if (lookup is Disposable) return lookup.owns(subscription) || lookup.delegatesToOwner(subscription)
-        return lookup is Observer<*> && lookup.hasIndependentResult(subscription)
+        // subscribe(Observer) delivers the disposable in onSubscribe, which has already
+        // returned. Dispose the poll now and check whether it canceled this lookup.
+        // Waiting for create to return can deadlock an observer that it awaits.
+        return lookup is Observer<*>
     }
     val complete = lookup.singleInstanceFieldValue(Action::class.java) ?: return false
     val owner = complete.readableCaptures(Observer::class.java)?.singleOrNull()?.get(complete)
@@ -234,21 +236,6 @@ private fun List<Any>.hasSeparateCompletionLog(results: List<Any>): Boolean =
         it is AtomicBoolean || it is AtomicReference<*> || it is CompletableFuture<*>
     } &&
         results.any { result -> none { it === result } }
-
-internal fun Any.hasIndependentResult(subscription: Disposable): Boolean {
-    val fields = readableCaptures(Any::class.java) ?: return false
-    val captures = fields.map { it.get(this) }
-    if (captures.filterIsInstance<Observer<*>>().any { !it.owns(subscription) }) return false
-    if (captures.none { it is ObservableEmitter<*> }) return true
-
-    // A plain observer can monitor create while completing its own workflow result.
-    // A future recording only the emitter state does not establish ownership.
-    return fields.any { field ->
-        val result = field.get(this) as? CompletableFuture<*> ?: return@any false
-        val type = field.genericType as? ParameterizedType ?: return@any false
-        !result.isDone && type.actualTypeArguments.singleOrNull() == Workflow::class.java
-    }
-}
 
 internal fun Any.delegatesToOwner(subscription: Disposable): Boolean {
     // Kotlin can capture the same delegate separately for Observer and Disposable.
