@@ -187,12 +187,23 @@ internal fun Observer<*>.hasIndependentOwner(subscription: Disposable): Boolean 
     val lookup = downstreamChain().last()
     if (lookup !is LambdaObserver<*>) return lookup is Disposable && lookup.owns(subscription)
     val complete = lookup.singleInstanceFieldValue(Action::class.java) ?: return false
-    // With subscribe(onNext, onError) the lambda observer itself owns the subscription.
-    // Its caller may be waiting for the result before create can return.
     if (complete === Functions.EMPTY_ACTION) return lookup.owns(subscription)
-    val owner = complete.readableCaptures(Observer::class.java)?.singleOrNull()?.get(complete) ?: return false
+    val owner = complete.readableCaptures(Observer::class.java)?.singleOrNull()?.get(complete)
     // A callback may merely log another observer's state. Verify it owns this subscription.
-    return owner.owns(lookup)
+    if (owner != null) return owner.owns(lookup)
+
+    // A completion side effect does not transfer ownership. A callback forwarding
+    // to create must still wait for setDisposable, even with an explicit no-op onComplete.
+    val callbacks = lookup.readableCaptures(Any::class.java) ?: return false
+    return lookup.owns(subscription) && callbacks.mapNotNull { it.get(lookup) }.none { it.capturesObserver() }
+}
+
+private fun Any.capturesObserver(): Boolean {
+    val captures = readableCaptures(Any::class.java) ?: return true
+    return captures.any {
+        val target = it.get(this)
+        target is ObservableEmitter<*> || target is Observer<*>
+    }
 }
 
 private fun Any.owns(subscription: Disposable): Boolean {

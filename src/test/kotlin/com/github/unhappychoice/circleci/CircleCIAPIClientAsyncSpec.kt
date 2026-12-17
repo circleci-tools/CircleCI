@@ -14,6 +14,7 @@ import io.reactivex.rxjava3.disposables.CompositeDisposable
 import io.reactivex.rxjava3.disposables.Disposable
 import io.reactivex.rxjava3.disposables.SerialDisposable
 import io.reactivex.rxjava3.functions.Cancellable
+import io.reactivex.rxjava3.functions.Consumer
 import io.reactivex.rxjava3.internal.disposables.CancellableDisposable
 import io.reactivex.rxjava3.internal.observers.LambdaObserver
 import io.reactivex.rxjava3.observers.TestObserver
@@ -1180,6 +1181,16 @@ object CircleCIAPIClientAsyncSpec : Spek({
     assertFalse(lookup.hasIndependentOwner(SerialDisposable()))
   }
 
+  test("an empty completion callback does not make a forwarding subscription independent") {
+    Observable.create<Workflow> { emitter ->
+      val lookup = LambdaObserver<Workflow>(emitter::onNext, emitter::onError, {}, {})
+      val subscription = SerialDisposable()
+      lookup.onSubscribe(subscription)
+      assertFalse(lookup.hasIndependentOwner(subscription))
+      emitter.onComplete()
+    }.test().assertResult()
+  }
+
   test("a completion callback alone does not establish ownership of a queued lookup") {
     val monitored = TestObserver<Workflow>()
     val wrapper = object : Observer<Workflow> by monitored {}
@@ -1279,22 +1290,40 @@ object CircleCIAPIClientAsyncSpec : Spek({
     assertQueuedLookupBeforeRegistration(queueForwarded = true) { it.hide().test() }
   }
 
-  test("create can join a future completed by an independent queued lookup after expiry") {
+  fun assertQueuedFuture(withCompletion: Boolean) {
     assertQueuedLookupBeforeRegistration(queueForwarded = true) { lookup ->
       Observable.fromCallable {
         val result = CompletableFuture<Workflow>()
         val received = AtomicInteger()
-        val subscription = lookup.subscribe({
+        val completed = CountDownLatch(1)
+        val onNext = Consumer<Workflow> { workflow ->
           received.incrementAndGet()
-          result.complete(it)
-        }, { result.completeExceptionally(it) })
+          result.complete(workflow)
+        }
+        val onError = Consumer<Throwable> { result.completeExceptionally(it) }
+        val subscription = if (withCompletion) {
+          lookup.subscribe(onNext, onError, completed::countDown)
+        } else {
+          lookup.subscribe(onNext, onError)
+        }
         try {
-          result.orTimeout(5, SECONDS).join().also { assertEquals(1, received.get()) }
+          result.orTimeout(5, SECONDS).join().also {
+            if (withCompletion) assertTrue(completed.await(5, SECONDS))
+            assertEquals(1, received.get())
+          }
         } finally {
           subscription.dispose()
         }
       }.test()
     }
+  }
+
+  test("create can join a future completed by an independent queued lookup after expiry") {
+    assertQueuedFuture(withCompletion = false)
+  }
+
+  test("create can await an independent queued lookup with an onComplete callback after expiry") {
+    assertQueuedFuture(withCompletion = true)
   }
 
   test("blockingFirst inside create receives the independent queued lookup after expiry") {
