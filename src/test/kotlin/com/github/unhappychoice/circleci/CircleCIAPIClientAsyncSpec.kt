@@ -1581,6 +1581,12 @@ object CircleCIAPIClientAsyncSpec : Spek({
     }
   }
 
+  test("firstOrError blockingGet inside create receives the independent queued lookup after expiry") {
+    assertQueuedLookupBeforeRegistration(queueForwarded = true) { lookup, _ ->
+      Observable.fromCallable { lookup.timeout(5, SECONDS).firstOrError().blockingGet() }.test()
+    }
+  }
+
   test("only the independent queued lookup starts when the poll expires before setDisposable") {
     assertQueuedLookupBeforeRegistration(queueForwarded = true)
   }

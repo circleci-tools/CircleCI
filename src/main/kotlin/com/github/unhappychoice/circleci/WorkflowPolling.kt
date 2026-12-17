@@ -7,6 +7,7 @@ import io.reactivex.rxjava3.core.ObservableEmitter
 import io.reactivex.rxjava3.core.Observer
 import io.reactivex.rxjava3.core.Scheduler
 import io.reactivex.rxjava3.core.Single
+import io.reactivex.rxjava3.core.SingleObserver
 import io.reactivex.rxjava3.disposables.CompositeDisposable
 import io.reactivex.rxjava3.disposables.Disposable
 import io.reactivex.rxjava3.disposables.SerialDisposable
@@ -15,6 +16,7 @@ import io.reactivex.rxjava3.internal.disposables.CancellableDisposable
 import io.reactivex.rxjava3.internal.disposables.SequentialDisposable
 import io.reactivex.rxjava3.internal.functions.Functions
 import io.reactivex.rxjava3.internal.observers.BlockingBaseObserver
+import io.reactivex.rxjava3.internal.observers.BlockingMultiObserver
 import io.reactivex.rxjava3.internal.observers.DisposableLambdaObserver
 import io.reactivex.rxjava3.internal.observers.LambdaObserver
 import io.reactivex.rxjava3.internal.operators.observable.ObservableSubscribeOn
@@ -154,7 +156,9 @@ private class WorkflowPoll(
     fun deadline(root: Disposable, observer: Observer<*>, subscription: Disposable): PollStopCondition? {
         // A blocking observer owns its subscription. Waiting for create to return
         // would prevent the lookup that create is waiting for from starting.
-        if (observer.downstreamChain().last() is BlockingBaseObserver<*>) return null
+        when (observer.downstreamChain().last()) {
+            is BlockingBaseObserver<*>, is BlockingMultiObserver<*> -> return null
+        }
 
         // retry announces an empty holder, then replaces its contents on each attempt.
         // Capture the active attempt before disposal clears the holder.
@@ -294,7 +298,9 @@ private fun CompositeDisposable.resourcesSnapshot(): Sequence<*> = synchronized(
     resources?.keys()?.copyOf()?.asSequence() ?: emptySequence<Any>()
 }
 
-private fun Any.downstreamChain() = operatorChain(Observer::class.java, Subscriber::class.java)
+private fun Any.downstreamChain() = operatorChain(
+    Observer::class.java, SingleObserver::class.java, Subscriber::class.java
+)
 
 // A downstream unsubscribeOn can be disposed while its upstream still reports active.
 private fun Observer<*>.disposalRequested(): Boolean =
