@@ -200,14 +200,15 @@ internal fun Observer<*>.hasIndependentOwner(subscription: Disposable): Boolean 
     // A callback may merely log another observer's state. Verify it owns this subscription.
     if (owner != null) return owner.owns(lookup)
 
-    return lookup.owns(subscription) && lookup.allCapturesMatch { callback ->
-        val captures = callback.readableCaptures(Any::class.java)?.map { it.get(callback) }
-            ?: return@allCapturesMatch false
-        // A callback completing a future can also log the emitter state while create
-        // waits for that result. Other callbacks may still forward to the emitter.
-        captures.none { it is Observer<*> } &&
-            (captures.none { it is ObservableEmitter<*> } || captures.any { it is CompletableFuture<*> })
-    }
+    return lookup.owns(subscription) && lookup.allCapturesMatch { it.isIndependentCallback() }
+}
+
+internal fun Any.isIndependentCallback(): Boolean {
+    val captures = readableCaptures(Any::class.java)?.map { it.get(this) } ?: return false
+    // A callback completing a future can also log the emitter state while create
+    // waits for that result. Other callbacks may still forward to the emitter.
+    return captures.none { it is Observer<*> } &&
+        (captures.none { it is ObservableEmitter<*> } || captures.any { it is CompletableFuture<*> })
 }
 
 internal fun Any.allCapturesMatch(predicate: (Any) -> Boolean): Boolean {

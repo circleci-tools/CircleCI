@@ -48,6 +48,11 @@ object WorkflowPollingSpec : Spek({
         assertNull(reference.readableCaptures(Any::class.java))
     }
 
+    test("a callback with inaccessible captures cannot establish independent ownership") {
+        val callback = AtomicReference(TestObserver<Workflow>())
+        assertFalse(callback.isIndependentCallback())
+    }
+
     test("inaccessible captures cannot establish independent ownership even with a permissive predicate") {
         val reference = AtomicReference(Disposable.empty())
         assertFalse(reference.allCapturesMatch { true })
