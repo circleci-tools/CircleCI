@@ -1266,7 +1266,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
 
   fun assertQueuedLookupBeforeRegistration(
     queueForwarded: Boolean,
-    subscribeIndependent: ((Observable<Workflow>) -> TestObserver<Workflow>)? = null
+    subscribeIndependent: ((Observable<Workflow>, ObservableEmitter<Workflow>) -> TestObserver<Workflow>)? = null
   ) {
     withSerialIo { io ->
       val release = CountDownLatch(1)
@@ -1303,7 +1303,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
               independent = subscribeIndependent(Observable.unsafeCreate { observer ->
                 lookup.subscribe(observer)
                 expireAndRelease()
-              })
+              }, emitter)
             } else {
               logged.onSubscribe(lookup.subscribe(
                 { logged.onNext(emitter.isDisposed) }, logged::onError, logged::onComplete
@@ -1341,11 +1341,11 @@ object CircleCIAPIClientAsyncSpec : Spek({
   }
 
   test("create can await a queued same-ID lookup with a direct TestObserver after expiry") {
-    assertQueuedLookupBeforeRegistration(queueForwarded = true) { it.test() }
+    assertQueuedLookupBeforeRegistration(queueForwarded = true) { lookup, _ -> lookup.test() }
   }
 
   test("create can await a queued same-ID lookup with a plain observer after expiry") {
-    assertQueuedLookupBeforeRegistration(queueForwarded = true) { lookup ->
+    assertQueuedLookupBeforeRegistration(queueForwarded = true) { lookup, _ ->
       Observable.fromCallable {
         val result = CompletableFuture<Workflow>()
         lookup.subscribe(object : Observer<Workflow> {
@@ -1360,7 +1360,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
   }
 
   test("create can await a queued same-ID lookup with a delegating observer after expiry") {
-    assertQueuedLookupBeforeRegistration(queueForwarded = true) { lookup ->
+    assertQueuedLookupBeforeRegistration(queueForwarded = true) { lookup, _ ->
       TestObserver<Workflow>().also { owner ->
         lookup.subscribe(object : Observer<Workflow> by owner {})
       }
@@ -1368,11 +1368,11 @@ object CircleCIAPIClientAsyncSpec : Spek({
   }
 
   test("create can await a queued same-ID lookup through hide after expiry") {
-    assertQueuedLookupBeforeRegistration(queueForwarded = true) { it.hide().test() }
+    assertQueuedLookupBeforeRegistration(queueForwarded = true) { lookup, _ -> lookup.hide().test() }
   }
 
   fun assertQueuedFuture(withCompletion: Boolean) {
-    assertQueuedLookupBeforeRegistration(queueForwarded = true) { lookup ->
+    assertQueuedLookupBeforeRegistration(queueForwarded = true) { lookup, _ ->
       Observable.fromCallable {
         val result = CompletableFuture<Workflow>()
         val completed = CountDownLatch(1)
@@ -1409,8 +1409,34 @@ object CircleCIAPIClientAsyncSpec : Spek({
     assertQueuedFuture(withCompletion = true)
   }
 
+  test("create can await a queued future whose onNext logs the emitter state after expiry") {
+    assertQueuedLookupBeforeRegistration(queueForwarded = true) { lookup, emitter ->
+      Observable.fromCallable {
+        val result = CompletableFuture<Workflow>()
+        val logged = AtomicBoolean()
+        val completed = CountDownLatch(1)
+        val subscription = lookup.subscribe(
+          {
+            logged.set(emitter.isDisposed)
+            result.complete(it)
+          },
+          { result.completeExceptionally(it) },
+          completed::countDown
+        )
+        try {
+          result.get(5, SECONDS).also {
+            assertTrue(logged.get())
+            assertTrue(completed.await(5, SECONDS))
+          }
+        } finally {
+          subscription.dispose()
+        }
+      }.test()
+    }
+  }
+
   test("blockingFirst inside create receives the independent queued lookup after expiry") {
-    assertQueuedLookupBeforeRegistration(queueForwarded = true) { lookup ->
+    assertQueuedLookupBeforeRegistration(queueForwarded = true) { lookup, _ ->
       Observable.fromCallable { lookup.timeout(5, SECONDS).blockingFirst() }.test()
     }
   }

@@ -27,6 +27,7 @@ import org.reactivestreams.Subscriber
 import retrofit2.Invocation
 import java.util.Collections
 import java.util.IdentityHashMap
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit.NANOSECONDS
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicReference
@@ -199,10 +200,13 @@ internal fun Observer<*>.hasIndependentOwner(subscription: Disposable): Boolean 
     // A callback may merely log another observer's state. Verify it owns this subscription.
     if (owner != null) return owner.owns(lookup)
 
-    // A completion side effect does not transfer ownership. A callback forwarding
-    // to create must still wait for setDisposable, even with an explicit no-op onComplete.
     return lookup.owns(subscription) && lookup.allCapturesMatch { callback ->
-        callback.allCapturesMatch { it !is ObservableEmitter<*> && it !is Observer<*> }
+        val captures = callback.readableCaptures(Any::class.java)?.map { it.get(callback) }
+            ?: return@allCapturesMatch false
+        // A callback completing a future can also log the emitter state while create
+        // waits for that result. Other callbacks may still forward to the emitter.
+        captures.none { it is Observer<*> } &&
+            (captures.none { it is ObservableEmitter<*> } || captures.any { it is CompletableFuture<*> })
     }
 }
 
