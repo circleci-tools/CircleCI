@@ -1214,6 +1214,40 @@ object CircleCIAPIClientAsyncSpec : Spek({
     }.test().assertResult()
   }
 
+  test("an error result must also be captured by onNext to establish independent ownership") {
+    Observable.create<Workflow> { emitter ->
+      val errors = AtomicReference<Throwable>()
+      val values = AtomicReference<Workflow>()
+      val onError = Consumer<Throwable> {
+        errors.set(it)
+        emitter.onError(it)
+      }
+      listOf(null, Consumer<Workflow> { values.set(it) }).forEach { onNext ->
+        val lookup = LambdaObserver<Workflow>(onNext, onError, {}, {})
+        val subscription = SerialDisposable()
+        lookup.onSubscribe(subscription)
+        assertFalse(lookup.hasIndependentOwner(subscription))
+        lookup.dispose()
+      }
+      emitter.onComplete()
+    }.test().assertResult()
+  }
+
+  test("forwarding completion still needs registration when onComplete shares the onNext result") {
+    Observable.create<Workflow> { emitter ->
+      val result = AtomicReference<Workflow>()
+      val lookup = LambdaObserver<Workflow>({ result.set(it) }, {}, {
+        result.set(null)
+        emitter.onComplete()
+      }, {})
+      val subscription = SerialDisposable()
+      lookup.onSubscribe(subscription)
+      assertFalse(lookup.hasIndependentOwner(subscription))
+      lookup.dispose()
+      emitter.onComplete()
+    }.test().assertResult()
+  }
+
   test("a lookup without a completion callback has no identifiable callback owner") {
     val lookup = LambdaObserver<Workflow>({}, {}, null, {})
     assertFalse(lookup.hasIndependentOwner(SerialDisposable()))

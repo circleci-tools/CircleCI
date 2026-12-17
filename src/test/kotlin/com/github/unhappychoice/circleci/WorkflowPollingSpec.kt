@@ -48,6 +48,20 @@ object WorkflowPollingSpec : Spek({
         assertNull(reference.readableCaptures(Any::class.java))
     }
 
+    test("a missing or inaccessible onNext field cannot establish a shared result") {
+        val result = AtomicReference<Workflow>()
+        assertFalse(Any().sharesResultWithOnNext(result))
+        assertFalse(AtomicReference(result).sharesResultWithOnNext(result))
+    }
+
+    test("an inaccessible capture in onNext cannot establish a shared result") {
+        val result = AtomicReference<Workflow>()
+        val observer = object {
+            val onNext = AtomicReference(result)
+        }
+        assertFalse(observer.sharesResultWithOnNext(result))
+    }
+
     test("a callback with inaccessible captures cannot establish independent ownership") {
         val callback = AtomicReference(TestObserver<Workflow>())
         assertFalse(callback.isIndependentCallback())

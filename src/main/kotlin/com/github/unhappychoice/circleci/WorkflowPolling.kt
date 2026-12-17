@@ -209,7 +209,7 @@ internal fun Observer<*>.hasIndependentOwner(subscription: Disposable): Boolean 
 
 // Logging an error before forwarding it to create still requires registration.
 // Only allow emitter monitoring when both callbacks retain the same result holder.
-private fun LambdaObserver<*>.sharesResultWithOnNext(capture: Any): Boolean {
+internal fun Any.sharesResultWithOnNext(capture: Any): Boolean {
     if (capture !is CompletableFuture<*> && capture !is AtomicReference<*>) return false
     val next = readableCaptures(Any::class.java)?.singleOrNull { it.name == "onNext" }?.get(this) ?: return false
     return next.readableCaptures(Any::class.java)?.any { it.get(next) === capture } == true
