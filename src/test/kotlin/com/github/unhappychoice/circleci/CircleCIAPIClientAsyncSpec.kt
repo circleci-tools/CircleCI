@@ -1650,7 +1650,12 @@ object CircleCIAPIClientAsyncSpec : Spek({
     }
   }
 
-  fun assertExpiryBeforeRegistration(runIo: (TestScheduler) -> Unit) {
+  fun assertExpiryBeforeRegistration(
+    forward: (Observable<Workflow>, ObservableEmitter<Workflow>) -> Disposable = { lookup, emitter ->
+      lookup.subscribe(emitter::onNext, emitter::onError, emitter::onComplete)
+    },
+    runIo: (TestScheduler) -> Unit
+  ) {
     val io = TestScheduler()
     val clock = TestScheduler()
     val timer = TestScheduler()
@@ -1669,7 +1674,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
         val decorated = object : CircleCIAPIClientV2 by client {
           override fun getWorkflowById(workflowId: String) = Observable.create<Workflow> { emitter ->
             val lookup = client.getWorkflowById(workflowId)
-            val forwarded = lookup.subscribe(emitter::onNext, emitter::onError, emitter::onComplete)
+            val forwarded = forward(lookup, emitter)
             clock.advanceTimeBy(1, SECONDS)
             runIo(io)
             emitter.setDisposable(forwarded)
@@ -1692,6 +1697,12 @@ object CircleCIAPIClientAsyncSpec : Spek({
 
   test("expiry between subscribe and setDisposable prevents the forwarded HTTP call from starting") {
     assertExpiryBeforeRegistration { it.triggerActions() }
+  }
+
+  test("expiry before setDisposable blocks forwarding even when subscribe omits onComplete") {
+    assertExpiryBeforeRegistration(forward = { lookup, emitter ->
+      lookup.subscribe(emitter::onNext, emitter::onError)
+    }) { it.triggerActions() }
   }
 
   test("expiry on another I/O thread waits for setDisposable before admitting the forwarded call") {

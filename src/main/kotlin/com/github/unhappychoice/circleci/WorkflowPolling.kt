@@ -196,7 +196,6 @@ internal fun Observer<*>.hasIndependentOwner(subscription: Disposable): Boolean 
         return lookup is Observer<*> && lookup.hasIndependentResult(subscription)
     }
     val complete = lookup.singleInstanceFieldValue(Action::class.java) ?: return false
-    if (complete === Functions.EMPTY_ACTION) return lookup.owns(subscription)
     val owner = complete.readableCaptures(Observer::class.java)?.singleOrNull()?.get(complete)
     // A callback may merely log another observer's state. Verify it owns this subscription.
     if (owner != null) return owner.owns(lookup)
