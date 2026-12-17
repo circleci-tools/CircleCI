@@ -492,7 +492,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
         api.okHttpV2.dispatcher.maxRequests = 1
         val client = api.clientV2()
         val stopped = AtomicBoolean()
-        val condition = PollStopCondition(stopped::get, "same") { _, _ ->
+        val condition = PollStopCondition(stopped::get, "same") {
           decision.doOnSubscribe { checking.countDown() }
         }
         try {
@@ -1325,6 +1325,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
 
   fun assertQueuedLookupBeforeRegistration(
     queueForwarded: Boolean,
+    expireBeforeEnqueue: Boolean = false,
     response: MockResponse = MockResponse(body = """{"id":"workflow-id","status":"success"}"""),
     subscribeIndependent: ((Observable<Workflow>, ObservableEmitter<Workflow>) -> TestObserver<*>)? = null
   ) {
@@ -1354,9 +1355,10 @@ object CircleCIAPIClientAsyncSpec : Spek({
             val lookup = client.getWorkflowById(workflowId)
             fun forward() = lookup.subscribe(emitter::onNext, emitter::onError, emitter::onComplete)
             val forwarded = if (queueForwarded) forward() else null
+            if (expireBeforeEnqueue) clock.advanceTimeBy(1, SECONDS)
             fun expireAndRelease() {
               awaitIo(io)
-              clock.advanceTimeBy(1, SECONDS)
+              clock.advanceTimeTo(1, SECONDS)
               release.countDown()
             }
             if (subscribeIndependent != null) {
@@ -1398,6 +1400,10 @@ object CircleCIAPIClientAsyncSpec : Spek({
 
   test("create can await a queued same-ID lookup after the poll expires") {
     assertQueuedLookupBeforeRegistration(queueForwarded = false)
+  }
+
+  test("create can await an independent same-ID lookup enqueued after expiry") {
+    assertQueuedLookupBeforeRegistration(queueForwarded = true, expireBeforeEnqueue = true) { lookup, _ -> lookup.test() }
   }
 
   test("create can await a queued same-ID lookup with a direct TestObserver after expiry") {

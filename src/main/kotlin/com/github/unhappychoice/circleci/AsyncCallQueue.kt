@@ -148,7 +148,7 @@ internal class AsyncCallQueue(private val maxPendingCalls: Int, dispatcher: Disp
                 // Keep an accepted call's slot and sequence while disposal runs outside the lock.
                 condition = null
                 checkingExpiry = pendingCallback != null
-                cancelOnExpiry(Schedulers.io(), checkingExpiry).subscribe { expired ->
+                cancelOnExpiry(Schedulers.io()).subscribe { expired ->
                     if (expired) cancel()
                     if (checkingExpiry) resumePending() else admit(callback)
                 }

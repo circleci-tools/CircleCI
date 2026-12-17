@@ -163,7 +163,7 @@ private class WorkflowPoll(
         // subscribeOn announces its holder before the scheduled upstream is attached.
         val disposed = trackDisposal(attempt) ?: rootDisposal
         val emitter = attempt.operatorChain(Disposable::class.java).last() as? ObservableEmitter<*>
-        return PollStopCondition(condition.isStopped, condition.workflowId) { scheduler, queued ->
+        return PollStopCondition(condition.isStopped, condition.workflowId) { scheduler ->
             val checkDisposal = Single.defer {
                 synchronized(this) { root.dispose() }
                 val canceled = { subscription.isDisposed || observer.disposalRequested() }
@@ -174,9 +174,9 @@ private class WorkflowPoll(
                     else -> disposed.observeOn(scheduler).andThen(Single.fromCallable(canceled))
                 }
             }.subscribeOn(scheduler)
-            // Even a queued call can reach a worker before create calls setDisposable.
-            // Only bypass registration when create can be awaiting a separately owned lookup.
-            if (queued && !registered.hasComplete() && observer.hasIndependentOwner(subscription)) checkDisposal
+            // create may await an independent lookup even if it starts after expiry.
+            // Forwarded lookups still need to wait for setDisposable.
+            if (!registered.hasComplete() && observer.hasIndependentOwner(subscription)) checkDisposal
             else registered.andThen(checkDisposal)
         }
     }
@@ -372,7 +372,7 @@ internal class PollingV2Client(
                 else -> {
                     Observable.defer {
                         if (!condition.isStopped()) request
-                        else condition.cancelOnExpiry?.invoke(synchronousPollScheduler, false)?.flatMapObservable { canceled ->
+                        else condition.cancelOnExpiry?.invoke(synchronousPollScheduler)?.flatMapObservable { canceled ->
                             if (canceled) Observable.never() else request
                         } ?: Observable.never()
                     }.subscribeOn(synchronousPollScheduler).subscribe(upstream)
