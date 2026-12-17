@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.spekframework.spek2.Spek
 import retrofit2.HttpException
 import java.util.concurrent.CountDownLatch
@@ -43,7 +44,7 @@ object CircleCIServerSpec : Spek({
         CircleCIAPIClient.serverAsync(token, "https://ci.example.com:8443/")
     }
 
-    test("shares synchronous workflow poll slots and skips expired and disposed queued requests") {
+    test("shares synchronous workflow poll slots across subscribeOn and skips expired and disposed waits") {
         MockWebServer().use { origin ->
             val releaseFirst = CountDownLatch(1)
             val releaseOthers = CountDownLatch(1)
@@ -62,7 +63,14 @@ object CircleCIServerSpec : Spek({
             origin.start()
             val url = origin.url("/").toString()
             val client = CircleCIAPIClient.server(token, url, asynchronous = false, transport = transport)
-            val otherClient = CircleCIAPIClient.server(token, url, asynchronous = false, transport = transport)
+            val delegate = CircleCIAPIClient.server(token, url, asynchronous = false, transport = transport)
+            val subscriptions = CountDownLatch(3)
+            val decorated = object : CircleCIAPIClientV2 by delegate {
+                override fun getWorkflowById(workflowId: String) =
+                    delegate.getWorkflowById(workflowId)
+                        .doOnSubscribe { subscriptions.countDown() }
+                        .subscribeOn(Schedulers.io())
+            }
             val asyncTransport = transport.newBuilder().dispatcher(okhttp3.Dispatcher()).build()
             val asyncClient = CircleCIAPIClient.server(token, url, asynchronous = true, transport = asyncTransport)
             val held = heldIds.map { client.waitForWorkflow(it, 1.minutes, 1.minutes).test() }
@@ -74,12 +82,13 @@ object CircleCIServerSpec : Spek({
                 val timers = TestScheduler()
                 val clock = TestScheduler()
                 val requests = Schedulers.trampoline()
-                val expired = otherClient.waitForWorkflow(
+                val expired = decorated.waitForWorkflow(
                     "expired", 1.minutes, 1.seconds, requests, timers, nanoTime = { clock.now(NANOSECONDS) }
                 ).test()
-                val disposed = otherClient.waitForWorkflow("disposed", 1.minutes, 1.minutes, requests, timers).test()
-                val next = otherClient.waitForWorkflow("next", 1.minutes, 1.minutes, requests, timers).test()
+                val disposed = decorated.waitForWorkflow("disposed", 1.minutes, 1.minutes, requests, timers).test()
+                val next = decorated.waitForWorkflow("next", 1.minutes, 1.minutes, requests, timers).test()
                 try {
+                    assertTrue(subscriptions.await(5, SECONDS))
                     assertNull(origin.takeRequest(200, MILLISECONDS))
                     clock.advanceTimeBy(1, SECONDS)
                     disposed.dispose()
