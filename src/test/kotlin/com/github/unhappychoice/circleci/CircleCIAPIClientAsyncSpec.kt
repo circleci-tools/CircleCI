@@ -1266,6 +1266,23 @@ object CircleCIAPIClientAsyncSpec : Spek({
     }.test().assertResult()
   }
 
+  test("a plain observer recording emitter state in a future still waits when forwarding") {
+    Observable.create<Workflow> { emitter ->
+      val logged = CompletableFuture<Boolean>()
+      val observer = object : Observer<Workflow> {
+        override fun onSubscribe(d: Disposable) = Unit
+        override fun onNext(value: Workflow) {
+          logged.complete(emitter.isDisposed)
+          emitter.onNext(value)
+        }
+        override fun onError(e: Throwable) = emitter.onError(e)
+        override fun onComplete() = emitter.onComplete()
+      }
+      assertFalse(observer.hasIndependentOwner(SerialDisposable()))
+      observer.onComplete()
+    }.test().assertResult()
+  }
+
   test("an empty completion callback does not make a forwarding subscription independent") {
     Observable.create<Workflow> { emitter ->
       val lookup = LambdaObserver<Workflow>(emitter::onNext, emitter::onError, {}, {})
@@ -1421,6 +1438,25 @@ object CircleCIAPIClientAsyncSpec : Spek({
           override fun onComplete() = Unit
         })
         result.get(5, SECONDS)
+      }.test()
+    }
+  }
+
+  test("create can await a plain observer that logs the emitter state after expiry") {
+    assertQueuedLookupBeforeRegistration(queueForwarded = true) { lookup, emitter ->
+      Observable.fromCallable {
+        val result = CompletableFuture<Workflow>()
+        val logged = AtomicBoolean()
+        lookup.subscribe(object : Observer<Workflow> {
+          override fun onSubscribe(d: Disposable) = Unit
+          override fun onNext(value: Workflow) {
+            logged.set(emitter.isDisposed)
+            result.complete(value)
+          }
+          override fun onError(e: Throwable) { result.completeExceptionally(e) }
+          override fun onComplete() = Unit
+        })
+        result.get(5, SECONDS).also { assertTrue(logged.get()) }
       }.test()
     }
   }

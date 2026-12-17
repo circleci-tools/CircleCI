@@ -27,6 +27,7 @@ import io.reactivex.rxjava3.subjects.CompletableSubject
 import okhttp3.Request
 import org.reactivestreams.Subscriber
 import retrofit2.Invocation
+import java.lang.reflect.ParameterizedType
 import java.util.Collections
 import java.util.IdentityHashMap
 import java.util.concurrent.CompletableFuture
@@ -192,11 +193,7 @@ internal fun Observer<*>.hasIndependentOwner(subscription: Disposable): Boolean 
     val lookup = downstreamChain().last()
     if (lookup !is LambdaObserver<*>) {
         if (lookup is Disposable) return lookup.owns(subscription) || lookup.delegatesToOwner(subscription)
-        // A plain observer can await a result without retaining the disposable.
-        // A delegate must own this lookup, and forwarding to create still needs registration.
-        return lookup is Observer<*> && lookup.allCapturesMatch { _, capture ->
-            capture !is ObservableEmitter<*> && (capture !is Observer<*> || capture.owns(subscription))
-        }
+        return lookup is Observer<*> && lookup.hasIndependentResult(subscription)
     }
     val complete = lookup.singleInstanceFieldValue(Action::class.java) ?: return false
     if (complete === Functions.EMPTY_ACTION) return lookup.owns(subscription)
@@ -208,6 +205,21 @@ internal fun Observer<*>.hasIndependentOwner(subscription: Disposable): Boolean 
         callback.isIndependentCallback { capture ->
             name == "onNext" || name == "onError" && lookup.sharesResultWithOnNext(capture)
         }
+    }
+}
+
+private fun Observer<*>.hasIndependentResult(subscription: Disposable): Boolean {
+    val fields = readableCaptures(Any::class.java) ?: return false
+    val captures = fields.map { it.get(this) }
+    if (captures.filterIsInstance<Observer<*>>().any { !it.owns(subscription) }) return false
+    if (captures.none { it is ObservableEmitter<*> }) return true
+
+    // A plain observer can monitor create while completing its own workflow result.
+    // A future recording only the emitter state does not establish ownership.
+    return fields.any { field ->
+        val result = field.get(this) as? CompletableFuture<*> ?: return@any false
+        val type = field.genericType as? ParameterizedType ?: return@any false
+        !result.isDone && type.actualTypeArguments.singleOrNull() == Workflow::class.java
     }
 }
 
