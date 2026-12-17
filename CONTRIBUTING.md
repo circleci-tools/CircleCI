@@ -81,6 +81,7 @@ python -m pip install -r requirements-lint.txt
 python -m ruff check scripts
 python -m ruff format --check scripts
 python -m mypy
+python -X warn_default_encoding -W error::EncodingWarning -m unittest discover -s scripts
 ```
 
 Run `python -m ruff format scripts` to apply formatting fixes.
