@@ -201,27 +201,39 @@ internal fun Observer<*>.hasIndependentOwner(subscription: Disposable): Boolean 
     // A callback may merely log another observer's state. Verify it owns this subscription.
     if (owner != null) return owner.owns(lookup)
 
-    return lookup.owns(subscription) && lookup.allCapturesMatch { name, callback ->
-        callback.isIndependentCallback { capture ->
-            when (name) {
-                "onNext" -> true
-                "onError" -> lookup.sharesResultWithOnNext(capture)
-                "onComplete" -> lookup.hasSeparateCompletionLog(capture, complete)
+    return lookup.owns(subscription) && lookup.hasIndependentCallbacks()
+}
+
+// Read each callback once. If a capture is inaccessible, wait for registration.
+internal fun Any.hasIndependentCallbacks(): Boolean {
+    val fields = readableCaptures(Any::class.java) ?: return false
+    val callbacks = fields.associate { field ->
+        val callback = field.get(this)
+        val captures = callback?.let { it.readableCaptures(Any::class.java) ?: return false }
+        field.name to captures.orEmpty().mapNotNull { it.get(callback) }
+    }
+    val next = callbacks["onNext"] ?: return false
+    val errors = callbacks["onError"] ?: return false
+    val results = errors.filterNot { it is ObservableEmitter<*> }.filter { result ->
+        (result is CompletableFuture<*> || result is AtomicReference<*>) && next.any { it === result }
+    }
+    return callbacks.all { (name, captures) ->
+        captures.none { it is Observer<*> } &&
+            (captures.none { it is ObservableEmitter<*> } || when (name) {
+                "onNext" -> captures.any { it !is ObservableEmitter<*> }
+                "onError" -> results.isNotEmpty()
+                "onComplete" -> captures.hasSeparateCompletionLog(results)
                 else -> false
-            }
-        }
+            })
     }
 }
 
-// Completion may record disposal while the value and error callbacks own a separate result.
-private fun LambdaObserver<*>.hasSeparateCompletionLog(log: Any, complete: Any): Boolean {
-    if (log !is AtomicBoolean && log !is AtomicReference<*> && log !is CompletableFuture<*>) return false
-    val error = readableCaptures(Any::class.java)?.singleOrNull { it.name == "onError" }?.get(this) ?: return false
-    return error.readableCaptures(Any::class.java)?.any { field ->
-        val result = field.get(error) ?: return@any false
-        sharesResultWithOnNext(result) && complete.allCapturesMatch { _, capture -> capture !== result }
-    } == true
-}
+// Completion may log disposal while the value and error callbacks own a separate result.
+private fun List<Any>.hasSeparateCompletionLog(results: List<Any>): Boolean =
+    filterNot { it is ObservableEmitter<*> }.any {
+        it is AtomicBoolean || it is AtomicReference<*> || it is CompletableFuture<*>
+    } &&
+        results.any { result -> none { it === result } }
 
 internal fun Any.hasIndependentResult(subscription: Disposable): Boolean {
     val fields = readableCaptures(Any::class.java) ?: return false
@@ -235,28 +247,6 @@ internal fun Any.hasIndependentResult(subscription: Disposable): Boolean {
         val result = field.get(this) as? CompletableFuture<*> ?: return@any false
         val type = field.genericType as? ParameterizedType ?: return@any false
         !result.isDone && type.actualTypeArguments.singleOrNull() == Workflow::class.java
-    }
-}
-
-// Logging an error before forwarding it to create still requires registration.
-// Only allow emitter monitoring when both callbacks retain the same result holder.
-internal fun Any.sharesResultWithOnNext(capture: Any): Boolean {
-    if (capture !is CompletableFuture<*> && capture !is AtomicReference<*>) return false
-    val next = readableCaptures(Any::class.java)?.singleOrNull { it.name == "onNext" }?.get(this) ?: return false
-    return next.readableCaptures(Any::class.java)?.any { it.get(next) === capture } == true
-}
-
-internal fun Any.isIndependentCallback(allowMonitoring: (Any) -> Boolean = { false }): Boolean {
-    val captures = readableCaptures(Any::class.java)?.mapNotNull { it.get(this) } ?: return false
-    return captures.none { it is Observer<*> } &&
-        (captures.none { it is ObservableEmitter<*> } || captures.any { it !is ObservableEmitter<*> && allowMonitoring(it) })
-}
-
-internal fun Any.allCapturesMatch(predicate: (String, Any) -> Boolean): Boolean {
-    val captures = readableCaptures(Any::class.java) ?: return false
-    return captures.all { field ->
-        val capture = field.get(this)
-        capture == null || predicate(field.name, capture)
     }
 }
 

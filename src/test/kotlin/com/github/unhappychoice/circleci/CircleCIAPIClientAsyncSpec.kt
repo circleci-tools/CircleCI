@@ -1233,6 +1233,63 @@ object CircleCIAPIClientAsyncSpec : Spek({
     }.test().assertResult()
   }
 
+  test("an onSubscribe callback registering the emitter is not independent") {
+    Observable.create<Workflow> { emitter ->
+      val lookup = LambdaObserver<Workflow>({}, {}, {}, emitter::setDisposable)
+      val subscription = SerialDisposable()
+      lookup.onSubscribe(subscription)
+      assertFalse(lookup.hasIndependentOwner(subscription))
+      emitter.onComplete()
+      assertTrue(subscription.isDisposed)
+    }.test().assertResult()
+  }
+
+  test("completion can log emitter disposal to a future separate from the workflow result") {
+    Observable.create<Workflow> { emitter ->
+      val result = CompletableFuture<Workflow>()
+      val logged = CompletableFuture<Boolean>()
+      val lookup = LambdaObserver<Workflow>({ result.complete(it) }, { result.completeExceptionally(it) }, {
+        logged.complete(emitter.isDisposed)
+      }, {})
+      val subscription = SerialDisposable()
+      lookup.onSubscribe(subscription)
+      assertTrue(lookup.hasIndependentOwner(subscription))
+      lookup.onComplete()
+      assertFalse(logged.join())
+      emitter.onComplete()
+    }.test().assertResult()
+  }
+
+  test("a shared emitter is not a shared result when forwarding values and errors") {
+    Observable.create<Workflow> { emitter ->
+      val count = AtomicInteger()
+      val lookup = LambdaObserver<Workflow>({
+        count.incrementAndGet()
+        emitter.onNext(it)
+      }, emitter::onError, {}, {})
+      val subscription = SerialDisposable()
+      lookup.onSubscribe(subscription)
+      assertFalse(lookup.hasIndependentOwner(subscription))
+      lookup.dispose()
+      emitter.onComplete()
+    }.test().assertResult()
+  }
+
+  test("forwarding completion still needs registration when only the value and error share a result") {
+    Observable.create<Workflow> { emitter ->
+      val result = CompletableFuture<Workflow>()
+      val completed = CountDownLatch(1)
+      val lookup = LambdaObserver<Workflow>({ result.complete(it) }, { result.completeExceptionally(it) }, {
+        completed.countDown()
+        emitter.onComplete()
+      }, {})
+      val subscription = SerialDisposable()
+      lookup.onSubscribe(subscription)
+      assertFalse(lookup.hasIndependentOwner(subscription))
+      lookup.onComplete()
+    }.test().assertResult()
+  }
+
   test("forwarding completion still needs registration when onComplete shares the onNext result") {
     Observable.create<Workflow> { emitter ->
       val result = AtomicReference<Workflow>()

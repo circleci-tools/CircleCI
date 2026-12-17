@@ -49,28 +49,30 @@ object WorkflowPollingSpec : Spek({
         assertNull(reference.readableCaptures(Any::class.java))
     }
 
-    test("a missing or inaccessible onNext field cannot establish a shared result") {
-        val result = AtomicReference<Workflow>()
-        assertFalse(Any().sharesResultWithOnNext(result))
-        assertFalse(AtomicReference(result).sharesResultWithOnNext(result))
+    test("inaccessible observer fields prevent inspecting callback ownership") {
+        assertFalse(AtomicReference(Disposable.empty()).hasIndependentCallbacks())
     }
 
-    test("an inaccessible capture in onNext cannot establish a shared result") {
-        val result = AtomicReference<Workflow>()
+    test("an inaccessible callback prevents identifying a shared result") {
         val observer = object {
-            val onNext = AtomicReference(result)
+            val onNext = AtomicReference(AtomicReference<Workflow>())
         }
-        assertFalse(observer.sharesResultWithOnNext(result))
+        assertFalse(observer.hasIndependentCallbacks())
     }
 
-    test("a callback with inaccessible captures cannot establish independent ownership") {
-        val callback = AtomicReference(TestObserver<Workflow>())
-        assertFalse(callback.isIndependentCallback())
+    test("missing callback fields cannot establish independent ownership") {
+        assertFalse(Any().hasIndependentCallbacks())
+        assertFalse(object { val onNext = Any() }.hasIndependentCallbacks())
     }
 
-    test("inaccessible captures cannot establish independent ownership even with a permissive predicate") {
-        val reference = AtomicReference(Disposable.empty())
-        assertFalse(reference.allCapturesMatch { _, _ -> true })
+    test("a null capture does not prevent independent callbacks") {
+        val observer = object {
+            val onNext = Any()
+            val onError = object {
+                val result: AtomicReference<Workflow>? = null
+            }
+        }
+        assertTrue(observer.hasIndependentCallbacks())
     }
 
     test("an inaccessible reference to the subscription owner cannot establish delegation") {
