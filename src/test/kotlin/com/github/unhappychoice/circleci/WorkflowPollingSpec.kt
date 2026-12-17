@@ -55,7 +55,7 @@ object WorkflowPollingSpec : Spek({
 
     test("inaccessible captures cannot establish independent ownership even with a permissive predicate") {
         val reference = AtomicReference(Disposable.empty())
-        assertFalse(reference.allCapturesMatch { true })
+        assertFalse(reference.allCapturesMatch { _, _ -> true })
     }
 
     test("a Flowable subscriber without a disposable does not establish independent ownership") {

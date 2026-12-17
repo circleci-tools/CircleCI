@@ -189,8 +189,8 @@ internal fun Observer<*>.hasIndependentOwner(subscription: Disposable): Boolean 
         if (lookup is Disposable) return lookup.owns(subscription)
         // A plain observer can await a result without retaining the disposable.
         // A delegate must own this lookup, and forwarding to create still needs registration.
-        return lookup is Observer<*> && lookup.allCapturesMatch {
-            it !is ObservableEmitter<*> && (it !is Observer<*> || it.owns(subscription))
+        return lookup is Observer<*> && lookup.allCapturesMatch { _, capture ->
+            capture !is ObservableEmitter<*> && (capture !is Observer<*> || capture.owns(subscription))
         }
     }
     val complete = lookup.singleInstanceFieldValue(Action::class.java) ?: return false
@@ -199,10 +199,8 @@ internal fun Observer<*>.hasIndependentOwner(subscription: Disposable): Boolean 
     // A callback may merely log another observer's state. Verify it owns this subscription.
     if (owner != null) return owner.owns(lookup)
 
-    if (!lookup.owns(subscription)) return false
-    val callbacks = lookup.readableCaptures(Any::class.java) ?: return false
-    return callbacks.all { field ->
-        field.get(lookup)?.isIndependentCallback(allowMonitoring = field.name == "onNext") != false
+    return lookup.owns(subscription) && lookup.allCapturesMatch { name, callback ->
+        callback.isIndependentCallback(allowMonitoring = name == "onNext")
     }
 }
 
@@ -214,9 +212,12 @@ internal fun Any.isIndependentCallback(allowMonitoring: Boolean = false): Boolea
         (captures.none { it is ObservableEmitter<*> } || allowMonitoring && captures.any { it !is ObservableEmitter<*> })
 }
 
-internal fun Any.allCapturesMatch(predicate: (Any) -> Boolean): Boolean {
+internal fun Any.allCapturesMatch(predicate: (String, Any) -> Boolean): Boolean {
     val captures = readableCaptures(Any::class.java) ?: return false
-    return captures.mapNotNull { it.get(this) }.all(predicate)
+    return captures.all { field ->
+        val capture = field.get(this)
+        capture == null || predicate(field.name, capture)
+    }
 }
 
 private fun Any.owns(subscription: Disposable): Boolean {
