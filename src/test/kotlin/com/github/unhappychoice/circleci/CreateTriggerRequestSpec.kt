@@ -22,8 +22,11 @@ object CreateTriggerRequestSpec : Spek({
             val request = CreateTriggerRequest(source, eventName = "build", checkoutRef = "main", configRef = "config")
             assertThrows(IllegalArgumentException::class.java) { CreateTriggerRequest(source) }
             assertThrows(IllegalArgumentException::class.java) { request.copy(eventName = null) }
+            assertThrows(IllegalArgumentException::class.java) { request.copy(eventName = " ") }
             assertThrows(IllegalArgumentException::class.java) { request.copy(checkoutRef = null) }
+            assertThrows(IllegalArgumentException::class.java) { request.copy(checkoutRef = " ") }
             assertThrows(IllegalArgumentException::class.java) { request.copy(configRef = null) }
+            assertThrows(IllegalArgumentException::class.java) { request.copy(configRef = " ") }
             assertThrows(IllegalArgumentException::class.java) { request.copy(eventPreset = "all-pushes") }
             assertThrows(IllegalArgumentException::class.java) { source.copy(repo = repo) }
         }

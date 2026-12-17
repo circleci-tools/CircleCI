@@ -38,7 +38,8 @@ data class CreateTriggerRequest(
                 require(checkoutRef == null && configRef == null) { "Omit checkout_ref and config_ref for github_oauth triggers" }
                 require(disabled == null) { "Omit disabled for github_oauth triggers" }
             }
-            "github_app", "github_server" -> {
+            else -> {
+                // EventSource only allows github_app and github_server beyond the cases above.
                 require(eventName == null) { "Omit event_name for $provider triggers" }
                 require(eventPreset == null || eventPreset in githubPresets) { "Unsupported event_preset for $provider triggers" }
             }
