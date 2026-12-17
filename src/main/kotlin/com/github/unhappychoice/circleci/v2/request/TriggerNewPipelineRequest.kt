@@ -9,5 +9,9 @@ data class TriggerNewPipelineRequest(
     val tag: String? = null,
     @SerializedName("parameters") @Redacted val parameters: Map<String, Any>? = null
 ) {
+    init {
+        require(branch == null || tag == null) { "Specify at most one of branch or tag" }
+    }
+
     override fun toString() = redactedToString(this)
 }

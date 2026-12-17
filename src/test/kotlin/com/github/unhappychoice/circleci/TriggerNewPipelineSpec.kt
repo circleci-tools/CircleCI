@@ -7,6 +7,7 @@ import io.reactivex.rxjava3.core.Observable
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.spekframework.spek2.Spek
 
 object TriggerNewPipelineSpec : Spek({
@@ -28,8 +29,23 @@ object TriggerNewPipelineSpec : Spek({
             requireNotNull(request.body).utf8()
         }
 
+    test("rejects a branch and tag specified together") {
+        assertThrows(IllegalArgumentException::class.java) { TriggerNewPipelineRequest(branch = "main", tag = "v1") }
+    }
+
+    test("rejects adding a tag when copying a branch request") {
+        val options = TriggerNewPipelineRequest(branch = "main")
+        assertThrows(IllegalArgumentException::class.java) { options.copy(tag = "v1") }
+    }
+
     test("sends an empty JSON object when options are omitted") {
         assertEquals("{}", triggerAndReadBody { it.triggerNewPipeline(projectSlug) })
+    }
+
+    test("sends only the specified branch") {
+        val options = TriggerNewPipelineRequest(branch = "main")
+        val body = triggerAndReadBody { it.triggerNewPipeline(projectSlug, options) }
+        assertEquals(JsonParser.parseString("""{"branch":"main"}"""), JsonParser.parseString(body))
     }
 
     test("sends the specified branch and parameters") {
