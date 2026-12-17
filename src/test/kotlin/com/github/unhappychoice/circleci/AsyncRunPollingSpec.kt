@@ -167,6 +167,38 @@ object AsyncRunPollingSpec : Spek({
         }
     }
 
+    fun assertCanceledOnEnqueue(call: Call) {
+        val failure = CompletableFuture<IOException>()
+        val callback = object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                failure.complete(e)
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                response.close()
+                failure.completeExceptionally(AssertionError("Canceled call received a response"))
+            }
+        }
+        call.enqueue(callback)
+        assertEquals("Canceled", failure.get(5, SECONDS).message)
+        assertThrows(IllegalStateException::class.java) { call.enqueue(callback) }
+        assertTrue(call.isCanceled())
+    }
+
+    test("a clone retains the poll deadline without canceling the original call") {
+        MockWebServer().use { server ->
+            server.start()
+            val calls = AsyncCallQueue(1).callFactory(OkHttpClient())
+            val request = Request.Builder().url(server.url("/api/v3/runs/cloned")).build()
+            val original = withPollStopCondition({ true }) { calls.newCall(request) }
+
+            assertCanceledOnEnqueue(original.clone())
+            assertFalse(original.isCanceled())
+            assertFalse(original.isExecuted())
+            assertEquals(0, server.requestCount)
+        }
+    }
+
     test("cloning a wrapped call creates an independently cancelable HTTP call") {
         MockWebServer().use { server ->
             server.enqueue(endedAsyncRun())
@@ -183,21 +215,7 @@ object AsyncRunPollingSpec : Spek({
             assertTrue(clone.isExecuted())
             assertThrows(IllegalStateException::class.java) { clone.execute().close() }
 
-            val failure = CompletableFuture<IOException>()
-            val callback = object : Callback {
-                override fun onFailure(call: Call, e: IOException) {
-                    failure.complete(e)
-                }
-
-                override fun onResponse(call: Call, response: Response) {
-                    response.close()
-                    failure.completeExceptionally(AssertionError("Canceled call received a response"))
-                }
-            }
-            original.enqueue(callback)
-            assertEquals("Canceled", failure.get(5, SECONDS).message)
-            assertThrows(IllegalStateException::class.java) { original.enqueue(callback) }
-            assertTrue(original.isCanceled())
+            assertCanceledOnEnqueue(original)
             assertEquals("/api/v3/runs/cloned", server.takeRequest(5, SECONDS)?.target)
         }
     }

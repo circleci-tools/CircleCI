@@ -257,7 +257,7 @@ class CircleCIAPIClient private constructor(
 
   internal fun clientV2(baseUrl: String): CircleCIAPIClientV2 {
     val service = retrofitV2(baseUrl).create(CircleCIAPIClientV2Service::class.java)
-    return if (asynchronous) service else SynchronousV2Client(service)
+    return PollingV2Client(service, asynchronous)
   }
 
   internal val okHttpV1 by lazy {
