@@ -306,6 +306,21 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         }
     }
 
+    test("distinguishes omitted component version fields from explicit false and zero") {
+        val response = """{"items":[{"name":"1.0.0"},{"is_live":false,"job_number":0}]}"""
+        withResponse(response, "GET", "/deploy/components/component-id/versions") { client ->
+            val (partial, inactive) = client.listComponentVersions("component-id").blockingSingle().items
+            assertEquals(ComponentVersion(name = "1.0.0"), partial.copy())
+            assertNull(partial.isLive)
+            assertNull(partial.jobNumber)
+            assertEquals(false, inactive.isLive)
+            assertEquals(0L, inactive.jobNumber)
+            assertNull(inactive.copy().name)
+            assertNull(inactive.version)
+            assertTrue(ComponentVersion::version.returnType.isMarkedNullable)
+        }
+    }
+
     test("decodes deployed component versions using the CircleCI response schema") {
         val componentId = "b9291e0d-a11e-41fb-8517-c545388b5953"
         val response = """
