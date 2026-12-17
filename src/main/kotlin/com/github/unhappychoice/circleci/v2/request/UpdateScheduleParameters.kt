@@ -2,6 +2,7 @@ package com.github.unhappychoice.circleci.v2.request
 
 import com.github.unhappychoice.circleci.Redacted
 import com.github.unhappychoice.circleci.redactedToString
+import com.github.unhappychoice.circleci.v2.response.PipelineParametersAdapter
 import com.google.gson.Gson
 import com.google.gson.JsonElement
 import com.google.gson.TypeAdapter
@@ -19,7 +20,7 @@ import com.google.gson.stream.JsonWriter
 data class UpdateScheduleParameters(
     val name: String? = null,
     val description: String? = null,
-    @Redacted val parameters: Map<String, Any>? = null,
+    @JsonAdapter(PipelineParametersAdapter::class) @Redacted val parameters: Map<String, Any>? = null,
     val timetable: UpdateScheduleTimetable? = null,
     @SerializedName("attribution-actor") val attributionActor: ScheduleAttributionActor? = null,
     @Transient val clearDescription: Boolean = false

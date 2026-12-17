@@ -104,6 +104,19 @@ object ScheduleRequestSpec : Spek({
         assertEquals(expected, Gson().fromJson(json, UpdateScheduleParameters::class.java))
     }
 
+    test("updateSchedule preserves decoded numbers with omitted and null descriptions") {
+        listOf(
+            """{"parameters":$parametersJson}""",
+            """{"parameters":$parametersJson,"description":null}"""
+        ).forEach { json ->
+            val parameters = Gson().fromJson(json, UpdateScheduleParameters::class.java)
+            client.updateSchedule("schedule-id", parameters).blockingFirst()
+
+            assertEquals("PATCH", request.method)
+            assertEquals(json, requestBody(request))
+        }
+    }
+
     test("updateSchedule preserves numeric parameters returned by getScheduleById") {
         val schedule = client.getScheduleById("schedule-id").blockingFirst()
         val parameters = UpdateScheduleParameters(parameters = schedule.parameters)
@@ -111,9 +124,7 @@ object ScheduleRequestSpec : Spek({
         client.updateSchedule(schedule.id, parameters).blockingFirst()
 
         assertEquals("PATCH", request.method)
-        val buffer = Buffer()
-        requireNotNull(request.body).writeTo(buffer)
-        assertEquals("""{"parameters":$parametersJson}""", buffer.readUtf8())
+        assertEquals("""{"parameters":$parametersJson}""", requestBody(request))
     }
 
     test("createSchedule sends the weekly timetable, attribution actor, and pipeline parameters") {
@@ -207,7 +218,11 @@ object ScheduleRequestSpec : Spek({
 })
 
 private fun assertRequestBody(request: Request, expectedJson: String) {
+    assertEquals(JsonParser.parseString(expectedJson), JsonParser.parseString(requestBody(request)))
+}
+
+private fun requestBody(request: Request): String {
     val buffer = Buffer()
     requireNotNull(request.body).writeTo(buffer)
-    assertEquals(JsonParser.parseString(expectedJson), JsonParser.parseString(buffer.readUtf8()))
+    return buffer.readUtf8()
 }
