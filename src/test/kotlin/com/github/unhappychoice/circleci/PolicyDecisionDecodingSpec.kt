@@ -55,6 +55,30 @@ object PolicyDecisionDecodingSpec : Spek({
         assertEquals(failed, result.decision)
     }
 
+    test("decodes and copies single and listed logs without an ID") {
+        val json = """{"decision":$passingDecision}"""
+        val single = decisionClient(json).getDecisionLog("owner-id", "config", logId).blockingFirst()
+        val listed = decisionClient("[$json]").getDecisionLogs("owner-id", "config").blockingFirst().single()
+
+        listOf(single, listed).forEach { result ->
+            assertNull(result.id)
+            assertEquals("PASS", result.decision?.status)
+            assertEquals(result, result.copy())
+        }
+    }
+
+    test("decodes and copies single and listed logs without a decision") {
+        val json = """{"id":"$logId"}"""
+        val single = decisionClient(json).getDecisionLog("owner-id", "config", logId).blockingFirst()
+        val listed = decisionClient("[$json]").getDecisionLogs("owner-id", "config").blockingFirst().single()
+
+        listOf(single, listed).forEach { result ->
+            assertEquals(logId, result.id)
+            assertNull(result.decision)
+            assertEquals(result, result.copy())
+        }
+    }
+
     test("preserves numeric metadata values when decoding a decision log") {
         val metadataLog = """
             {"id":"$logId","decision":$passingDecision,"metadata":{"build_num":42,"marker":9007199254740993}}
