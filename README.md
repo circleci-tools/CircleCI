@@ -176,8 +176,10 @@ waits for the configured interval after each response. It returns the first
 response whose phase is `ended`, even if an earlier response had a
 `currentOutcome`. A later rerun can change the observed outcome.
 
-Synchronous clients share a limit of eight concurrent `waitForRun` requests.
-Polls queue when all eight slots are busy. The timeout covers the full wait,
+Synchronous clients share eight workers and 256 pending slots across
+`waitForRun` and `waitForWorkflow`. When the queue is full, the `Single` emits
+a `RejectedExecutionException` without sending the request. Disposing a queued
+wait or reaching its deadline frees its slot. The timeout covers the full wait,
 including time spent queued, awaiting approval, or fetching status. It emits a
 `TimeoutException` when the deadline
 expires. Request errors, including HTTP 429, terminate the wait immediately if

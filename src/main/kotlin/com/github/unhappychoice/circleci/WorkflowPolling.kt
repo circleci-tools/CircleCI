@@ -16,8 +16,9 @@ import kotlin.time.Duration
 /**
  * Polls [CircleCIAPIClientV2.getWorkflowById] on subscription and returns the first terminal snapshot.
  * The first poll is scheduled immediately and subsequent polls wait [pollInterval] after completion.
+ * Synchronous run and workflow polls share eight workers and 256 pending slots across clients.
+ * A full queue emits a [java.util.concurrent.RejectedExecutionException].
  * Both durations must be positive and finite. [timeout] includes queueing and requests.
- * Synchronous workflow and run polls share up to eight request workers across clients.
  * Unknown nonblank statuses continue polling until a known terminal status or the deadline.
  * A response with a missing, null, or blank status emits an [IllegalStateException].
  * A timeout emits a [TimeoutException]. Request errors are forwarded and disposing stops polling.
@@ -67,9 +68,7 @@ internal class SynchronousV2Client(private val delegate: CircleCIAPIClientV2) : 
         val pollingStopped = pollStopCondition.get()?.takeIf { it.workflowId == workflowId }?.isStopped
             ?: workflowPolls[workflowId]
             ?: return@defer delegate.getWorkflowById(workflowId)
-        Observable.defer {
-            if (pollingStopped()) Observable.never() else delegate.getWorkflowById(workflowId)
-        }.subscribeOn(synchronousPollScheduler)
+        synchronousPoll(pollingStopped) { delegate.getWorkflowById(workflowId) }
     }
 }
 
