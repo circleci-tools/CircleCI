@@ -891,6 +891,19 @@ object CircleCIAPIClientAsyncSpec : Spek({
     }
   }
 
+  test("a cancellable monitoring an independent lookup disposes only the action-wrapped poll") {
+    assertMonitoredLookup { observed, forwarded, monitored ->
+      val poll = Disposable.fromAction {
+        monitored.complete(observed.isDisposed)
+        forwarded.dispose()
+      }
+      Cancellable {
+        check(!observed.isDisposed)
+        poll.dispose()
+      }
+    }
+  }
+
   test("a static observer on a cancellable does not obscure the forwarded lookup") {
     assertScheduledCleanup(::CancellableWithStaticObserver)
   }

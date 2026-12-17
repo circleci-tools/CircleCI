@@ -247,7 +247,9 @@ private fun CancellableDisposable.boundObserver(): LambdaObserver<*>? {
     return captures.asSequence()
         .mapNotNull { it.get(callback) }
         .flatMap { if (it is CompositeDisposable) it.resourcesSnapshot() else sequenceOf(it) }
-        .filter { it is LambdaObserver<*> || it is SerialDisposable }
+        .filterIsInstance<Disposable>()
+        // Only Disposable.empty() is inert. An action or another wrapper may dispose the poll.
+        .filterNot { it is AtomicReference<*> && it.get() === Functions.EMPTY_RUNNABLE }
         .singleOrNull() as? LambdaObserver<*>
 }
 
