@@ -33,6 +33,7 @@ import java.util.IdentityHashMap
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit.NANOSECONDS
 import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Duration
 
@@ -202,9 +203,24 @@ internal fun Observer<*>.hasIndependentOwner(subscription: Disposable): Boolean 
 
     return lookup.owns(subscription) && lookup.allCapturesMatch { name, callback ->
         callback.isIndependentCallback { capture ->
-            name == "onNext" || name == "onError" && lookup.sharesResultWithOnNext(capture)
+            when (name) {
+                "onNext" -> true
+                "onError" -> lookup.sharesResultWithOnNext(capture)
+                "onComplete" -> lookup.hasSeparateCompletionLog(capture, complete)
+                else -> false
+            }
         }
     }
+}
+
+// Completion may record disposal while the value and error callbacks own a separate result.
+private fun LambdaObserver<*>.hasSeparateCompletionLog(log: Any, complete: Any): Boolean {
+    if (log !is AtomicBoolean && log !is AtomicReference<*> && log !is CompletableFuture<*>) return false
+    val error = readableCaptures(Any::class.java)?.singleOrNull { it.name == "onError" }?.get(this) ?: return false
+    return error.readableCaptures(Any::class.java)?.any { field ->
+        val result = field.get(error) ?: return@any false
+        sharesResultWithOnNext(result) && complete.allCapturesMatch { _, capture -> capture !== result }
+    } == true
 }
 
 internal fun Any.hasIndependentResult(subscription: Disposable): Boolean {

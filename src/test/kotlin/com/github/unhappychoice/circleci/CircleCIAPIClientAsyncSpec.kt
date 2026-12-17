@@ -1236,7 +1236,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
   test("forwarding completion still needs registration when onComplete shares the onNext result") {
     Observable.create<Workflow> { emitter ->
       val result = AtomicReference<Workflow>()
-      val lookup = LambdaObserver<Workflow>({ result.set(it) }, {}, {
+      val lookup = LambdaObserver<Workflow>({ result.set(it) }, { result.set(null) }, {
         result.set(null)
         emitter.onComplete()
       }, {})
@@ -1575,6 +1575,31 @@ object CircleCIAPIClientAsyncSpec : Spek({
           assertTrue(logged.get())
           assertEquals(503, status)
           status
+        } finally {
+          subscription.dispose()
+        }
+      }.test()
+    }
+  }
+
+  test("create can await independent completion that logs the expired emitter state before registration") {
+    assertQueuedLookupBeforeRegistration(queueForwarded = true, expireBeforeEnqueue = true) { lookup, emitter ->
+      Observable.fromCallable {
+        val result = CompletableFuture<Workflow>()
+        val logged = AtomicBoolean()
+        val completed = CountDownLatch(1)
+        val subscription = lookup.subscribe(
+          { result.complete(it) },
+          { result.completeExceptionally(it) },
+          {
+            logged.set(emitter.isDisposed)
+            completed.countDown()
+          }
+        )
+        try {
+          assertTrue(completed.await(5, SECONDS))
+          assertTrue(logged.get())
+          result.get(5, SECONDS)
         } finally {
           subscription.dispose()
         }
