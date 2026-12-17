@@ -27,6 +27,7 @@ import org.reactivestreams.Subscriber
 import retrofit2.Invocation
 import java.util.Collections
 import java.util.IdentityHashMap
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit.NANOSECONDS
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicReference
@@ -200,16 +201,24 @@ internal fun Observer<*>.hasIndependentOwner(subscription: Disposable): Boolean 
     if (owner != null) return owner.owns(lookup)
 
     return lookup.owns(subscription) && lookup.allCapturesMatch { name, callback ->
-        callback.isIndependentCallback(allowMonitoring = name == "onNext")
+        callback.isIndependentCallback { capture ->
+            name == "onNext" || name == "onError" && lookup.sharesResultWithOnNext(capture)
+        }
     }
 }
 
-internal fun Any.isIndependentCallback(allowMonitoring: Boolean = false): Boolean {
-    val captures = readableCaptures(Any::class.java)?.map { it.get(this) } ?: return false
-    // onNext can record emitter state alongside its own result. A direct emitter
-    // callback or one forwarding terminal signals still needs registration.
+// Logging an error before forwarding it to create still requires registration.
+// Only allow emitter monitoring when both callbacks retain the same result holder.
+private fun LambdaObserver<*>.sharesResultWithOnNext(capture: Any): Boolean {
+    if (capture !is CompletableFuture<*> && capture !is AtomicReference<*>) return false
+    val next = readableCaptures(Any::class.java)?.singleOrNull { it.name == "onNext" }?.get(this) ?: return false
+    return next.readableCaptures(Any::class.java)?.any { it.get(next) === capture } == true
+}
+
+internal fun Any.isIndependentCallback(allowMonitoring: (Any) -> Boolean = { false }): Boolean {
+    val captures = readableCaptures(Any::class.java)?.mapNotNull { it.get(this) } ?: return false
     return captures.none { it is Observer<*> } &&
-        (captures.none { it is ObservableEmitter<*> } || allowMonitoring && captures.any { it !is ObservableEmitter<*> })
+        (captures.none { it is ObservableEmitter<*> } || captures.any { it !is ObservableEmitter<*> && allowMonitoring(it) })
 }
 
 internal fun Any.allCapturesMatch(predicate: (String, Any) -> Boolean): Boolean {

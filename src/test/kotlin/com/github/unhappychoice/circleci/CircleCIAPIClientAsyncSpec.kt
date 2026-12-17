@@ -1291,7 +1291,8 @@ object CircleCIAPIClientAsyncSpec : Spek({
 
   fun assertQueuedLookupBeforeRegistration(
     queueForwarded: Boolean,
-    subscribeIndependent: ((Observable<Workflow>, ObservableEmitter<Workflow>) -> TestObserver<Workflow>)? = null
+    response: MockResponse = MockResponse(body = """{"id":"workflow-id","status":"success"}"""),
+    subscribeIndependent: ((Observable<Workflow>, ObservableEmitter<Workflow>) -> TestObserver<*>)? = null
   ) {
     withSerialIo { io ->
       val release = CountDownLatch(1)
@@ -1306,7 +1307,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
               release.await(10, SECONDS)
               return MockResponse(body = USER_JSON)
             }
-            return MockResponse(body = """{"id":"workflow-id","status":"success"}""")
+            return response
           }
         }
         server.start()
@@ -1480,6 +1481,31 @@ object CircleCIAPIClientAsyncSpec : Spek({
     }
   }
 
+  test("create can await a queued future whose onError logs the emitter state after expiry") {
+    assertQueuedLookupBeforeRegistration(queueForwarded = true, response = MockResponse(code = 503)) { lookup, emitter ->
+      Observable.fromCallable {
+        val result = CompletableFuture<Workflow>()
+        val logged = AtomicBoolean()
+        val subscription = lookup.subscribe(
+          { result.complete(it) },
+          {
+            logged.set(emitter.isDisposed)
+            result.completeExceptionally(it)
+          },
+          {}
+        )
+        try {
+          val status = result.handle { _, error -> (error as HttpException).code() }.get(5, SECONDS)
+          assertTrue(logged.get())
+          assertEquals(503, status)
+          status
+        } finally {
+          subscription.dispose()
+        }
+      }.test()
+    }
+  }
+
   test("create can await a queued lookup that records the emitter state without a future") {
     assertQueuedLookupBeforeRegistration(queueForwarded = true) { lookup, emitter ->
       Observable.fromCallable {
@@ -1492,6 +1518,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
             result.set(Result.success(it))
           },
           {
+            logged.set(emitter.isDisposed)
             result.set(Result.failure(it))
             completed.countDown()
           },
