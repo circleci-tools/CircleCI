@@ -213,6 +213,19 @@ object CircleCIAPIClientV2Spec : Spek({
                 expectNotNull(response.items.first())
             }
 
+            test("a custom client delegates a null job name to the original metrics method") {
+                val metrics = client.getProjectWorkflowJobMetrics(projectSlug, "workflow").blockingSingle()
+
+                client.getProjectWorkflowJobMetrics(projectSlug, "workflow", jobName = null).test()
+                    .assertResult(metrics)
+            }
+
+            test("a custom client emits an unsupported error for a job name filter") {
+                client.getProjectWorkflowJobMetrics(projectSlug, "workflow", jobName = "lint").test()
+                    .assertFailure(UnsupportedOperationException::class.java)
+                    .assertError { it.message == "This client does not support filtering job metrics by job name" }
+            }
+
             test("#getProjectWorkflowMetrics() should return response") {
                 val subscriber = client.getProjectWorkflowMetrics(projectSlug, null, null, null, null).test()
                 assertTrue(subscriber.isFinished())
