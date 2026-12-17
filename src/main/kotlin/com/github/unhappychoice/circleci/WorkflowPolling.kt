@@ -206,7 +206,7 @@ internal fun Observer<*>.hasIndependentOwner(subscription: Disposable): Boolean 
     }
 }
 
-private fun Any.allCapturesMatch(predicate: (Any) -> Boolean): Boolean {
+internal fun Any.allCapturesMatch(predicate: (Any) -> Boolean): Boolean {
     val captures = readableCaptures(Any::class.java) ?: return false
     return captures.mapNotNull { it.get(this) }.all(predicate)
 }

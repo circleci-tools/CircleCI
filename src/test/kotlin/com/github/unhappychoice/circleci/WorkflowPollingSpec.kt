@@ -1,6 +1,8 @@
 package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v2.response.Workflow
+import io.reactivex.rxjava3.core.BackpressureStrategy
+import io.reactivex.rxjava3.core.FlowableSubscriber
 import io.reactivex.rxjava3.core.Observable
 import io.reactivex.rxjava3.core.ObservableEmitter
 import io.reactivex.rxjava3.core.Observer
@@ -15,6 +17,7 @@ import io.reactivex.rxjava3.observers.TestObserver
 import io.reactivex.rxjava3.schedulers.Schedulers
 import io.reactivex.rxjava3.schedulers.TestScheduler
 import io.reactivex.rxjava3.subjects.PublishSubject
+import io.reactivex.rxjava3.subscribers.TestSubscriber
 import okhttp3.Request
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -43,6 +46,23 @@ object WorkflowPollingSpec : Spek({
     test("an inaccessible capture prevents identifying a cleanup target") {
         val reference = AtomicReference(Disposable.empty())
         assertNull(reference.readableCaptures(Any::class.java))
+    }
+
+    test("inaccessible captures cannot establish independent ownership even with a permissive predicate") {
+        val reference = AtomicReference(Disposable.empty())
+        assertFalse(reference.allCapturesMatch { true })
+    }
+
+    test("a Flowable subscriber without a disposable does not establish independent ownership") {
+        val downstream = TestSubscriber<Workflow>()
+        val subscriber = object : FlowableSubscriber<Workflow> by downstream {}
+        Observable.unsafeCreate<Workflow> { observer ->
+            val subscription = SerialDisposable()
+            observer.onSubscribe(subscription)
+            assertFalse(observer.hasIndependentOwner(subscription))
+            observer.onComplete()
+        }.toFlowable(BackpressureStrategy.MISSING).subscribe(subscriber)
+        downstream.assertResult()
     }
 
     test("a subscribeOn observer without a separate upstream reference does not expose its scheduled task") {
