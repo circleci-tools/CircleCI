@@ -6,9 +6,9 @@ import com.google.gson.annotations.JsonAdapter
 import com.google.gson.annotations.SerializedName
 
 data class DecisionLog(
-    val id: String,
+    val id: String?,
     @SerializedName("created_at") val createdAt: String?,
-    val decision: Decision,
+    val decision: Decision?,
     @Redacted @JsonAdapter(PipelineParametersAdapter::class) val metadata: Map<String, Any?>?,
     val policies: Map<String, String>?,
     @SerializedName("time_taken_ms") val timeTakenMs: Long?

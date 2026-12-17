@@ -495,7 +495,7 @@ object CircleCIAPIClientV2Spec : Spek({
                 assertTrue(subscriber.isFinished())
 
                 val response = subscriber.values().first()
-                assertEquals("PASS", response.single().decision.status)
+                assertEquals("PASS", response.single().decision?.status)
             }
 
             test("#makeDecision() should return response") {
@@ -530,7 +530,7 @@ object CircleCIAPIClientV2Spec : Spek({
                 val log = subscriber.values().first()
                 assertNotNull(log.id)
                 assertNotNull(log.createdAt)
-                assertEquals("PASS", log.decision.status)
+                assertEquals("PASS", log.decision?.status)
                 assertNotNull(log.metadata)
                 assertNotNull(log.policies)
                 assertNotNull(log.timeTakenMs)
