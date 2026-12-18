@@ -819,6 +819,21 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         }
     }
 
+    test("preserves partial context restrictions with nulls for omitted fields") {
+        val body = """{"items":[{"restriction_type":"project"},{}]}"""
+        withResponse(body, "GET", "/context/context-id/restrictions") { client ->
+            val result = client.getContextRestrictions("context-id").blockingSingle()
+            assertEquals(listOf(ContextRestriction(restrictionType = "project"), ContextRestriction()), result.items)
+        }
+    }
+
+    test("returns an empty list when context restriction items are omitted") {
+        withResponse("{}", "GET", "/context/context-id/restrictions") { client ->
+            val result = client.getContextRestrictions("context-id").blockingSingle()
+            assertEquals(emptyList<ContextRestriction>(), result.items)
+        }
+    }
+
     test("gets the first page of context restrictions without a page token") {
         val body = """{"items":[],"next_page_token":null}"""
         withResponse(body, "GET", "/context/context-id/restrictions") { client ->
