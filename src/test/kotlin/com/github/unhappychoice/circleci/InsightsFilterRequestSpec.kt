@@ -18,8 +18,10 @@ object InsightsFilterRequestSpec : Spek({
     test("keeps the first-page JVM method and Kotlin default argument bridge while sharing the route") {
         val client = CircleCIAPIClientV2::class.java
         val parameters = Array(6) { String::class.java }
-        val firstPage = client.getMethod("getJobTimeseries", *parameters)
-        val paginated = client.getMethod("getJobTimeseries", *parameters, String::class.java)
+        val service = CircleCIAPIClientV2Service::class.java
+        val firstPage = service.getMethod("getJobTimeseries", *parameters)
+        val paginated = service.getMethod("getJobTimeseries", *parameters, String::class.java)
+        assertTrue(client.getMethod(paginated.name, *paginated.parameterTypes).isDefault)
         assertTrue(firstPage.isDefault)
         assertNull(firstPage.getAnnotation(GET::class.java))
         assertEquals(

@@ -1233,6 +1233,7 @@ object CircleCIAPIClientV2HttpSpec : Spek({
             assertEquals(listOf("project"), secondRequest.queryParameterValues("scope-type"))
             assertEquals(listOf("false"), secondRequest.queryParameterValues("is-enabled"))
             assertEquals(listOf("cursor+2"), secondRequest.queryParameterValues("page-token"))
+            assertEquals(firstRequest.newBuilder().addQueryParameter("page-token", "cursor+2").build(), secondRequest)
         }
     }
 
