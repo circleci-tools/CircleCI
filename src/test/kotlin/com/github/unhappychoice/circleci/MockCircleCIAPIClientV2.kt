@@ -5,7 +5,7 @@ import com.github.unhappychoice.circleci.v2.response.*
 import io.reactivex.rxjava3.core.Observable
 import java.time.OffsetDateTime
 
-class MockCircleCIAPIClientV2 : CircleCIAPIClientV2 {
+open class MockCircleCIAPIClientV2 : CircleCIAPIClientV2 {
     override fun getMe(): Observable<User> = Observable.just(User("id", "login", "name"))
 
     override fun getUser(id: String): Observable<User> = Observable.just(User("id", "login", "name"))
@@ -167,12 +167,6 @@ class MockCircleCIAPIClientV2 : CircleCIAPIClientV2 {
 
     override fun getJobTimeseries(
         projectSlug: String, workflowName: String, branch: String?, granularity: String?, startDate: String?, endDate: String?
-    ): Observable<JobTimeseriesResponse> =
-        getJobTimeseries(projectSlug, workflowName, branch, granularity, startDate, endDate, pageToken = null)
-
-    override fun getJobTimeseries(
-        projectSlug: String, workflowName: String, branch: String?, granularity: String?, startDate: String?, endDate: String?,
-        pageToken: String?
     ): Observable<JobTimeseriesResponse> = Observable.just(
         JobTimeseriesResponse(
             items = listOf(
@@ -594,18 +588,7 @@ class MockCircleCIAPIClientV2 : CircleCIAPIClientV2 {
     // Webhook endpoints
     override fun getWebhookById(webhookId: String): Observable<Webhook> = Observable.just(createMockWebhook())
 
-    override fun getWebhooks(scopeId: String, scopeType: String): Observable<WebhookListResponse> =
-        getWebhooks(scopeId, scopeType, null)
-
-    override fun getWebhooks(scopeId: String, scopeType: String, isEnabled: Boolean?): Observable<WebhookListResponse> =
-        getWebhooks(scopeId, scopeType, isEnabled, pageToken = null)
-
-    override fun getWebhooks(
-        scopeId: String,
-        scopeType: String,
-        isEnabled: Boolean?,
-        pageToken: String?
-    ): Observable<WebhookListResponse> = Observable.just(
+    override fun getWebhooks(scopeId: String, scopeType: String, isEnabled: Boolean?): Observable<WebhookListResponse> = Observable.just(
         WebhookListResponse(items = listOf(createMockWebhook()), nextPageToken = "next_page_token")
     )
 
@@ -618,9 +601,7 @@ class MockCircleCIAPIClientV2 : CircleCIAPIClientV2 {
     // Workflow endpoints
     override fun getWorkflowById(workflowId: String): Observable<Workflow> = Observable.just(createMockWorkflow())
 
-    override fun getWorkflowJobs(workflowId: String): Observable<JobListResponse> = getWorkflowJobs(workflowId, null)
-
-    override fun getWorkflowJobs(workflowId: String, pageToken: String?): Observable<JobListResponse> = Observable.just(
+    override fun getWorkflowJobs(workflowId: String): Observable<JobListResponse> = Observable.just(
         JobListResponse(
             items = listOf(Job(id = "id", name = "name", type = "type", status = "status", jobNumber = 1, projectSlug = "project_slug", startedAt = "started_at", stoppedAt = "stopped_at", approvalRequestId = "approval_request_id", dependencies = listOf("dependency"))),
             nextPageToken = "next_page_token"
