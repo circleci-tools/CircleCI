@@ -26,7 +26,9 @@ object AsyncRequestPreparationSpec : Spek({
         active.forEach { it.dispose() }
         assertTrue(names.interrupted.await(5, SECONDS))
 
-        client.getMe().test().awaitDone(5, SECONDS).assertFailure(HttpException::class.java)
+        // Readers observe interruption before their workers return the preparation slots.
+        client.getMe().retry { it is AsyncCallOverloadException }
+          .test().awaitDone(5, SECONDS).assertFailure(HttpException::class.java)
         assertEquals("/api/v2/me", server.takeRequest(5, SECONDS)?.target)
         assertEquals(1, server.requestCount)
         active.forEach { it.assertEmpty() }
@@ -35,6 +37,13 @@ object AsyncRequestPreparationSpec : Spek({
         names.release.countDown()
       }
     }
+  }
+
+  test("an interruption without cancellation reaches the subscriber") {
+    val preparation = AsyncRequestPreparation(maxPendingCalls = 0)
+    val interruption = InterruptedException()
+    preparation.prepare(Completable.error(interruption))
+      .test().awaitDone(5, SECONDS).assertError(interruption)
   }
 
   test("interrupted preparations retain their slots until they exit") {

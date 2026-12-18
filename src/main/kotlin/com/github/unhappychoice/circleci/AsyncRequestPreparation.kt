@@ -15,7 +15,7 @@ internal class AsyncRequestPreparation(private val maxPendingCalls: Int) {
   fun <T : Any> prepare(source: Observable<T>): Observable<T> = Observable.defer {
     val cancellation = SerialDisposable()
     // Retrofit may report the interrupt before asynchronous call cancellation acquires its lock.
-    val request = source.onErrorComplete { cancellation.isDisposed && it is InterruptedException }
+    val request = source.onErrorComplete { it is InterruptedException && cancellation.isDisposed }
       .unsubscribeOn(Schedulers.io())
     ready(cancellation).andThen(request).doOnDispose(cancellation::dispose)
   }
