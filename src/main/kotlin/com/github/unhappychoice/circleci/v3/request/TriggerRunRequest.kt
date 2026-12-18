@@ -20,10 +20,10 @@ class TriggerRunRequest(
 
     private data class Data(val attributes: Attributes, val references: References)
     private data class Attributes(
-        val config: Ref?,
-        val checkout: Ref?,
+        private val config: Ref?,
+        private val checkout: Ref?,
         @JsonAdapter(PipelineTriggerParametersAdapterFactory::class)
-        val parameters: Map<String, Any>?
+        private val parameters: Map<String, Any>?
     )
     private data class References(val pipeline: Pipeline)
     private data class Pipeline(val id: String)
