@@ -24,7 +24,6 @@ internal class AsyncRxJavaCallAdapterFactory(maxPendingCalls: Int) : CallAdapter
 
       override fun adapt(call: Call<T>): Any {
         val scheduler = Schedulers.io()
-        // Retrofit cancellation can wait for request body encoding to release the call lock.
         return when (val source = adapter.adapt(call)) {
           is Observable<*> -> AsyncObservable(Observable.defer {
             val pollingStopped = pollStopCondition.get()
@@ -32,11 +31,11 @@ internal class AsyncRxJavaCallAdapterFactory(maxPendingCalls: Int) : CallAdapter
               withPollStopCondition(pollingStopped) { source.subscribe(observer) }
             }
             // Retrofit emits at most one value. Schedule the result only once it is ready.
-            preparation.ready.andThen(request.unsubscribeOn(scheduler))
+            preparation.prepare(request)
               .singleElement().observeOn(scheduler).toObservable()
           })
           is Completable -> AsyncCompletable(
-            preparation.ready.andThen(source.unsubscribeOn(scheduler)).observeOn(scheduler),
+            preparation.prepare(source).observeOn(scheduler),
           )
           else -> error("Unsupported async RxJava return type")
         }
