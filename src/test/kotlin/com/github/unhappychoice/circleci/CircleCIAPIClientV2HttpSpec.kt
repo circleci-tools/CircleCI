@@ -1074,16 +1074,22 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         test("omits unspecified webhook settings") {
             val source = EventSource("webhook", webhook = EventSource.Webhook())
             assertTriggerRequest(
-                CreateTriggerRequest(source),
-                """{"event_source":{"provider":"webhook","webhook":{}}}"""
+                CreateTriggerRequest(source, eventName = "alert", checkoutRef = "main", configRef = "config"),
+                """{
+                    "event_source":{"provider":"webhook","webhook":{}},
+                    "event_name":"alert","checkout_ref":"main","config_ref":"config"
+                }"""
             )
         }
 
         test("omits unspecified schedule settings") {
             val source = EventSource("schedule", schedule = EventSource.Schedule())
             assertTriggerRequest(
-                CreateTriggerRequest(source),
-                """{"event_source":{"provider":"schedule","schedule":{}}}"""
+                CreateTriggerRequest(source, eventName = "nightly", checkoutRef = "main", configRef = "config"),
+                """{
+                    "event_source":{"provider":"schedule","schedule":{}},
+                    "event_name":"nightly","checkout_ref":"main","config_ref":"config"
+                }"""
             )
         }
 
