@@ -194,7 +194,9 @@ pending slots. The rejection workers are shared with artifact downloads.
 When either pool fills, the submitting thread can run that stage inline, so a
 blocking error handler can delay subscription. The poll timer retries busy
 admission without running callbacks. Download and HTTP poll workers wait for
-queue space instead of running rejection callbacks.
+queue space instead of running rejection callbacks. If a rejection worker
+subscribes to another poll and the poll queue is full, the thread that detects
+the rejection delivers it inline so a blocking retry can finish.
 
 When a custom V3 client decorator defers its delegate call to another scheduler
 and reconstructs the run ID, use `forwardRunPoll` to carry the current poll's

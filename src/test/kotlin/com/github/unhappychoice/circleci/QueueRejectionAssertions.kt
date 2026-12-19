@@ -2,6 +2,7 @@ package com.github.unhappychoice.circleci
 
 import io.reactivex.rxjava3.core.Single
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import java.util.concurrent.Callable
 import java.util.concurrent.CompletableFuture
@@ -60,4 +61,18 @@ internal fun assertBoundedRejections(polling: Boolean, forwarded: Boolean = fals
         assertEquals(capacity + 10, observers.size)
         observers.forEach { it.awaitDone(5, SECONDS).assertFailure(RejectedExecutionException::class.java) }
     }
+}
+
+internal fun assertBlockingRetries(overflow: Single<*>) {
+    val entered = CountDownLatch(REJECTION_WORKERS)
+    val retries = List(REJECTION_WORKERS) {
+        overflow.doOnError {
+            entered.countDown()
+            assertTrue(entered.await(5, SECONDS))
+            assertThrows(RejectedExecutionException::class.java) {
+                overflow.timeout(5, SECONDS).blockingGet()
+            }
+        }.test()
+    }
+    retries.forEach { it.awaitDone(10, SECONDS).assertFailure(RejectedExecutionException::class.java) }
 }

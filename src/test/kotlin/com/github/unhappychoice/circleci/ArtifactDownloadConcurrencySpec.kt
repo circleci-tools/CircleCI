@@ -169,19 +169,7 @@ object ArtifactDownloadConcurrencySpec : Spek({
                     api.downloadArtifact(artifactAt(origin, target)) { it.reader().readText() }.test()
                 }
                 try {
-                    val entered = CountDownLatch(REJECTION_WORKERS)
-                    val overflow = api.downloadArtifact(artifactAt(origin, "/retry")) { it.readBytes() }
-                    val retries = List(REJECTION_WORKERS) {
-                        overflow.doOnError {
-                            entered.countDown()
-                            assertTrue(entered.await(5, SECONDS))
-                            assertThrows(RejectedExecutionException::class.java) {
-                                overflow.timeout(5, SECONDS).blockingGet()
-                            }
-                        }.test()
-                    }
-                    retries.forEach { it.awaitDone(10, SECONDS).assertFailure(RejectedExecutionException::class.java) }
-
+                    assertBlockingRetries(api.downloadArtifact(artifactAt(origin, "/retry")) { it.readBytes() })
                     assertBoundedRejections(polling = false) {
                         api.downloadArtifact(artifactAt(origin, "/burst-$it")) { it.readBytes() }
                     }

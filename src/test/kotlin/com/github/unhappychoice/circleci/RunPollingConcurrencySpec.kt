@@ -254,6 +254,8 @@ object RunPollingConcurrencySpec : Spek({
                 queued.add(expired)
                 val pending = List(PENDING_POLL_LIMIT - 2) { if (it % 2 == 0) runPoll("run-$it") else workflow("wf-$it") }
                 pending.forEach { it.assertEmpty() }
+                assertBlockingRetries(runs.waitForRun("retry", 1.minutes, 1.minutes))
+                assertBlockingRetries(workflows.waitForWorkflow("retry", 1.minutes, 1.minutes))
                 assertBoundedRejections(polling = true) {
                     if (it % 2 == 0) runs.waitForRun("burst-$it", 1.minutes, 1.minutes)
                     else workflows.waitForWorkflow("burst-$it", 1.minutes, 1.minutes)
@@ -262,6 +264,7 @@ object RunPollingConcurrencySpec : Spek({
                     override fun getRun(id: String) =
                         forwardRunPoll(id, Schedulers.io()) { runs.getRun(String(id.toCharArray())) }
                 }
+                assertBlockingRetries(forwarded.waitForRun("retry", 1.minutes, 1.minutes))
                 assertBoundedRejections(polling = true, forwarded = true) {
                     forwarded.waitForRun("forwarded-$it", 1.minutes, 1.minutes)
                 }
