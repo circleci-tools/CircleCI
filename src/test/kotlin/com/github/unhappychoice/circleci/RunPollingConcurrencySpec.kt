@@ -77,6 +77,14 @@ object RunPollingConcurrencySpec : Spek({
         }
     }
 
+    test("forwarding outside a poll keeps the requested I/O scheduler") {
+        forwardRunPoll("snapshot", Schedulers.io()) {
+            assertTrue(Thread.currentThread().name.startsWith("RxCachedThreadScheduler-"))
+            assertNull(RunPollContext.stopConditionFor("snapshot"))
+            Observable.empty()
+        }.test().awaitDone(5, SECONDS).assertResult()
+    }
+
     test("forwarding can resolve a poll by ID identity after a scheduler switch") {
         val id = "run-id"
         val subscriptions = TestScheduler()
@@ -249,6 +257,13 @@ object RunPollingConcurrencySpec : Spek({
                 assertBoundedRejections(polling = true) {
                     if (it % 2 == 0) runs.waitForRun("burst-$it", 1.minutes, 1.minutes)
                     else workflows.waitForWorkflow("burst-$it", 1.minutes, 1.minutes)
+                }
+                val forwarded = object : CircleCIAPIClientV3 by runs {
+                    override fun getRun(id: String) =
+                        forwardRunPoll(id, Schedulers.io()) { runs.getRun(String(id.toCharArray())) }
+                }
+                assertBoundedRejections(polling = true, forwarded = true) {
+                    forwarded.waitForRun("forwarded-$it", 1.minutes, 1.minutes)
                 }
                 runPoll("excess").awaitDone(5, SECONDS).assertFailure(RejectedExecutionException::class.java)
                 workflow("excess").awaitDone(5, SECONDS).assertFailure(RejectedExecutionException::class.java)

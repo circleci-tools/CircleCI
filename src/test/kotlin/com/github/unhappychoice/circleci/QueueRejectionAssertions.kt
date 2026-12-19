@@ -11,8 +11,9 @@ import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit.SECONDS
 
-internal fun assertBoundedRejections(polling: Boolean, rejected: (Int) -> Single<*>) {
+internal fun assertBoundedRejections(polling: Boolean, forwarded: Boolean = false, rejected: (Int) -> Single<*>) {
     val workers = ConcurrentHashMap.newKeySet<Thread>()
+    val ioWorkers = ConcurrentHashMap.newKeySet<Thread>()
     val stages = if (polling) 2 else 1
     val entered = CountDownLatch(REJECTION_WORKERS * stages)
     val backpressure = CountDownLatch(1)
@@ -27,6 +28,8 @@ internal fun assertBoundedRejections(polling: Boolean, rejected: (Int) -> Single
                     val thread = Thread.currentThread()
                     if (thread === caller) {
                         backpressure.countDown()
+                    } else if (forwarded && thread.name.startsWith("RxCachedThreadScheduler-")) {
+                        ioWorkers.add(thread)
                     } else {
                         workers.add(thread)
                         entered.countDown()
@@ -39,6 +42,7 @@ internal fun assertBoundedRejections(polling: Boolean, rejected: (Int) -> Single
             assertTrue(entered.await(5, SECONDS))
             assertTrue(backpressure.await(5, SECONDS))
             assertEquals(REJECTION_WORKERS * stages, workers.size)
+            assertTrue(ioWorkers.size <= REJECTION_WORKERS)
             assertTrue(workers.all {
                 it.name == "CircleCI-queue-rejection" || polling && it.name == "CircleCI-poll-admission"
             })

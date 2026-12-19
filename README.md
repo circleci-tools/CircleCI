@@ -213,6 +213,11 @@ fun decorate(delegate: CircleCIAPIClientV3): CircleCIAPIClientV3 =
     }
 ```
 
+During polling, `forwardRunPoll` limits concurrent subscriptions on
+`Schedulers.io()` to four. Additional subscriptions use the bounded poll
+admission pool and can run inline when it fills. The limit applies until
+subscription returns, including any inline rejection callback.
+
 Read the owning project UUID from `created.data.references?.project?.id` in the
 creation response. List recent runs for a project using its UUID, or call
 `listMyRuns()` for runs triggered by the authenticated user across projects.
