@@ -91,7 +91,7 @@ class MockCircleCIAPIClientV2 : CircleCIAPIClientV2 {
     override fun createContextRestriction(contextId: String, request: CreateContextRestrictionRequest): Observable<RestrictionCreated> =
         error("No stub for createContextRestriction")
 
-    override fun deleteContextRestriction(contextId: String, restrictionId: String): Observable<MessageResponse> =
+    override fun deleteContextRestriction(contextId: String, restrictionId: String): Observable<OptionalMessageResponse> =
         error("No stub for deleteContextRestriction")
 
     // Deploy endpoints
@@ -374,7 +374,7 @@ class MockCircleCIAPIClientV2 : CircleCIAPIClientV2 {
         Group(id = groupId, name = "name", organizationId = orgId)
     )
 
-    override fun deleteGroup(orgId: String, groupId: String): Observable<MessageResponse> = Observable.just(MessageResponse("message"))
+    override fun deleteGroup(orgId: String, groupId: String): Observable<GroupDeleted> = Observable.just(GroupDeleted("message"))
 
     // Usage endpoints
     override fun createUsageExport(orgId: String, request: CreateUsageExportRequest): Observable<UsageExportJob> = Observable.just(
@@ -613,7 +613,7 @@ class MockCircleCIAPIClientV2 : CircleCIAPIClientV2 {
 
     override fun updateWebhook(webhookId: String, request: UpdateWebhookRequest): Observable<Webhook> = Observable.just(createMockWebhook())
 
-    override fun deleteWebhook(webhookId: String): Observable<MessageResponse> = Observable.just(MessageResponse("message"))
+    override fun deleteWebhook(webhookId: String): Observable<OptionalMessageResponse> = Observable.just(OptionalMessageResponse("message"))
 
     // Workflow endpoints
     override fun getWorkflowById(workflowId: String): Observable<Workflow> = Observable.just(createMockWorkflow())
