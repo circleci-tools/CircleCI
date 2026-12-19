@@ -54,10 +54,10 @@ internal val awaitExecutor = ThreadPoolExecutor(
 // Completing on a worker starts the andThen subscription on that same thread.
 private val awaitWorker = Completable.create { emitter ->
     if (emitter.isDisposed) return@create
-    val task = Runnable { emitter.onComplete() }
+    val task = PendingTask(awaitExecutor) { emitter.onComplete() }
     try {
-        awaitExecutor.execute(task)
-        emitter.setCancellable { awaitExecutor.remove(task) }
+        task.submit()
+        emitter.setCancellable(task::cancel)
     } catch (error: RejectedExecutionException) {
         emitter.tryOnError(error)
     }
