@@ -17,13 +17,23 @@ internal const val REJECTION_PENDING_LIMIT = 128
 internal fun <T : Any> Single<T>.notifyResult(scheduler: Scheduler): Single<T> =
     flatMap(
         { Single.just(it).observeOn(scheduler) },
-        { error -> Single.error<T>(error).observeOn(if (error is QueueRejection) rejectionScheduler else scheduler) },
+        { error ->
+            val failure = Single.error<T>(error)
+            when {
+                error !is QueueRejection -> failure.observeOn(scheduler)
+                // A blocking retry must not wait for a worker in its own pool.
+                Thread.currentThread() is RejectionThread -> failure
+                else -> failure.observeOn(rejectionScheduler)
+            }
+        },
     )
 
 // Bound the producers too: a caller-runs fallback on Schedulers.io() would still
 // allocate a new I/O worker for every blocked poll rejection.
-internal val pollAdmissionScheduler = boundedScheduler("CircleCI-poll-admission")
-private val rejectionScheduler = boundedScheduler("CircleCI-queue-rejection")
+internal val pollAdmissionScheduler = boundedScheduler { Thread(it, "CircleCI-poll-admission") }
+private val rejectionScheduler = boundedScheduler(::RejectionThread)
+
+private class RejectionThread(task: Runnable) : Thread(task, "CircleCI-queue-rejection")
 
 internal open class CircleCIWorker(task: Runnable, name: String) : Thread(task, name) {
     init {
@@ -33,10 +43,10 @@ internal open class CircleCIWorker(task: Runnable, name: String) : Thread(task, 
 
 internal class PollTimerThread(task: Runnable) : CircleCIWorker(task, "CircleCI-poll-timer")
 
-private fun boundedScheduler(name: String): Scheduler {
+private fun boundedScheduler(threadFactory: (Runnable) -> Thread): Scheduler {
     val executor = ThreadPoolExecutor(
         REJECTION_WORKERS, REJECTION_WORKERS, 0L, MILLISECONDS, ArrayBlockingQueue(REJECTION_PENDING_LIMIT),
-        { task -> Thread(task, name).apply { isDaemon = true } },
+        { task -> threadFactory(task).apply { isDaemon = true } },
     ) { task, pool ->
         when (Thread.currentThread()) {
             // Retry the same repeat without blocking deadlines or retaining cancelled waits.

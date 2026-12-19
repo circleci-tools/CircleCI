@@ -283,7 +283,9 @@ Read or copy the stream within the callback. The client closes the response when
 the callback exits, including on failure. The RxJava I/O scheduler delivers download
 results and errors, including nested slot failures. Full-queue errors use the
 shared rejection workers described above and can run on the subscribing
-thread when all four workers and 128 pending slots are busy.
+thread when all four workers and 128 pending slots are busy. If a rejection
+worker retries a download and the download queue is still full, that worker
+delivers the new rejection inline so a blocking retry can finish.
 Disposing a queued download removes it from the queue without starting it. Disposing an
 active download cancels the HTTP call and interrupts pending network reads.
 
