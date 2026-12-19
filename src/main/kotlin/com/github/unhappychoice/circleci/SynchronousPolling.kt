@@ -25,11 +25,11 @@ private val pollExecutor = ThreadPoolExecutor(
 // Completing on a worker subscribes to the synchronous request on that thread.
 private fun pollWorker(stopped: () -> Boolean) = Completable.create { emitter ->
     if (emitter.isDisposed || stopped()) return@create
-    val task = Runnable { emitter.onComplete() }
+    val task = PendingTask(pollExecutor) { emitter.onComplete() }
     try {
-        pollExecutor.execute(task)
+        task.submit()
         val pending = (stopped as? PollCancellation)?.pending
-        val removal = Disposable.fromRunnable { pollExecutor.remove(task) }
+        val removal = Disposable.fromRunnable(task::cancel)
         pending?.add(removal)
         emitter.setCancellable {
             pending?.delete(removal)

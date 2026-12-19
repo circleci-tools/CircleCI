@@ -20,7 +20,6 @@ import java.net.ProtocolException
 import java.net.Proxy
 import java.time.Duration
 import java.util.concurrent.ArrayBlockingQueue
-import java.util.concurrent.FutureTask
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.Semaphore
 import java.util.concurrent.ThreadPoolExecutor
@@ -38,7 +37,9 @@ internal class ArtifactDownloader(
     if (Thread.currentThread() is ArtifactDownloadThread) {
       download(artifact, consume, emitter, onDownloadWorker = true)
     } else {
-      enqueueArtifactDownload(emitter) { download(artifact, consume, emitter, onDownloadWorker = false) }
+      artifactDownloadExecutor.enqueueArtifactDownload(emitter) {
+        download(artifact, consume, emitter, onDownloadWorker = false)
+      }
     }
   }.notifyResult(Schedulers.io())
 
@@ -128,21 +129,15 @@ private val artifactDownloadExecutor by lazy {
   }
 }
 
-private fun enqueueArtifactDownload(emitter: SingleEmitter<*>, download: () -> Unit) {
+internal fun ThreadPoolExecutor.enqueueArtifactDownload(emitter: SingleEmitter<*>, download: () -> Unit) {
   if (emitter.isDisposed) return
-  val executor = artifactDownloadExecutor
-  val task = FutureTask(Runnable { download() }, Unit)
-  emitter.setCancellable {
-    task.cancel(false)
-    executor.remove(task)
-  }
+  val task = PendingTask(this, download)
+  emitter.setCancellable(task::cancel)
   try {
-    executor.execute(task)
+    task.submit()
   } catch (_: RejectedExecutionException) {
     emitter.tryOnError(QueueRejection("Artifact download queue is full"))
   }
-  // Disposal can remove the task before execute puts it in the queue.
-  if (task.isCancelled) executor.remove(task)
 }
 
 private class ArtifactDownloadThread(task: Runnable) : CircleCIWorker(task, "CircleCI-artifact-download")
