@@ -1,5 +1,6 @@
 package com.github.unhappychoice.circleci
 
+import com.google.gson.JsonSyntaxException
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -7,6 +8,7 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.spekframework.spek2.Spek
 import retrofit2.HttpException
 import java.util.concurrent.TimeUnit.SECONDS
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 object WorkflowHttpSpec : Spek({
@@ -31,6 +33,34 @@ object WorkflowHttpSpec : Spek({
                 }
             }
         }
+
+    listOf("false", "42").forEach { statusJson ->
+        test("waitForWorkflow rejects status $statusJson after one request") {
+            MockWebServer().use { server ->
+                server.start()
+                val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
+                server.enqueue(MockResponse(body = workflowJson("workflow-id", statusJson = statusJson)))
+                server.enqueue(MockResponse(body = workflowJson("workflow-id")))
+
+                client.waitForWorkflow("workflow-id", 1.milliseconds, 5.seconds)
+                    .test().awaitDone(5, SECONDS).assertFailure(JsonSyntaxException::class.java)
+                assertEquals(1, server.requestCount)
+            }
+        }
+    }
+
+    test("waitForWorkflow keeps polling after an unfamiliar string status") {
+        MockWebServer().use { server ->
+            server.start()
+            val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
+            server.enqueue(MockResponse(body = workflowJson("workflow-id", statusJson = "\"42\"")))
+            server.enqueue(MockResponse(body = workflowJson("workflow-id")))
+
+            client.waitForWorkflow("workflow-id", 1.milliseconds, 5.seconds)
+                .test().awaitDone(5, SECONDS).assertComplete().assertValue { it.status == "success" }
+            assertEquals(2, server.requestCount)
+        }
+    }
 
     test("an expired poll leaves a different synchronous workflow lookup eligible") {
         MockWebServer().use { server ->
