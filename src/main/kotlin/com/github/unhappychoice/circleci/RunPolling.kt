@@ -13,7 +13,8 @@ import kotlin.time.Duration
  * Polls [CircleCIAPIClientV3.getRun] on subscription until the phase is `ended`.
  * The first poll is scheduled on subscription, with [pollInterval] between subsequent polls.
  * Synchronous run and workflow polls share eight workers and 256 pending slots across clients.
- * A full queue emits a [java.util.concurrent.RejectedExecutionException].
+ * A full queue emits a [java.util.concurrent.RejectedExecutionException]. Under saturation,
+ * the subscribing thread may run poll admission and deliver the rejection inline.
  * Both durations must be positive and finite. [timeout] includes queueing and requests.
  * A timeout emits a [java.util.concurrent.TimeoutException]. Request errors, including HTTP 429,
  * are forwarded immediately if they arrive before the deadline. Disposing stops polling.
@@ -25,7 +26,7 @@ import kotlin.time.Duration
 fun CircleCIAPIClientV3.waitForRun(id: String, pollInterval: Duration, timeout: Duration): Single<RunResponse> =
     waitForRun(
         id, pollInterval, timeout,
-        Schedulers.io(),
+        pollAdmissionScheduler,
         pollTimerScheduler, timeoutScheduler = Schedulers.io(), notifyScheduler = Schedulers.io(),
         nanoTime = System::nanoTime
     )

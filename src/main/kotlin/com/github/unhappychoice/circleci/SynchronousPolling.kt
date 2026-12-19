@@ -19,7 +19,7 @@ internal fun <T : Any> synchronousPoll(stopped: () -> Boolean, request: () -> Ob
 private val pollExecutor = ThreadPoolExecutor(
     SYNCHRONOUS_POLL_LIMIT, SYNCHRONOUS_POLL_LIMIT, 0L, MILLISECONDS, ArrayBlockingQueue(PENDING_POLL_LIMIT)
 ) { task ->
-    Thread(task, "CircleCI-request-poll").apply { isDaemon = true }
+    CircleCIWorker(task, "CircleCI-request-poll")
 }
 
 // Completing on a worker subscribes to the synchronous request on that thread.
@@ -36,6 +36,6 @@ private fun pollWorker(stopped: () -> Boolean) = Completable.create { emitter ->
             removal.dispose()
         }
     } catch (_: RejectedExecutionException) {
-        emitter.tryOnError(RejectedExecutionException("Synchronous poll queue is full"))
+        emitter.tryOnError(QueueRejection("Synchronous poll queue is full"))
     }
 }

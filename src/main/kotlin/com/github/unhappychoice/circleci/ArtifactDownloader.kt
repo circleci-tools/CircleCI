@@ -40,7 +40,7 @@ internal class ArtifactDownloader(
     } else {
       enqueueArtifactDownload(emitter) { download(artifact, consume, emitter, onDownloadWorker = false) }
     }
-  }.observeOn(Schedulers.io())
+  }.notifyResult(Schedulers.io())
 
   private fun <T : Any> download(
     artifact: Artifact,
@@ -124,7 +124,7 @@ private val artifactDownloadExecutor by lazy {
     ARTIFACT_DOWNLOAD_LIMIT, ARTIFACT_DOWNLOAD_LIMIT, 0L, TimeUnit.MILLISECONDS,
     ArrayBlockingQueue(ARTIFACT_DOWNLOAD_PENDING_LIMIT),
   ) { task ->
-    ArtifactDownloadThread(task).apply { isDaemon = true }
+    ArtifactDownloadThread(task)
   }
 }
 
@@ -139,13 +139,13 @@ private fun enqueueArtifactDownload(emitter: SingleEmitter<*>, download: () -> U
   try {
     executor.execute(task)
   } catch (_: RejectedExecutionException) {
-    emitter.tryOnError(RejectedExecutionException("Artifact download queue is full"))
+    emitter.tryOnError(QueueRejection("Artifact download queue is full"))
   }
   // Disposal can remove the task before execute puts it in the queue.
   if (task.isCancelled) executor.remove(task)
 }
 
-private class ArtifactDownloadThread(task: Runnable) : Thread(task, "CircleCI-artifact-download")
+private class ArtifactDownloadThread(task: Runnable) : CircleCIWorker(task, "CircleCI-artifact-download")
 
 internal fun canAuthenticateArtifact(url: HttpUrl, apiUrl: HttpUrl, allowCloudArtifactHosts: Boolean = true): Boolean =
   url.isArtifactUrl() && (url.hasSameOrigin(apiUrl) || (allowCloudArtifactHosts && url.port == 443 &&

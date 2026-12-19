@@ -189,6 +189,13 @@ they arrive before the deadline.
 Dispose the subscription to stop polling. The CircleCI run itself continues
 independently.
 
+Poll admission and queue rejection delivery each use four workers and 128
+pending slots. The rejection workers are shared with artifact downloads.
+When either pool fills, the submitting thread can run that stage inline, so a
+blocking error handler can delay subscription. The poll timer retries busy
+admission without running callbacks. Download and HTTP poll workers wait for
+queue space instead of running rejection callbacks.
+
 When a custom V3 client decorator defers its delegate call to another scheduler
 and reconstructs the run ID, use `forwardRunPoll` to carry the current poll's
 deadline and admission limits. Pass the scheduler to the helper so it resolves
@@ -268,9 +275,10 @@ up to 256 pending top-level downloads. A subscription to a full queue receives a
 download worker runs inline and uses an additional slot. If all eight slots are in
 use, the nested download fails without waiting for a slot.
 Read or copy the stream within the callback. The client closes the response when
-the callback exits, including on failure. The RxJava I/O scheduler delivers the
-result or error, including a `RejectedExecutionException` when all slots are busy
-and a nested download cannot start.
+the callback exits, including on failure. The RxJava I/O scheduler delivers download
+results and errors, including nested slot failures. Full-queue errors use the
+shared rejection workers described above and can run on the subscribing
+thread when all four workers and 128 pending slots are busy.
 Disposing a queued download removes it from the queue without starting it. Disposing an
 active download cancels the HTTP call and interrupts pending network reads.
 

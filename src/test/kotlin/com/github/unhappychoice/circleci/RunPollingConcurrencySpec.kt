@@ -246,19 +246,23 @@ object RunPollingConcurrencySpec : Spek({
                 queued.add(expired)
                 val pending = List(PENDING_POLL_LIMIT - 2) { if (it % 2 == 0) runPoll("run-$it") else workflow("wf-$it") }
                 pending.forEach { it.assertEmpty() }
-                runPoll("excess").assertFailure(RejectedExecutionException::class.java)
-                workflow("excess").assertFailure(RejectedExecutionException::class.java)
+                assertBoundedRejections(polling = true) {
+                    if (it % 2 == 0) runs.waitForRun("burst-$it", 1.minutes, 1.minutes)
+                    else workflows.waitForWorkflow("burst-$it", 1.minutes, 1.minutes)
+                }
+                runPoll("excess").awaitDone(5, SECONDS).assertFailure(RejectedExecutionException::class.java)
+                workflow("excess").awaitDone(5, SECONDS).assertFailure(RejectedExecutionException::class.java)
                 CircleCIAPIClient.async("test-token", baseUrl).clientV3().waitForRun("async", 1.minutes, 5.seconds)
                     .test().awaitDone(5, SECONDS).assertComplete()
                 assertEquals("/api/v3/runs/async", server.takeRequest(5, SECONDS)?.target)
 
                 disposed.dispose()
                 val next = workflow("next").assertEmpty()
-                runPoll("still-full").assertFailure(RejectedExecutionException::class.java)
+                runPoll("still-full").awaitDone(5, SECONDS).assertFailure(RejectedExecutionException::class.java)
                 timers.advanceTimeBy(1, SECONDS)
                 expired.assertFailure(TimeoutException::class.java)
                 val replacement = runPoll("replacement").assertEmpty()
-                workflow("full-again").assertFailure(RejectedExecutionException::class.java)
+                workflow("full-again").awaitDone(5, SECONDS).assertFailure(RejectedExecutionException::class.java)
 
                 pending.forEach { it.dispose() }
                 replacement.dispose()

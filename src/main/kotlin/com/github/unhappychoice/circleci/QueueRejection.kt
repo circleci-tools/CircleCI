@@ -1,0 +1,65 @@
+package com.github.unhappychoice.circleci
+
+import io.reactivex.rxjava3.core.Scheduler
+import io.reactivex.rxjava3.core.Single
+import io.reactivex.rxjava3.schedulers.Schedulers
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.Future
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit.MILLISECONDS
+
+internal class QueueRejection(message: String) : RejectedExecutionException(message)
+
+internal const val REJECTION_WORKERS = 4
+internal const val REJECTION_PENDING_LIMIT = 128
+
+internal fun <T : Any> Single<T>.notifyResult(scheduler: Scheduler): Single<T> =
+    flatMap(
+        { Single.just(it).observeOn(scheduler) },
+        { error -> Single.error<T>(error).observeOn(if (error is QueueRejection) rejectionScheduler else scheduler) },
+    )
+
+// Bound the producers too: a caller-runs fallback on Schedulers.io() would still
+// allocate a new I/O worker for every blocked poll rejection.
+internal val pollAdmissionScheduler = boundedScheduler("CircleCI-poll-admission")
+private val rejectionScheduler = boundedScheduler("CircleCI-queue-rejection")
+
+internal open class CircleCIWorker(task: Runnable, name: String) : Thread(task, name) {
+    init {
+        isDaemon = true
+    }
+}
+
+internal class PollTimerThread(task: Runnable) : CircleCIWorker(task, "CircleCI-poll-timer")
+
+private fun boundedScheduler(name: String): Scheduler {
+    val executor = ThreadPoolExecutor(
+        REJECTION_WORKERS, REJECTION_WORKERS, 0L, MILLISECONDS, ArrayBlockingQueue(REJECTION_PENDING_LIMIT),
+        { task -> Thread(task, name).apply { isDaemon = true } },
+    ) { task, pool ->
+        when (Thread.currentThread()) {
+            // Retry the same repeat without blocking deadlines or retaining cancelled waits.
+            is PollTimerThread -> pollTimerScheduler.scheduleDirect({
+                if (task !is Future<*> || !task.isCancelled) pool.execute(task)
+            }, 10, MILLISECONDS)
+            is CircleCIWorker -> pool.enqueueWithoutRunningCallback(task)
+            else -> task.run()
+        }
+    }
+    return Schedulers.from(executor)
+}
+
+// A nested subscription from another pool must not run subscriber code on its worker.
+private fun ThreadPoolExecutor.enqueueWithoutRunningCallback(task: Runnable) {
+    var interrupted = false
+    while (true) {
+        try {
+            queue.put(task)
+            if (interrupted) Thread.currentThread().interrupt()
+            return
+        } catch (_: InterruptedException) {
+            interrupted = true
+        }
+    }
+}

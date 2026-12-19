@@ -1,0 +1,59 @@
+package com.github.unhappychoice.circleci
+
+import io.reactivex.rxjava3.core.Single
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
+import java.util.concurrent.Callable
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.TimeUnit.SECONDS
+
+internal fun assertBoundedRejections(polling: Boolean, rejected: (Int) -> Single<*>) {
+    val workers = ConcurrentHashMap.newKeySet<Thread>()
+    val stages = if (polling) 2 else 1
+    val entered = CountDownLatch(REJECTION_WORKERS * stages)
+    val backpressure = CountDownLatch(1)
+    val release = CountDownLatch(1)
+    val capacity = (REJECTION_WORKERS + REJECTION_PENDING_LIMIT) * stages
+    val resumed = CompletableFuture<String>()
+    Executors.newSingleThreadExecutor().use { producer ->
+        val burst = producer.submit(Callable {
+            val caller = Thread.currentThread()
+            List(capacity + 10) { index ->
+                rejected(index).doOnError {
+                    val thread = Thread.currentThread()
+                    if (thread === caller) {
+                        backpressure.countDown()
+                    } else {
+                        workers.add(thread)
+                        entered.countDown()
+                    }
+                    release.await()
+                }.test()
+            }
+        })
+        try {
+            assertTrue(entered.await(5, SECONDS))
+            assertTrue(backpressure.await(5, SECONDS))
+            assertEquals(REJECTION_WORKERS * stages, workers.size)
+            assertTrue(workers.all {
+                it.name == "CircleCI-queue-rejection" || polling && it.name == "CircleCI-poll-admission"
+            })
+            val tick = CountDownLatch(1)
+            pollTimerScheduler.scheduleDirect {
+                if (polling) pollAdmissionScheduler.scheduleDirect { resumed.complete(Thread.currentThread().name) }
+                tick.countDown()
+            }
+            assertTrue(tick.await(5, SECONDS))
+        } finally {
+            release.countDown()
+        }
+        if (polling) assertEquals("CircleCI-poll-admission", resumed.get(5, SECONDS))
+        val observers = burst.get(5, SECONDS)
+        assertEquals(capacity + 10, observers.size)
+        observers.forEach { it.awaitDone(5, SECONDS).assertFailure(RejectedExecutionException::class.java) }
+    }
+}
