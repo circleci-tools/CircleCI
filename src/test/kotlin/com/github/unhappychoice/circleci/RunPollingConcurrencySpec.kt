@@ -254,6 +254,7 @@ object RunPollingConcurrencySpec : Spek({
                 queued.add(expired)
                 val pending = List(PENDING_POLL_LIMIT - 2) { if (it % 2 == 0) runPoll("run-$it") else workflow("wf-$it") }
                 pending.forEach { it.assertEmpty() }
+                assertAdmissionWorkerRetries(runs.waitForRun("retry", 1.minutes, 1.minutes))
                 assertBlockingRetries(runs.waitForRun("retry", 1.minutes, 1.minutes))
                 assertBlockingRetries(workflows.waitForWorkflow("retry", 1.minutes, 1.minutes))
                 assertBoundedRejections(polling = true) {

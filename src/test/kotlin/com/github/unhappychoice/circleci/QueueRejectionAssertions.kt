@@ -1,6 +1,7 @@
 package com.github.unhappychoice.circleci
 
 import io.reactivex.rxjava3.core.Single
+import io.reactivex.rxjava3.schedulers.Schedulers
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -63,10 +64,32 @@ internal fun assertBoundedRejections(polling: Boolean, forwarded: Boolean = fals
     }
 }
 
-internal fun assertBlockingRetries(overflow: Single<*>) {
+internal fun assertAdmissionWorkerRetries(overflow: Single<*>) {
+    val entered = CountDownLatch(REJECTION_WORKERS)
+    val release = CountDownLatch(1)
+    val drained = CountDownLatch(REJECTION_PENDING_LIMIT)
+    val rejection = Single.error<Unit>(QueueRejection("Queue full")).notifyResult(Schedulers.trampoline())
+    try {
+        repeat(REJECTION_WORKERS) {
+            rejection.doOnError {
+                entered.countDown()
+                release.await()
+            }.test()
+        }
+        assertTrue(entered.await(5, SECONDS))
+        repeat(REJECTION_PENDING_LIMIT) { rejection.doOnError { drained.countDown() }.test() }
+        assertBlockingRetries(overflow, "CircleCI-poll-admission")
+    } finally {
+        release.countDown()
+    }
+    assertTrue(drained.await(5, SECONDS))
+}
+
+internal fun assertBlockingRetries(overflow: Single<*>, expectedThread: String = "CircleCI-queue-rejection") {
     val entered = CountDownLatch(REJECTION_WORKERS)
     val retries = List(REJECTION_WORKERS) {
         overflow.doOnError {
+            assertEquals(expectedThread, Thread.currentThread().name)
             entered.countDown()
             assertTrue(entered.await(5, SECONDS))
             assertThrows(RejectedExecutionException::class.java) {
