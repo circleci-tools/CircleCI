@@ -1,7 +1,10 @@
 package com.github.unhappychoice.circleci
 
+import io.reactivex.rxjava3.core.Single
+import io.reactivex.rxjava3.schedulers.Schedulers
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.spekframework.spek2.Spek
 import java.util.concurrent.CompletableFuture
@@ -10,6 +13,20 @@ import java.util.concurrent.TimeUnit.MILLISECONDS
 import java.util.concurrent.TimeUnit.SECONDS
 
 object QueueRejectionSpec : Spek({
+    test("a rejection already delivered on a rejection worker stays on that worker") {
+        val rejection = QueueRejection("Queue full")
+        val threads = mutableListOf<Thread>()
+        Single.error<Unit>(rejection)
+            .notifyResult(Schedulers.trampoline())
+            .doOnError { threads.add(Thread.currentThread()) }
+            .notifyResult(Schedulers.trampoline())
+            .doOnError { threads.add(Thread.currentThread()) }
+            .test().awaitDone(5, SECONDS).assertError(rejection)
+
+        assertEquals("CircleCI-queue-rejection", threads[0].name)
+        assertSame(threads[0], threads[1])
+    }
+
     listOf(false, true).forEach { interrupted ->
         test("a nested poll waits for admission and preserves interrupted=$interrupted") {
             val submitted = CompletableFuture<Boolean>()
