@@ -860,6 +860,25 @@ object CircleCIAPIClientV2HttpSpec : Spek({
             assertEquals(JsonParser.parseString(expected), JsonParser.parseString(body))
         }
 
+        test("copies a creation response with only the restriction type") {
+            withResponse("""{"restriction_type":"project"}""", "POST", path, 201) { client ->
+                val request = CreateContextRestrictionRequest("project", "project-id")
+                val result = client.createContextRestriction("context-id", request).blockingSingle()
+                assertNull(result.id)
+                assertNull(result.restrictionValue)
+                assertEquals(RestrictionCreated(restrictionType = "project"), result.copy())
+            }
+        }
+
+        test("copies an empty creation response") {
+            withResponse("{}", "POST", path, 201) { client ->
+                val request = CreateContextRestrictionRequest("project", "project-id")
+                val result = client.createContextRestriction("context-id", request).blockingSingle()
+                assertNull(result.restrictionType)
+                assertEquals(RestrictionCreated(), result.copy())
+            }
+        }
+
         test("creates an expression restriction and decodes a null name") {
             val expression = "pipeline.git.branch == \"main\""
             val response = """
