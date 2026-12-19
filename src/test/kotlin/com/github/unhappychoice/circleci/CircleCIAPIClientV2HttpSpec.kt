@@ -918,6 +918,25 @@ object CircleCIAPIClientV2HttpSpec : Spek({
             }
         }
 
+        test("defaults omitted pipeline definition items to an empty list") {
+            withResponse("{}", "GET", path) { client ->
+                val page = client.listPipelineDefinitions("project-id").blockingSingle()
+                assertEquals(0, page.items.size)
+                assertEquals(emptyList<PipelineDefinition>(), page.copy().items)
+                assertNull(page.nextPageToken)
+            }
+        }
+
+        test("preserves the page token when pipeline definition items are omitted or empty") {
+            listOf("""{"next_page_token":"next"}""", """{"items":[],"next_page_token":"next"}""").forEach { body ->
+                withResponse(body, "GET", path) { client ->
+                    val page = client.listPipelineDefinitions("project-id").blockingSingle()
+                    assertEquals(emptyList<PipelineDefinition>(), page.items)
+                    assertEquals("next", page.nextPageToken)
+                }
+            }
+        }
+
         test("decodes list items and forwards an opaque pipeline definition page token") {
             val partial = """{"config_source":{"file_path":".circleci/managed.yml"},"checkout_source":null}"""
             val token = "next +/=%"
