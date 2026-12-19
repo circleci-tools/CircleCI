@@ -17,7 +17,8 @@ import kotlin.time.Duration
  * Polls [CircleCIAPIClientV2.getWorkflowById] on subscription and returns the first terminal snapshot.
  * The first poll is scheduled immediately and subsequent polls wait [pollInterval] after completion.
  * Synchronous run and workflow polls share eight workers and 256 pending slots across clients.
- * A full queue emits a [java.util.concurrent.RejectedExecutionException].
+ * A full queue emits a [java.util.concurrent.RejectedExecutionException]. Under saturation,
+ * the subscribing thread may run poll admission and deliver the rejection inline.
  * Both durations must be positive and finite. [timeout] includes queueing and requests.
  * Unknown nonblank statuses continue polling until a known terminal status or the deadline.
  * A response with a missing, null, or blank status emits an [IllegalStateException].
@@ -26,7 +27,7 @@ import kotlin.time.Duration
 fun CircleCIAPIClientV2.waitForWorkflow(workflowId: String, pollInterval: Duration, timeout: Duration): Single<Workflow> =
     waitForWorkflow(
         workflowId, pollInterval, timeout,
-        Schedulers.io(), pollTimerScheduler, timeoutScheduler = Schedulers.io(), notifyScheduler = Schedulers.io(),
+        pollAdmissionScheduler, pollTimerScheduler, timeoutScheduler = Schedulers.io(), notifyScheduler = Schedulers.io(),
         nanoTime = System::nanoTime
     )
 
