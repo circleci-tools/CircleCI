@@ -49,6 +49,27 @@ object PendingTaskSpec : Spek({
         }
     }
 
+    test("cancellation before submission skips the executor") {
+        withBusyExecutor { executor ->
+            executor.beforeSubmit = { error("Cancelled task was submitted") }
+            val task = PendingTask(executor) { error("Cancelled task ran") }
+            task.cancel()
+            task.submit()
+            assertEquals(0, executor.removals)
+        }
+    }
+
+    test("cancellation after dequeue prevents the action from running") {
+        withBusyExecutor { executor ->
+            val task = PendingTask(executor) { error("Cancelled task ran") }
+            task.submit()
+            val dequeued = executor.queue.remove()
+            task.cancel()
+            dequeued.run()
+            assertEquals(1, executor.removals)
+        }
+    }
+
     test("disposal during submission frees the slot as soon as execute returns") {
         withBusyExecutor { executor ->
             val observer = TestObserver<Unit>()
