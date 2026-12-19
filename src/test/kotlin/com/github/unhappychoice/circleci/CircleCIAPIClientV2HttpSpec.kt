@@ -699,7 +699,8 @@ object CircleCIAPIClientV2HttpSpec : Spek({
 
     test("deletes a context") {
         withResponse("""{"message":"Context deleted"}""", "DELETE", "/context/context-id") { client ->
-            assertEquals("Context deleted", client.deleteContext("context-id").blockingSingle().message)
+            val message: String = client.deleteContext("context-id").blockingSingle().message
+            assertEquals("Context deleted", message)
         }
     }
 
@@ -1042,6 +1043,45 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         withResponse("""{"message":"Restriction deleted"}""", "DELETE", path) { client ->
             val result = client.deleteContextRestriction("context-id", "restriction-id").blockingSingle()
             assertEquals("Restriction deleted", result.message)
+        }
+    }
+
+    test("deletes a context restriction without a confirmation message") {
+        withResponse("{}", "DELETE", "/context/context-id/restrictions/restriction-id") { client ->
+            assertNull(client.deleteContextRestriction("context-id", "restriction-id").blockingSingle().copy().message)
+        }
+    }
+
+    test("uses the group deletion default only when the message is omitted") {
+        val path = "/organizations/org-id/groups/group-id"
+        withResponse("{}", "DELETE", path) { client ->
+            assertEquals("Group deleted.", client.deleteGroup("org-id", "group-id").blockingSingle().message)
+        }
+        withResponse("""{"message":"Removed"}""", "DELETE", path) { client ->
+            assertEquals("Removed", client.deleteGroup("org-id", "group-id").blockingSingle().message)
+        }
+    }
+
+    test("deletes a webhook with or without a confirmation message") {
+        val path = "/webhook/webhook-id"
+        withResponse("{}", "DELETE", path) { client ->
+            assertNull(client.deleteWebhook("webhook-id").blockingSingle().copy().message)
+        }
+        withResponse("""{"message":"Removed"}""", "DELETE", path) { client ->
+            assertEquals("Removed", client.deleteWebhook("webhook-id").blockingSingle().message)
+        }
+    }
+
+    test("deletes a pipeline definition without a confirmation message") {
+        withResponse("{}", "DELETE", "/projects/project-id/pipeline-definitions/definition-id") { client ->
+            val result = client.deletePipelineDefinition("project-id", "definition-id").blockingSingle()
+            assertNull(result.copy().message)
+        }
+    }
+
+    test("deletes a trigger without a confirmation message") {
+        withResponse("{}", "DELETE", "/projects/project-id/triggers/trigger-id") { client ->
+            assertNull(client.deleteTrigger("project-id", "trigger-id").blockingSingle().copy().message)
         }
     }
 
