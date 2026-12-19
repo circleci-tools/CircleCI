@@ -321,10 +321,10 @@ at the call site.
 ## Downloading artifacts
 
 On master, list artifact metadata with the V2 client, then pass an `Artifact`
-to [`CircleCIAPIClient.downloadArtifact`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/CircleCIAPIClient.kt)
-for CircleCI Cloud. For CircleCI Server, use the
-[`CircleCIServerClient`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/CircleCIServerClient.kt)
-returned by `server()` or `serverAsync()` for both listing and downloading.
+to [`CircleCIArtifactClient.downloadArtifact`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/CircleCIArtifactClient.kt).
+Use the `CircleCIAPIClient` facade for Cloud downloads. On Server, the
+`CircleCIServerClient` returned by `server()` or `serverAsync()` supports both
+listing and downloading.
 
 `downloadArtifact` returns a `Single` that emits the callback's result. Read or
 copy the stream inside the callback because the client closes it when the
