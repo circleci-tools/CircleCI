@@ -29,6 +29,7 @@ data class CreateScheduleTimetable(
         require((daysOfWeek != null) xor (daysOfMonth != null)) {
             "Specify exactly one of daysOfWeek or daysOfMonth."
         }
+        requireScheduleTimetableValues(perHour, hoursOfDay, daysOfWeek, daysOfMonth, months)
     }
 }
 
@@ -44,4 +45,21 @@ internal fun requireScheduleRef(parameters: Map<String, Any>) {
     require("branch" in parameters || "tag" in parameters) {
         "Schedule parameters must include a branch or tag."
     }
+}
+
+private val scheduleWeekdays = setOf("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
+private val scheduleMonths = setOf("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")
+
+internal fun requireScheduleTimetableValues(
+    perHour: Int?,
+    hoursOfDay: List<Int>?,
+    daysOfWeek: List<String>?,
+    daysOfMonth: List<Int>?,
+    months: List<String>?
+) {
+    require(perHour == null || perHour in 1..60) { "perHour must be between 1 and 60." }
+    require(hoursOfDay.orEmpty().all { it in 0..24 }) { "hoursOfDay values must be between 0 and 24." }
+    require(daysOfWeek.orEmpty().all { it in scheduleWeekdays }) { "daysOfWeek values must be in $scheduleWeekdays." }
+    require(daysOfMonth.orEmpty().all { it in 1..31 }) { "daysOfMonth values must be between 1 and 31." }
+    require(months.orEmpty().all { it in scheduleMonths }) { "months values must be in $scheduleMonths." }
 }
