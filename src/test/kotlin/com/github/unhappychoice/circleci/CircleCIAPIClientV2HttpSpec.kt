@@ -19,6 +19,7 @@ import com.github.unhappychoice.circleci.v2.request.UpdatePipelineDefinitionRequ
 import com.github.unhappychoice.circleci.v2.request.UpdateTriggerRequest
 import com.github.unhappychoice.circleci.v2.request.UpdateWebhookRequest
 import com.github.unhappychoice.circleci.v2.request.WebhookScopeRequest
+import com.github.unhappychoice.circleci.v2.response.CheckoutKey
 import com.github.unhappychoice.circleci.v2.response.Collaboration
 import com.github.unhappychoice.circleci.v2.response.ComponentVersion
 import com.github.unhappychoice.circleci.v2.response.ComponentVersionListResponse
@@ -143,6 +144,40 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         val path = "/project/gh%2Fmy-org%2Fmy-repo/checkout-key?digest=md5"
         withResponse("""{"items":[]}""", "GET", path) { client ->
             client.getProjectCheckoutKeys("gh/my-org/my-repo", digest = "md5").blockingSingle()
+        }
+    }
+
+    group("project checkout keys by fingerprint") {
+        val projectSlug = "gh/my-org/my-repo"
+        val fingerprint = "SHA256:abc/def+ghi"
+        val path = "/project/gh%2Fmy-org%2Fmy-repo/checkout-key/SHA256:abc%2Fdef+ghi"
+
+        test("fetches a checkout key with the fingerprint in a single path segment") {
+            val response = """
+                {"public-key":"ssh-rsa example","type":"deploy-key","fingerprint":"$fingerprint",
+                 "preferred":true,"created-at":"2025-01-02T03:04:05Z"}
+            """.trimIndent()
+            withResponse(response, "GET", path) { client ->
+                client.getProjectCheckoutKey(projectSlug, fingerprint).test().assertResult(
+                    CheckoutKey("ssh-rsa example", "deploy-key", fingerprint, true, OffsetDateTime.parse("2025-01-02T03:04:05Z"))
+                )
+            }
+        }
+
+        test("deletes the specified checkout key and returns the server message") {
+            withResponse("""{"message":"Key deleted"}""", "DELETE", path) { client ->
+                assertEquals("Key deleted", client.deleteProjectCheckoutKey(projectSlug, fingerprint).blockingSingle().message)
+            }
+        }
+
+        test("exposes the status and body when the checkout key is missing") {
+            val body = """{"message":"Checkout key not found"}"""
+            withResponse(body, "GET", path, 404) { client ->
+                client.getProjectCheckoutKey(projectSlug, fingerprint).test()
+                    .assertNoValues().assertNotComplete().assertError { error ->
+                        error is HttpException && error.code() == 404 && error.response()?.errorBody()?.string() == body
+                    }
+            }
         }
     }
 
