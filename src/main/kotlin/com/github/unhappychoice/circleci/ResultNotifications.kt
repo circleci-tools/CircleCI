@@ -33,11 +33,11 @@ internal class ResultNotifications(private val name: String) {
     // Reserve before starting work. Each Maybe schedules at most one terminal notification.
     fun <T : Any> deliver(source: Maybe<T>): Maybe<T> = Maybe.defer {
         if (!slots.tryAcquire()) return@defer Maybe.error(RejectedExecutionException("$name notification queue is full"))
-        val slot = Slot()
+        val slot = Slot(slots, executor)
         source.observeOn(Schedulers.from(slot)).doOnDispose(slot::cancel)
     }
 
-    private inner class Slot : Executor, Runnable {
+    class Slot(private val slots: Semaphore, private val executor: ThreadPoolExecutor) : Executor, Runnable {
         private var cancelled = false
         private var notification: Runnable? = null
 
