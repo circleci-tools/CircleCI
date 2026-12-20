@@ -189,13 +189,40 @@ object CircleCIAPIClientV3HttpSpec : Spek({
         }
     }
 
-    test("triggerRun rejects a success response with non-object run data") {
+    test("triggerRun accepts a run ID without project references") {
         MockWebServer().use { server ->
             server.start()
-            server.enqueue(MockResponse(code = 201, body = """{"data":[]}"""))
+            server.enqueue(MockResponse(code = 201, body = """{"data":{"id":"$runId"}}"""))
 
-            server.client().triggerRun(TriggerRunRequest(pipelineId)).test()
-                .assertFailure(JsonSyntaxException::class.java)
+            val response = server.client().triggerRun(TriggerRunRequest(pipelineId)).blockingSingle()
+
+            assertEquals(runId, response.data.id)
+            assertNull(response.data.references)
+        }
+    }
+
+    listOf(
+        "null",
+        "{}",
+        """{"data":null}""",
+        """{"data":[]}""",
+        """{"data":{}}""",
+        """{"data":{"id":null}}""",
+        """{"data":{"id":""}}""",
+        """{"data":{"id":"  "}}""",
+        """{"data":{"id":123}}""",
+        """{"data":{"id":true}}""",
+        """{"data":{"id":[]}}""",
+        """{"data":{"id":{}}}"""
+    ).forEach { body ->
+        test("triggerRun rejects a creation response without a usable run ID in $body") {
+            MockWebServer().use { server ->
+                server.start()
+                server.enqueue(MockResponse(code = 201, body = body))
+
+                server.client().triggerRun(TriggerRunRequest(pipelineId)).test()
+                    .assertFailure(JsonSyntaxException::class.java)
+            }
         }
     }
 
