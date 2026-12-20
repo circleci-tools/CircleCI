@@ -24,5 +24,6 @@ data class TriggerPipelineRunRequest(
         require(config == null || checkout == null || (config.branch != null) == (checkout.branch != null)) {
             "Config and checkout must use the same reference type"
         }
+        requirePipelineParameterSizes(parameters)
     }
 }

@@ -13,6 +13,7 @@ data class TriggerNewPipelineRequest(
 ) {
     init {
         require(branch == null || tag == null) { "Specify at most one of branch or tag" }
+        requirePipelineParameterSizes(parameters)
     }
 
     override fun toString() = redactedToString(this)
