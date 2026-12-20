@@ -83,6 +83,16 @@ waiting at either stage. If either queue is full and the call cannot start
 immediately, the subscription receives an `AsyncCallOverloadException`.
 Disposing a queued subscription frees its pending slot.
 
+Async API calls, artifact downloads, and polling waits each have a separate
+notification pool shared across clients. Each pool runs up to 16 callbacks
+concurrently and reserves space for up to 528 subscriptions, including work
+in progress. With all workers blocked, up to 512 more results can wait.
+When no reservation is available, a new subscription receives a
+`RejectedExecutionException` on the subscribing thread before work starts.
+Disposing a waiting subscription frees its reservation. A running callback
+holds its reservation until it returns. Avoid blocking a callback on another
+result from the same pool, since all workers could be waiting for each other.
+
 ### CircleCI Cloud API v3
 
 Use a personal API token and a pipeline definition ID to trigger a run and wait
@@ -268,7 +278,7 @@ up to 256 pending top-level downloads. A subscription to a full queue receives a
 download worker runs inline and uses an additional slot. If all eight slots are in
 use, the nested download fails without waiting for a slot.
 Read or copy the stream within the callback. The client closes the response when
-the callback exits, including on failure. The RxJava I/O scheduler delivers the
+the callback exits, including on failure. The artifact notification pool delivers the
 result or error, including a `RejectedExecutionException` when all slots are busy
 and a nested download cannot start.
 Disposing a queued download removes it from the queue without starting it. Disposing an

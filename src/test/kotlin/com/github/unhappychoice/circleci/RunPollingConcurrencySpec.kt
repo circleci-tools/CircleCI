@@ -328,6 +328,17 @@ object RunPollingConcurrencySpec : Spek({
         }
     }
 
+    test("poll notifications reserve bounded capacity before polling") {
+        MockWebServer().use { server ->
+            repeat(32) { server.enqueue(endedRun()) }
+            server.start()
+            val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV3()
+            assertBoundedNotifications(pollNotifications, server, 32) {
+                client.waitForRun("run-id", 1.minutes, 1.minutes).map { "ok" }.toObservable()
+            }
+        }
+    }
+
     test("a blocked success callback leaves a poll worker free for another wait") {
         val calledBack = CountDownLatch(SYNCHRONOUS_POLL_LIMIT)
         val releaseCallback = CountDownLatch(1)

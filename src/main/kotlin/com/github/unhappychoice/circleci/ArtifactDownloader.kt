@@ -5,7 +5,6 @@ import io.reactivex.rxjava3.core.Single
 import io.reactivex.rxjava3.core.SingleEmitter
 import io.reactivex.rxjava3.disposables.SerialDisposable
 import io.reactivex.rxjava3.exceptions.Exceptions
-import io.reactivex.rxjava3.schedulers.Schedulers
 import okhttp3.Dispatcher
 import okhttp3.Dns
 import okhttp3.HttpUrl
@@ -41,7 +40,7 @@ internal class ArtifactDownloader(
         download(artifact, consume, emitter, onDownloadWorker = false)
       }
     }
-  }.observeOn(Schedulers.io())
+  }.let(artifactNotifications::deliver)
 
   private fun <T : Any> download(
     artifact: Artifact,

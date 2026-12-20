@@ -33,10 +33,10 @@ internal class AsyncRxJavaCallAdapterFactory(maxPendingCalls: Int) : CallAdapter
             }
             // Retrofit emits at most one value. Schedule the result only once it is ready.
             preparation.ready.andThen(request.unsubscribeOn(scheduler))
-              .singleElement().observeOn(scheduler).toObservable()
+              .singleElement().let(apiNotifications::deliver).toObservable()
           })
           is Completable -> AsyncCompletable(
-            preparation.ready.andThen(source.unsubscribeOn(scheduler)).observeOn(scheduler),
+            apiNotifications.deliver(preparation.ready.andThen(source.unsubscribeOn(scheduler))),
           )
           else -> error("Unsupported async RxJava return type")
         }
