@@ -3,6 +3,7 @@ package com.github.unhappychoice.circleci
 import com.github.unhappychoice.circleci.v2.request.AddEnvironmentVariableRequest
 import com.github.unhappychoice.circleci.v2.request.ContinuePipelineRequest
 import com.github.unhappychoice.circleci.v2.request.CreateContextRestrictionRequest
+import com.github.unhappychoice.circleci.v2.request.CreateOrganizationRequest
 import com.github.unhappychoice.circleci.v2.request.CreatePipelineDefinitionRequest
 import com.github.unhappychoice.circleci.v2.request.CreateScheduleParameters
 import com.github.unhappychoice.circleci.v2.request.CreateScheduleTimetable
@@ -649,6 +650,26 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         val response = """{"id":"user-id","login":"test-login","name":"Test User","avatar_url":null}"""
         withResponse(response, "GET", "/me") { client ->
             client.getMe().test().assertResult(User("user-id", "test-login", "Test User", null))
+        }
+    }
+
+    test("creates an organization with the requested name and VCS type") {
+        val response = """{"id":"org-id","name":"Example","slug":"gh/example","vcs_type":"github"}"""
+        val body = withResponse(response, "POST", "/organization", status = 201) { client ->
+            client.createOrganization(CreateOrganizationRequest("Example", "github")).test()
+                .assertResult(Organization("org-id", "Example", "gh/example", "github"))
+        }
+        val expected = """{"name":"Example","vcs_type":"github"}"""
+        assertEquals(JsonParser.parseString(expected), JsonParser.parseString(body))
+    }
+
+    test("exposes the HTTP status and error body when organization creation is forbidden") {
+        val response = """{"message":"Forbidden"}"""
+        withResponse(response, "POST", "/organization", status = 403) { client ->
+            client.createOrganization(CreateOrganizationRequest("Example", "github")).test()
+                .assertNoValues().assertNotComplete().assertError { error ->
+                    error is HttpException && error.code() == 403 && error.response()?.errorBody()?.string() == response
+                }
         }
     }
 
