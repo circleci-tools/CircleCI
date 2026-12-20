@@ -7,9 +7,38 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.spekframework.spek2.Spek
 import retrofit2.HttpException
 import java.util.concurrent.TimeUnit.SECONDS
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 object WorkflowHttpSpec : Spek({
+    listOf(204, 205).forEach { code ->
+        test("async waitForWorkflow fails after one request on HTTP $code") {
+            MockWebServer().use { server ->
+                server.enqueue(MockResponse(code = code))
+                server.enqueue(MockResponse(body = workflowJson("workflow-id")))
+                server.start()
+                val client = CircleCIAPIClient.async("test-token", server.url("/api/").toString()).clientV2()
+
+                client.waitForWorkflow("workflow-id", 10.milliseconds, 5.seconds).test().awaitDone(10, SECONDS)
+                    .assertFailure(IllegalStateException::class.java)
+                assertEquals(1, server.requestCount)
+            }
+        }
+    }
+
+    test("async waitForWorkflow polls until a running workflow reaches success") {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse(body = workflowJson("workflow-id", statusJson = "\"running\"")))
+            server.enqueue(MockResponse(body = workflowJson("workflow-id")))
+            server.start()
+            val client = CircleCIAPIClient.async("test-token", server.url("/api/").toString()).clientV2()
+
+            client.waitForWorkflow("workflow-id", 10.milliseconds, 5.seconds).test().awaitDone(10, SECONDS)
+                .assertComplete().assertNoErrors().assertValue { it.status == "success" }
+            assertEquals(2, server.requestCount)
+        }
+    }
+
     mapOf("omitted" to null, "null" to "null", "empty" to "\"\"", "whitespace-only" to "\" \\t\"")
         .forEach { (name, statusJson) ->
             test("waitForWorkflow rejects a $name status after one request") {
