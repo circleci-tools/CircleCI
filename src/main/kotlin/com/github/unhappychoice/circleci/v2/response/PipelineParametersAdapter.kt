@@ -25,10 +25,14 @@ internal class PipelineParametersAdapter : TypeAdapter<Map<String, Any?>>() {
     override fun write(writer: JsonWriter, value: Map<String, Any?>) = delegate.write(writer, value)
 
     private companion object {
-        val delegate = GsonBuilder()
-            .setObjectToNumberStrategy(ToNumberPolicy.LAZILY_PARSED_NUMBER)
-            .registerTypeAdapterFactory(StringMapAdapterFactory(checkNestedObjects = true))
-            .create()
-            .getAdapter(object : TypeToken<@JvmSuppressWildcards Map<String, Any?>>() {})
+        val delegate = GsonBuilder().pipelineParametersAdapter(
+            object : TypeToken<@JvmSuppressWildcards Map<String, Any?>>() {}
+        )
     }
 }
+
+internal fun <T> GsonBuilder.pipelineParametersAdapter(type: TypeToken<T>): TypeAdapter<T> =
+    setObjectToNumberStrategy(ToNumberPolicy.LAZILY_PARSED_NUMBER)
+        .registerTypeAdapterFactory(StringMapAdapterFactory(checkNestedObjects = true))
+        .create()
+        .getAdapter(type)
