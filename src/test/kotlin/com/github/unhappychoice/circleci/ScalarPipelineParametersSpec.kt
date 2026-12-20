@@ -53,6 +53,18 @@ object ScalarPipelineParametersSpec : Spek({
         }
     }
 
+    test("continuation and schedule creation expose decoded integers without rounding") {
+        val marker = 9007199254740993L
+        val parameters = mapOf("branch" to "main", "marker" to marker)
+        val continuation = ContinuePipelineRequest("key", "version: 2.1", parameters)
+        val schedule = CreateScheduleParameters("Nightly", timetable, ScheduleAttributionActor.SYSTEM, parameters)
+
+        val decodedContinuation = gson.fromJson(gson.toJson(continuation), continuation.javaClass)
+        val decodedSchedule = gson.fromJson(gson.toJson(schedule), schedule.javaClass)
+        assertEquals(marker, (requireNotNull(decodedContinuation.parameters).getValue("marker") as Number).toLong())
+        assertEquals(marker, (decodedSchedule.parameters.getValue("marker") as Number).toLong())
+    }
+
     test("triggerPipelineRun still accepts structured parameters") {
         val request = TriggerPipelineRunRequest(parameters = mapOf("targets" to listOf("a", "b")))
         assertEquals("""{"parameters":{"targets":["a","b"]}}""", gson.toJson(request))
