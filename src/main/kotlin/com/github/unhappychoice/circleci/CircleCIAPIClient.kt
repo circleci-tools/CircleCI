@@ -374,9 +374,7 @@ class CircleCIAPIClient private constructor(
     val delegate = apiCalls(okHttpV1)
     return Call.Factory { request ->
       val method = request.tag(Invocation::class.java)?.method()
-      if (method?.name == "addHerokuKey" &&
-        (method.declaringClass == CircleCIAPIClientV1::class.java || method.declaringClass == CircleCIAPIClientV1_1::class.java)
-      ) {
+      if (method?.isAnnotationPresent(OmitInvocation::class.java) == true) {
         delegate.newCall(request.newBuilder().tag(Invocation::class.java, null).build())
       } else {
         delegate.newCall(request)
