@@ -12,10 +12,11 @@ internal class ResultAdapterFactory : TypeAdapterFactory {
     override fun <T> create(gson: Gson, type: TypeToken<T>): TypeAdapter<T>? {
         val decode: (JsonReader) -> Any = when (type.rawType) {
             PipelineRunResult::class.java -> gson.getAdapter(PipelineRunBody::class.java)::readResult
+            EnvironmentVariable::class.java -> JsonReader::readEnvironmentVariable
             ContextEnvironmentVariableUpdateResult::class.java -> JsonReader::readContextUpdate
             else -> return null
         }
-        val delegate = gson.getDelegateAdapter(this, type)
+        val delegate by lazy { gson.getDelegateAdapter(this, type) }
         return object : TypeAdapter<T>() {
             override fun read(reader: JsonReader): T = decode(reader) as T
 

@@ -759,7 +759,7 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         }
     }
 
-    test("prefers complete context environment variable metadata over an acknowledgment") {
+    test("decodes the same complete metadata for listings and updates even with an acknowledgment") {
         val response = """
             {
               "message": "Updated",
@@ -769,19 +769,33 @@ object CircleCIAPIClientV2HttpSpec : Spek({
               "updated_at": "2025-01-03T04:05:06.123456Z"
             }
         """.trimIndent()
+        val expected = EnvironmentVariable(
+            variable = "VAR",
+            createdAt = OffsetDateTime.parse("2025-01-02T03:04:05.042Z"),
+            updatedAt = OffsetDateTime.parse("2025-01-03T04:05:06.123456Z"),
+            contextId = "context-id"
+        )
+        val page = """{"items":[$response],"next_page_token":null}"""
+        withResponse(page, "GET", "/context/context-id/environment-variable") { client ->
+            assertEquals(expected, client.listEnvironmentVariablesFromContext("context-id").blockingSingle().items.single())
+        }
         val body = withResponse(response, "PUT", "/context/context-id/environment-variable/VAR") { client ->
             val result = client.addEnvironmentVariableToContext(
                 "context-id", "VAR", AddEnvironmentVariableRequest("test-value")
             ).blockingSingle()
-            val expected = EnvironmentVariable(
-                variable = "VAR",
-                createdAt = OffsetDateTime.parse("2025-01-02T03:04:05.042Z"),
-                updatedAt = OffsetDateTime.parse("2025-01-03T04:05:06.123456Z"),
-                contextId = "context-id"
-            )
             assertEquals(ContextEnvironmentVariableUpdateResult.Metadata(expected), result)
         }
         assertEquals("test-value", JsonParser.parseString(body).asJsonObject["value"].asString)
+    }
+
+    listOf("null", """{"message":"Updated"}""").forEach { item ->
+        test("rejects $item as a listed context environment variable") {
+            val page = """{"items":[$item],"next_page_token":null}"""
+            withResponse(page, "GET", "/context/context-id/environment-variable") { client ->
+                client.listEnvironmentVariablesFromContext("context-id").test()
+                    .assertFailure(JsonParseException::class.java)
+            }
+        }
     }
 
     test("returns an acknowledgment when a context environment variable update returns only a message") {
@@ -807,6 +821,29 @@ object CircleCIAPIClientV2HttpSpec : Spek({
 
     listOf(
         "incomplete metadata" to """{"variable":"VAR"}""",
+        "a numeric context ID" to """
+            {"variable":"VAR","created_at":"2025-01-02T03:04:05Z","updated_at":"2025-01-03T04:05:06Z","context_id":123}
+        """.trimIndent(),
+        "a null variable name" to """
+            {"variable":null,"created_at":"2025-01-02T03:04:05Z","updated_at":"2025-01-03T04:05:06Z","context_id":"id"}
+        """.trimIndent()
+    ).forEach { (description, response) ->
+        test("rejects $description in context environment variable listings and updates") {
+            val path = "/context/context-id/environment-variable"
+            val page = """{"items":[$response],"next_page_token":null}"""
+            withResponse(page, "GET", path) { client ->
+                client.listEnvironmentVariablesFromContext("context-id").test()
+                    .assertFailure(JsonParseException::class.java)
+            }
+            withResponse(response, "PUT", "$path/VAR") { client ->
+                client.addEnvironmentVariableToContext("context-id", "VAR", AddEnvironmentVariableRequest("test-value"))
+                    .test()
+                    .assertFailure(JsonParseException::class.java)
+            }
+        }
+    }
+
+    listOf(
         "a non-object response" to """["Updated"]""",
         "an object message" to """{"message":{"text":"Updated"}}""",
         "a numeric message" to """{"message":123}"""
