@@ -32,11 +32,11 @@ internal class AsyncRxJavaCallAdapterFactory(maxPendingCalls: Int) : CallAdapter
               withPollStopCondition(pollingStopped) { source.subscribe(observer) }
             }
             // Retrofit emits at most one value. Schedule the result only once it is ready.
-            preparation.ready.andThen(request.unsubscribeOn(scheduler))
+            preparation.ready.andThen(asyncDisposals.bind(request))
               .singleElement().observeOn(scheduler).toObservable()
           })
           is Completable -> AsyncCompletable(
-            preparation.ready.andThen(source.unsubscribeOn(scheduler)).observeOn(scheduler),
+            preparation.ready.andThen(asyncDisposals.bind(source)).observeOn(scheduler),
           )
           else -> error("Unsupported async RxJava return type")
         }

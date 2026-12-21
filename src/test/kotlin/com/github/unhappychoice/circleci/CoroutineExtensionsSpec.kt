@@ -257,6 +257,35 @@ object CoroutineExtensionsSpec : Spek({
         }
     }
 
+    test("repeated Observable and Completable cancellations share bounded disposal capacity") {
+        val gate = DisposalGate()
+        try {
+            runBlocking {
+                withTimeout(10_000) {
+                    repeat(DISPOSAL_CAPACITY) { index ->
+                        val job = launch(start = CoroutineStart.UNDISPATCHED) {
+                            val source = gate.source<Int>(index)
+                            if (index % 2 == 0) source.await() else source.ignoreElements().await()
+                        }
+                        gate.awaitSubscription()
+                        job.cancelAndJoin()
+                    }
+                    repeat(10) { index ->
+                        val source = gate.source<Int>(999)
+                        val error = runCatching {
+                            if (index % 2 == 0) source.await() else source.ignoreElements().await()
+                        }.exceptionOrNull()
+                        assertTrue(error is RejectedExecutionException)
+                    }
+                    gate.assertSaturated()
+                }
+            }
+        } finally {
+            gate.open()
+        }
+        gate.assertAllDisposedOnce()
+    }
+
     test("Observable await leaves the caller dispatcher free and disposes on cancellation") {
         assertPendingRequestCanBeCancelled("GET") { client, onDispose ->
             client.clientV2().getMe().doOnDispose { onDispose() }.await()

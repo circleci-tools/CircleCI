@@ -2,7 +2,6 @@ package com.github.unhappychoice.circleci
 
 import io.reactivex.rxjava3.core.Completable
 import io.reactivex.rxjava3.core.Observable
-import io.reactivex.rxjava3.schedulers.Schedulers
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ThreadPoolExecutor
@@ -17,13 +16,14 @@ import kotlinx.coroutines.rx3.awaitSingle
  * Both extensions share 256 pending slots. A full queue throws [RejectedExecutionException].
  * An await already running on a worker subscribes inline.
  * Cancelling the calling coroutine removes queued subscriptions and schedules upstream
- * disposal on the RxJava I/O scheduler to stop in-flight HTTP calls.
+ * disposal on a separate pool. Each pool reserves up to 528 disposal slots across clients.
+ * Exhausting disposal slots throws [RejectedExecutionException] before subscribing upstream.
  */
 suspend fun <T : Any> Observable<T>.await(): T =
     when {
         this is AsyncCallSource -> awaitSingle()
-        Thread.currentThread() is AwaitThread -> unsubscribeOn(Schedulers.io()).awaitSingle()
-        else -> awaitWorker.andThen(unsubscribeOn(Schedulers.io())).awaitSingle()
+        Thread.currentThread() is AwaitThread -> awaitDisposals.bind(this).awaitSingle()
+        else -> awaitWorker.andThen(awaitDisposals.bind(this)).awaitSingle()
     }
 
 /**
@@ -34,13 +34,14 @@ suspend fun <T : Any> Observable<T>.await(): T =
  * Both extensions share 256 pending slots. A full queue throws [RejectedExecutionException].
  * An await already running on a worker subscribes inline.
  * Cancelling the calling coroutine removes queued subscriptions and schedules upstream
- * disposal on the RxJava I/O scheduler to stop in-flight HTTP calls.
+ * disposal on a separate pool. Each pool reserves up to 528 disposal slots across clients.
+ * Exhausting disposal slots throws [RejectedExecutionException] before subscribing upstream.
  */
 suspend fun Completable.await() =
     when {
         this is AsyncCallSource -> awaitCompletion()
-        Thread.currentThread() is AwaitThread -> unsubscribeOn(Schedulers.io()).awaitCompletion()
-        else -> awaitWorker.andThen(unsubscribeOn(Schedulers.io())).awaitCompletion()
+        Thread.currentThread() is AwaitThread -> awaitDisposals.bind(this).awaitCompletion()
+        else -> awaitWorker.andThen(awaitDisposals.bind(this)).awaitCompletion()
     }
 
 internal const val AWAIT_PENDING_LIMIT = 256

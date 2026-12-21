@@ -17,7 +17,8 @@ import kotlin.time.Duration
  * Polls [CircleCIAPIClientV2.getWorkflowById] on subscription and returns the first terminal snapshot.
  * The first poll is scheduled immediately and subsequent polls wait [pollInterval] after completion.
  * Synchronous run and workflow polls share eight workers and 256 pending slots across clients.
- * A full queue emits a [java.util.concurrent.RejectedExecutionException].
+ * All waits share 528 disposal slots until termination or completion of cancellation.
+ * A full queue or exhausted disposal slots emit a [java.util.concurrent.RejectedExecutionException].
  * Both durations must be positive and finite. [timeout] includes queueing and requests.
  * Unknown nonblank statuses continue polling until a known terminal status or the deadline.
  * A response with a missing, null, or blank status emits an [IllegalStateException].
@@ -27,7 +28,7 @@ fun CircleCIAPIClientV2.waitForWorkflow(workflowId: String, pollInterval: Durati
     waitForWorkflow(
         workflowId, pollInterval, timeout,
         Schedulers.io(), pollTimerScheduler, timeoutScheduler = Schedulers.io(), notifyScheduler = Schedulers.io(),
-        nanoTime = System::nanoTime
+        disposalPool = pollDisposals, nanoTime = System::nanoTime
     )
 
 internal fun CircleCIAPIClientV2.waitForWorkflow(
@@ -38,9 +39,10 @@ internal fun CircleCIAPIClientV2.waitForWorkflow(
     timerScheduler: Scheduler,
     timeoutScheduler: Scheduler = requestScheduler,
     notifyScheduler: Scheduler = requestScheduler,
+    disposalPool: DisposalPool? = null,
     nanoTime: () -> Long = { timerScheduler.now(NANOSECONDS) }
 ): Single<Workflow> = pollUntilTerminal(
-    pollInterval, timeout, requestScheduler, timerScheduler, timeoutScheduler, notifyScheduler, nanoTime,
+    pollInterval, timeout, requestScheduler, timerScheduler, timeoutScheduler, notifyScheduler, disposalPool, nanoTime,
     timeoutError = { TimeoutException("Workflow $workflowId did not finish within $timeout") },
     request = { pollingStopped -> workflowLookup(workflowId, pollingStopped) }
 ) { workflow ->

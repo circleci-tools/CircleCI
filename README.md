@@ -82,6 +82,11 @@ on `async` or `serverAsync` to change both queue limits, for example
 waiting at either stage. If either queue is full and the call cannot start
 immediately, the subscription receives an `AsyncCallOverloadException`.
 Disposing a queued subscription frees its pending slot.
+Before subscribing to Retrofit, async calls reserve a disposal slot so that
+cancelling a call can return even if request encoding blocks cleanup. Across
+clients, eight workers handle disposal and up to 528 calls can hold slots,
+including calls waiting for cleanup. If no slot is available, the call fails
+with `RejectedExecutionException` before starting the HTTP request.
 
 ### CircleCI Cloud API v3
 
@@ -187,7 +192,10 @@ including time spent queued, awaiting approval, or fetching status. It emits a
 expires. Request errors, including HTTP 429, terminate the wait immediately if
 they arrive before the deadline.
 Dispose the subscription to stop polling. The CircleCI run itself continues
-independently.
+independently. Run and workflow waits share a separate pool of eight disposal
+workers. Each wait reserves one of 528 slots until it terminates or its cleanup
+finishes. Additional waits fail with `RejectedExecutionException` while all
+slots are reserved.
 
 When a custom V3 client decorator defers its delegate call to another scheduler
 and reconstructs the run ID, use `forwardRunPoll` to carry the current poll's
@@ -323,8 +331,11 @@ Cancelling a queued call frees its slot immediately. A nested `await()`
 called on an await worker subscribes inline. Calling `await()`
 directly on an asynchronous client result enqueues the call with OkHttp without using
 the worker pool. Sources produced by RxJava operators use the shared pool.
-Cancelling the calling coroutine
-disposes the underlying subscription, cancelling the in-flight HTTP call.
+Cancelling the calling coroutine schedules disposal of the underlying subscription
+to cancel the in-flight HTTP call. Direct async calls use the async client's disposal
+pool. Other awaits share eight disposal workers and 528 slots across both extensions.
+Each slot stays reserved until termination or completion of cleanup. If all slots
+are reserved, `await()` throws `RejectedExecutionException` before subscribing upstream.
 
 ```kotlin
 import com.github.unhappychoice.circleci.CircleCIAPIClient

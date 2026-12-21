@@ -13,7 +13,8 @@ import kotlin.time.Duration
  * Polls [CircleCIAPIClientV3.getRun] on subscription until the phase is `ended`.
  * The first poll is scheduled on subscription, with [pollInterval] between subsequent polls.
  * Synchronous run and workflow polls share eight workers and 256 pending slots across clients.
- * A full queue emits a [java.util.concurrent.RejectedExecutionException].
+ * All waits share 528 disposal slots until termination or completion of cancellation.
+ * A full queue or exhausted disposal slots emit a [java.util.concurrent.RejectedExecutionException].
  * Both durations must be positive and finite. [timeout] includes queueing and requests.
  * A timeout emits a [java.util.concurrent.TimeoutException]. Request errors, including HTTP 429,
  * are forwarded immediately if they arrive before the deadline. Disposing stops polling.
@@ -27,7 +28,7 @@ fun CircleCIAPIClientV3.waitForRun(id: String, pollInterval: Duration, timeout: 
         id, pollInterval, timeout,
         Schedulers.io(),
         pollTimerScheduler, timeoutScheduler = Schedulers.io(), notifyScheduler = Schedulers.io(),
-        nanoTime = System::nanoTime
+        disposalPool = pollDisposals, nanoTime = System::nanoTime
     )
 
 internal fun CircleCIAPIClientV3.waitForRun(
@@ -38,9 +39,10 @@ internal fun CircleCIAPIClientV3.waitForRun(
     timerScheduler: Scheduler,
     timeoutScheduler: Scheduler = requestScheduler,
     notifyScheduler: Scheduler = requestScheduler,
+    disposalPool: DisposalPool? = null,
     nanoTime: () -> Long = { timerScheduler.now(NANOSECONDS) }
 ): Single<RunResponse> = pollUntilTerminal(
-    pollInterval, timeout, requestScheduler, timerScheduler, timeoutScheduler, notifyScheduler, nanoTime,
+    pollInterval, timeout, requestScheduler, timerScheduler, timeoutScheduler, notifyScheduler, disposalPool, nanoTime,
     timeoutError = { TimeoutException("Run $id did not end within $timeout") },
     request = { pollingStopped -> RunPollContext.wrap(id, pollingStopped, ::getRun) }
 ) { response ->

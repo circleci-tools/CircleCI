@@ -16,6 +16,7 @@ internal fun <T : Any> pollUntilTerminal(
     timerScheduler: Scheduler,
     timeoutScheduler: Scheduler,
     notifyScheduler: Scheduler,
+    disposalPool: DisposalPool?,
     nanoTime: () -> Long,
     timeoutError: () -> Throwable,
     request: (() -> Boolean) -> Observable<T>,
@@ -43,7 +44,7 @@ internal fun <T : Any> pollUntilTerminal(
                 if (deadlineReached()) throw timeoutError()
                 response
             }
-            .unsubscribeOn(timeoutScheduler)
+            .let { disposalPool?.bind(it) ?: it.unsubscribeOn(timeoutScheduler) }
             .doOnDispose { pollingStopped.pending.dispose() }
             .timeout(
                 timeoutNanos,
