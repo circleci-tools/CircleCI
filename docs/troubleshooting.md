@@ -82,3 +82,21 @@ values above the limit raise `IllegalArgumentException`.
 
 Omit the argument to use the five-minute default, or pass a value in range
 such as `Duration.ofMinutes(20)` for larger artifacts.
+
+## Why does an artifact download fail with "Artifact host resolves to a non-public address"?
+
+On master, `downloadArtifact` can raise this `UnknownHostException` even when
+DNS succeeds. By default, the client rejects a host if **any** address in the
+DNS response is non-public, even if other addresses are public. It also checks
+literal IP addresses. The configured CircleCI Server origin is exempt.
+
+Check the host named in the error. It may be a storage host reached through
+a redirect. If you expect a public destination, check the DNS answers from
+the environment running your application.
+
+If the host is a trusted private artifact store, pass its exact HTTPS origin
+when creating the client, for example
+`privateArtifactOrigins = setOf("https://artifacts.internal.example:8443")`.
+Omit the artifact path and query string. The client checks each redirect
+separately, so allowing the initial origin does not cover a different host
+or port. Cross-origin redirects still strip the `Circle-Token` header.
