@@ -54,6 +54,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.spekframework.spek2.Spek
 import retrofit2.HttpException
@@ -1295,6 +1296,29 @@ object CircleCIAPIClientV2HttpSpec : Spek({
     val usageExportId = "e8235eed-f121-4ae3-9c72-2719d6572818"
     val usageExportPath = "/organizations/org-id/usage_export_job"
 
+    test("rejects invalid usage export ranges before sending any requests") {
+        MockWebServer().use { server ->
+            server.start()
+            val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
+            val start = "2026-10-01T00:00:00Z"
+            listOf(
+                "2026-10-01" to start,
+                start to "2026-10-02T00:00:00",
+                start to "2026-10-02T00:00Z",
+                start to "2026-10-32T00:00:00Z",
+                start to "2026-09-30T23:59:59Z",
+                start to "2026-11-02T00:00:00Z",
+                start to "2026-11-01T01:00:00.001+01:00"
+            ).forEach { (from, to) ->
+                server.enqueue(MockResponse(code = 400))
+                assertThrows(IllegalArgumentException::class.java) {
+                    client.createUsageExport("org-id", CreateUsageExportRequest(from, to)).blockingSingle()
+                }
+            }
+            assertEquals(0, server.requestCount)
+        }
+    }
+
     test("serializes only dates when shared organization IDs are omitted and decodes the created job") {
         val start = "2025-01-01T00:00:00Z"
         val end = "2025-02-01T00:00:00Z"
@@ -1323,7 +1347,7 @@ object CircleCIAPIClientV2HttpSpec : Spek({
 
     test("serializes shared organization IDs in the usage export request") {
         val start = "2025-01-01T00:00:00Z"
-        val end = "2025-02-01T00:00:00Z"
+        val end = "2025-02-01T01:00:00+01:00"
         val sharedOrgIds = listOf("b9291e0d-a11e-41fb-8517-c545388b5953", "48931ceb-8a7c-4962-918c-6e819b5f260e")
         val response = """
             {
