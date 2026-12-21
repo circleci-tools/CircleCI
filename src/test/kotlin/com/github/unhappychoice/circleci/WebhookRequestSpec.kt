@@ -6,19 +6,44 @@ import com.github.unhappychoice.circleci.v2.request.WebhookScopeRequest
 import com.google.gson.Gson
 import com.google.gson.JsonParser
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.spekframework.spek2.Spek
 
 object WebhookRequestSpec : Spek({
     val gson = Gson()
 
+    fun createRequest(events: List<String>) = CreateWebhookRequest(
+        name = "webhook",
+        url = "https://example.com/webhook",
+        signingSecret = "secret",
+        scope = WebhookScopeRequest("project", "project-id"),
+        events = events
+    )
+
+    listOf(
+        listOf("workflow-completed"),
+        listOf("job-completed"),
+        listOf("job-completed", "workflow-completed")
+    ).forEach { events ->
+        test("create and update preserve $events") {
+            assertEquals(events, createRequest(events).events)
+            assertEquals(events, UpdateWebhookRequest(events = events).events)
+        }
+    }
+
+    listOf(
+        listOf("job-completed", "job-completed"),
+        listOf("build-completed"),
+        listOf("workflow-completed", "build-completed")
+    ).forEach { events ->
+        test("create and update reject $events during construction") {
+            assertThrows(IllegalArgumentException::class.java) { createRequest(events) }
+            assertThrows(IllegalArgumentException::class.java) { UpdateWebhookRequest(events = events) }
+        }
+    }
+
     test("create sends all required webhook fields") {
-        val request = CreateWebhookRequest(
-            name = "webhook",
-            url = "https://example.com/webhook",
-            signingSecret = "secret",
-            scope = WebhookScopeRequest("project", "project-id"),
-            events = listOf("workflow-completed")
-        )
+        val request = createRequest(listOf("workflow-completed"))
         val expected = JsonParser.parseString(
             """
             {
