@@ -15,13 +15,14 @@ internal class DisposalGate {
     private val completed = CountDownLatch(DISPOSAL_CAPACITY)
     private val disposals = ConcurrentLinkedQueue<Int>()
 
-    fun <T : Any> source(index: Int): Observable<T> = Observable.never<T>()
-        .doOnSubscribe { started.release() }
-        .doOnDispose {
+    fun <T : Any> source(index: Int): Observable<T> = Observable.create { emitter ->
+        emitter.setCancellable {
             disposals.add(index)
             entered.countDown()
             if (release.await(20, SECONDS)) completed.countDown()
         }
+        started.release()
+    }
 
     fun awaitSubscription() = assertTrue(started.tryAcquire(5, SECONDS))
 

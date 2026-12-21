@@ -4,6 +4,7 @@ import io.reactivex.rxjava3.core.Completable
 import io.reactivex.rxjava3.core.CompletableObserver
 import io.reactivex.rxjava3.core.Observable
 import io.reactivex.rxjava3.core.Observer
+import io.reactivex.rxjava3.disposables.SerialDisposable
 import io.reactivex.rxjava3.schedulers.Schedulers
 import retrofit2.Call
 import retrofit2.CallAdapter
@@ -26,23 +27,36 @@ internal class AsyncRxJavaCallAdapterFactory(maxPendingCalls: Int) : CallAdapter
         val scheduler = Schedulers.io()
         // Retrofit cancellation can wait for request body encoding to release the call lock.
         return when (val source = adapter.adapt(call)) {
-          is Observable<*> -> AsyncObservable(Observable.defer {
-            val pollingStopped = pollStopCondition.get()
-            val request = if (pollingStopped == null) source else Observable.unsafeCreate { observer ->
-              withPollStopCondition(pollingStopped) { source.subscribe(observer) }
-            }
-            // Retrofit emits at most one value. Schedule the result only once it is ready.
-            preparation.ready.andThen(asyncDisposals.bind(request))
-              .singleElement().observeOn(scheduler).toObservable()
-          })
+          // Retrofit emits at most one value. Schedule the result only once it is ready.
+          is Observable<*> -> AsyncObservable(
+            prepare(source).singleElement().observeOn(scheduler).toObservable(),
+          )
           is Completable -> AsyncCompletable(
-            preparation.ready.andThen(asyncDisposals.bind(source)).observeOn(scheduler),
+            prepare(source.toObservable<Unit>()).ignoreElements().observeOn(scheduler),
           )
           else -> error("Unsupported async RxJava return type")
         }
       }
     }
+
+  private fun <T : Any> prepare(source: Observable<T>): Observable<T> = Observable.defer {
+    val pollingStopped = pollStopCondition.get()
+    val pending = SerialDisposable()
+    val request = Observable.unsafeCreate<T> { observer ->
+      val previous = pendingAdmission.get()
+      pendingAdmission.set(pending)
+      try {
+        if (pollingStopped == null) source.subscribe(observer)
+        else withPollStopCondition(pollingStopped) { source.subscribe(observer) }
+      } finally {
+        if (previous == null) pendingAdmission.remove() else pendingAdmission.set(previous)
+      }
+    }
+    preparation.ready.andThen(asyncDisposals.bind(request)).doOnDispose(pending::dispose)
+  }
 }
+
+internal val pendingAdmission = ThreadLocal<SerialDisposable>()
 
 // Direct async sources schedule request creation and enqueue on the RxJava I/O scheduler.
 internal interface AsyncCallSource

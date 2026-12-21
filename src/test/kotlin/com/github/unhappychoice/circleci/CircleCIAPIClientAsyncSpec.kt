@@ -236,7 +236,14 @@ object CircleCIAPIClientAsyncSpec : Spek({
         fun assertStarted(path: String) {
           assertEquals("/api/v2/$path", server.takeRequest(5, SECONDS)?.target)
         }
+        val gate = DisposalGate()
         try {
+          repeat(DISPOSAL_WORKERS) { index ->
+            asyncDisposals.bind(gate.source<Unit>(index)).test().dispose()
+            gate.awaitSubscription()
+          }
+          gate.assertSaturated()
+
           val active = client.getMe().test().also(subscriptions::add)
           assertStarted("me")
 
@@ -252,7 +259,6 @@ object CircleCIAPIClientAsyncSpec : Spek({
           assertEquals(1, server.requestCount)
 
           canceled.dispose()
-          awaitIo(io)
           val replacement = subscribe("replacement")
           awaitIo(io)
           replacement.assertEmpty()
@@ -267,6 +273,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
           canceled.assertEmpty()
           assertEquals(3, server.requestCount)
         } finally {
+          gate.open()
           release.countDown()
           subscriptions.dispose()
           awaitIo(io)

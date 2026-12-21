@@ -1,5 +1,6 @@
 package com.github.unhappychoice.circleci
 
+import io.reactivex.rxjava3.disposables.Disposable
 import io.reactivex.rxjava3.disposables.SerialDisposable
 import io.reactivex.rxjava3.schedulers.Schedulers
 import okhttp3.Call
@@ -106,8 +107,11 @@ internal class AsyncCallQueue(private val maxPendingCalls: Int, dispatcher: Disp
                     notifyCanceled(responseCallback)
                     return
                 }
+                val pending = pendingAdmission.get()
                 val start: () -> Unit = {
+                    pending?.replace(null)
                     pendingStart = null
+                    if (pending?.isDisposed == true) canceled = true
                     if (shouldSkip()) {
                         notifyCanceled(responseCallback)
                     } else {
@@ -117,20 +121,30 @@ internal class AsyncCallQueue(private val maxPendingCalls: Int, dispatcher: Disp
                 pendingStart = start
                 // Consider the new call alongside older eligible calls before charging it a pending slot.
                 enqueuePending(requestHost, start)
-                if (pendingCount <= maxPendingCalls) return
+                if (pendingCount <= maxPendingCalls) {
+                    if (pendingStart != null) pending?.set(Disposable.fromAction {
+                        synchronized(enqueueLock) { withdrawPending() }
+                    })
+                    return
+                }
                 removePending(requestHost, start)
                 pendingStart = null
             }
             responseCallback.onFailure(this, AsyncCallOverloadException(maxPendingCalls))
         }
 
+        // Free the queue slot immediately. Retrofit and transport cancellation stay on the disposal pool.
+        private fun withdrawPending() {
+            val start = pendingStart ?: return
+            canceled = true
+            removePending(requestHost, start)
+            start()
+        }
+
         override fun cancel() {
             synchronized(enqueueLock) {
                 cancelTransport()
-                pendingStart?.let { start ->
-                    removePending(requestHost, start)
-                    start()
-                }
+                withdrawPending()
             }
         }
 
