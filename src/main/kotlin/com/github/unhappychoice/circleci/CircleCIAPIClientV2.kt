@@ -746,6 +746,7 @@ interface CircleCIAPIClientV2 {
     fun deleteWebhook(@Path("webhook-id") webhookId: String): Observable<MessageResponse>
 
     // Workflow endpoints
+    @WorkflowLookup
     @GET("workflow/{id}")
     fun getWorkflowById(@Path("id") workflowId: String): Observable<Workflow>
 

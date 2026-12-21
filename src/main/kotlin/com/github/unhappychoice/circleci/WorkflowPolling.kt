@@ -75,11 +75,10 @@ internal class SynchronousV2Client(private val delegate: CircleCIAPIClientV2) : 
 internal fun PollStopCondition.matches(request: Request): Boolean {
     if (workflowId == null) return true
     val invocation = request.tag(Invocation::class.java) ?: return false
-    return invocation.method() == workflowLookupMethod && invocation.arguments().singleOrNull() == workflowId
+    return invocation.method().isAnnotationPresent(WorkflowLookup::class.java) &&
+        invocation.arguments().singleOrNull() == workflowId
 }
 
 private val workflowPolls = Collections.synchronizedMap(IdentityHashMap<String, () -> Boolean>())
 
 private val terminalWorkflowStatuses = setOf("success", "failed", "canceled", "error", "unauthorized", "not_run")
-
-private val workflowLookupMethod = CircleCIAPIClientV2::class.java.getMethod("getWorkflowById", String::class.java)
