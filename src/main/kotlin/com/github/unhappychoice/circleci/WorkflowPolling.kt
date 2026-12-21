@@ -20,6 +20,7 @@ import kotlin.time.Duration
  * A full queue emits a [java.util.concurrent.RejectedExecutionException].
  * Both durations must be positive and finite. [timeout] includes queueing and requests.
  * Unknown nonblank statuses continue polling until a known terminal status or the deadline.
+ * Each response must have a non-blank ID matching the requested ID or the wait emits an [IllegalStateException].
  * A response with a missing, null, or blank status emits an [IllegalStateException].
  * A timeout emits a [TimeoutException]. Request errors are forwarded and disposing stops polling.
  */
@@ -44,6 +45,7 @@ internal fun CircleCIAPIClientV2.waitForWorkflow(
     timeoutError = { TimeoutException("Workflow $workflowId did not finish within $timeout") },
     request = { pollingStopped -> workflowLookup(workflowId, pollingStopped) }
 ) { workflow ->
+    checkPollingId("Workflow", workflowId, workflow.id)
     val status: String? = workflow.status
     check(!status.isNullOrBlank()) { "Workflow $workflowId response must contain a non-blank status" }
     status in terminalWorkflowStatuses

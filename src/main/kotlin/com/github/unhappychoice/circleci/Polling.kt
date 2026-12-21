@@ -56,6 +56,11 @@ internal fun <T : Any> pollUntilTerminal(
     }
 }
 
+internal fun checkPollingId(resource: String, expected: String, actual: String?) {
+    check(!actual.isNullOrBlank()) { "$resource $expected response must contain a non-blank ID" }
+    check(actual == expected) { "$resource $expected response contained a different ID: $actual" }
+}
+
 internal class PollCancellation(private val deadlineReached: () -> Boolean) : () -> Boolean {
     // Release queued work immediately even when unsubscribeOn delays HTTP disposal.
     val pending = CompositeDisposable()

@@ -72,7 +72,7 @@ object AsyncRunPollingSpec : Spek({
                 server.dispatcher = object : Dispatcher() {
                     override fun dispatch(request: RecordedRequest): MockResponse {
                         if (request.target == "/api/v2/pipeline/held/workflow") releaseFirst.await(10, SECONDS)
-                        return if (request.target == "/api/v3/runs/first") endedAsyncRun()
+                        return if (request.target == "/api/v3/runs/first") endedAsyncRun("first")
                         else MockResponse(body = """{"items":[],"next_page_token":null}""")
                     }
                 }
@@ -117,7 +117,7 @@ object AsyncRunPollingSpec : Spek({
 
     test("async polling schedules the next request after a nonterminal response and forwards HTTP errors") {
         MockWebServer().use { server ->
-            server.enqueue(MockResponse(body = """{"data":{"id":"run-id","attributes":{"phase":"running"}}}"""))
+            server.enqueue(MockResponse(body = """{"data":{"id":"active","attributes":{"phase":"running"}}}"""))
             server.enqueue(MockResponse(code = 429))
             server.start()
             val client = CircleCIAPIClient.async("test-token", server.url("/api/").toString()).clientV3()
@@ -212,7 +212,7 @@ object AsyncRunPollingSpec : Spek({
             server.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
                     releaseResponse.await(10, SECONDS)
-                    return endedAsyncRun()
+                    return endedAsyncRun(request.target.substringAfterLast('/'))
                 }
             }
             server.start()
@@ -246,7 +246,7 @@ private fun verifySaturatedDispatcher(globalLimit: Boolean) = withSerialIo(TestS
                     }
                     heldRunPath -> releaseOther.await(10, SECONDS)
                 }
-                return endedAsyncRun()
+                return endedAsyncRun(request.target.substringAfterLast('/'))
             }
         }
         server.start()
@@ -341,4 +341,4 @@ internal fun awaitIo(io: Scheduler) {
 private fun queuedPoll(client: CircleCIAPIClientV3, id: String, pollingStopped: () -> Boolean) =
     RunPollContext.wrap(id, pollingStopped, client::getRun)
 
-private fun endedAsyncRun() = MockResponse(body = """{"data":{"id":"run-id","attributes":{"phase":"ended"}}}""")
+private fun endedAsyncRun(id: String = "run-id") = MockResponse(body = """{"data":{"id":"$id","attributes":{"phase":"ended"}}}""")
