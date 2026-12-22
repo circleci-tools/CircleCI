@@ -33,6 +33,7 @@ internal fun <T : Any> pollUntilTerminal(
         Observable.defer {
             if (pollingStopped()) Observable.never() else request(pollingStopped)
         }
+            .switchIfEmpty(Observable.error { IllegalStateException("Status lookup returned no content") })
             .subscribeOn(requestScheduler)
             .repeatWhen { completed -> completed.delay(pollInterval.inWholeNanoseconds, NANOSECONDS, timerScheduler) }
             .filter(isTerminal)
@@ -55,6 +56,11 @@ internal fun <T : Any> pollUntilTerminal(
             )
             .observeOn(notifyScheduler)
     }
+}
+
+internal fun checkPollingId(resource: String, expected: String, actual: String?) {
+    check(!actual.isNullOrBlank()) { "$resource $expected response must contain a non-blank ID" }
+    check(actual == expected) { "$resource $expected response contained a different ID: $actual" }
 }
 
 internal class PollCancellation(private val deadlineReached: () -> Boolean) : () -> Boolean {

@@ -475,7 +475,7 @@ object CircleCIAPIClientV2Spec : Spek({
         // Usage endpoints (2)
         group("Usage") {
             test("#createUsageExport() should return response") {
-                val request = CreateUsageExportRequest("start", "end")
+                val request = CreateUsageExportRequest("2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z")
                 val subscriber = client.createUsageExport("org-id", request).test()
                 assertTrue(subscriber.isFinished())
 
@@ -1309,7 +1309,7 @@ private fun expectNotNull(actor: Actor) {
 private fun expectNotNull(trigger: Trigger) {
     assertNotNull(trigger.id)
     assertNotNull(trigger.eventName)
-    assertNotNull(trigger.eventSource.provider)
+    assertNotNull(trigger.eventSource?.provider)
 }
 
 // Webhook types

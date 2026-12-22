@@ -1,5 +1,6 @@
 package com.github.unhappychoice.circleci
 
+import com.google.gson.JsonSyntaxException
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -7,9 +8,38 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.spekframework.spek2.Spek
 import retrofit2.HttpException
 import java.util.concurrent.TimeUnit.SECONDS
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 object WorkflowHttpSpec : Spek({
+    listOf(204, 205).forEach { code ->
+        test("async waitForWorkflow fails after one request on HTTP $code") {
+            MockWebServer().use { server ->
+                server.enqueue(MockResponse(code = code))
+                server.enqueue(MockResponse(body = workflowJson("workflow-id")))
+                server.start()
+                val client = CircleCIAPIClient.async("test-token", server.url("/api/").toString()).clientV2()
+
+                client.waitForWorkflow("workflow-id", 10.milliseconds, 5.seconds).test().awaitDone(10, SECONDS)
+                    .assertFailure(IllegalStateException::class.java)
+                assertEquals(1, server.requestCount)
+            }
+        }
+    }
+
+    test("async waitForWorkflow polls until a running workflow reaches success") {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse(body = workflowJson("workflow-id", statusJson = "\"running\"")))
+            server.enqueue(MockResponse(body = workflowJson("workflow-id")))
+            server.start()
+            val client = CircleCIAPIClient.async("test-token", server.url("/api/").toString()).clientV2()
+
+            client.waitForWorkflow("workflow-id", 10.milliseconds, 5.seconds).test().awaitDone(10, SECONDS)
+                .assertComplete().assertNoErrors().assertValue { it.status == "success" }
+            assertEquals(2, server.requestCount)
+        }
+    }
+
     mapOf("omitted" to null, "null" to "null", "empty" to "\"\"", "whitespace-only" to "\" \\t\"")
         .forEach { (name, statusJson) ->
             test("waitForWorkflow rejects a $name status after one request") {
@@ -31,6 +61,34 @@ object WorkflowHttpSpec : Spek({
                 }
             }
         }
+
+    listOf("false", "42").forEach { statusJson ->
+        test("waitForWorkflow rejects status $statusJson after one request") {
+            MockWebServer().use { server ->
+                server.start()
+                val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
+                server.enqueue(MockResponse(body = workflowJson("workflow-id", statusJson = statusJson)))
+                server.enqueue(MockResponse(body = workflowJson("workflow-id")))
+
+                client.waitForWorkflow("workflow-id", 1.milliseconds, 5.seconds)
+                    .test().awaitDone(5, SECONDS).assertFailure(JsonSyntaxException::class.java)
+                assertEquals(1, server.requestCount)
+            }
+        }
+    }
+
+    test("waitForWorkflow keeps polling after an unfamiliar string status") {
+        MockWebServer().use { server ->
+            server.start()
+            val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
+            server.enqueue(MockResponse(body = workflowJson("workflow-id", statusJson = "\"42\"")))
+            server.enqueue(MockResponse(body = workflowJson("workflow-id")))
+
+            client.waitForWorkflow("workflow-id", 1.milliseconds, 5.seconds)
+                .test().awaitDone(5, SECONDS).assertComplete().assertValue { it.status == "success" }
+            assertEquals(2, server.requestCount)
+        }
+    }
 
     test("an expired poll leaves a different synchronous workflow lookup eligible") {
         MockWebServer().use { server ->
