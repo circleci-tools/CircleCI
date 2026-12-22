@@ -32,7 +32,7 @@ import java.time.OffsetDateTime
 import java.util.concurrent.TimeUnit.MILLISECONDS
 
 class CircleCIAPIClient private constructor(
-  val token: String,
+  @Redacted val token: String,
   private val baseUrl: String,
   private val asynchronous: Boolean,
   baseTransport: OkHttpClient? = null,

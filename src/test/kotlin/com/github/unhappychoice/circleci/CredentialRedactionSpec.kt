@@ -33,6 +33,16 @@ object CredentialRedactionSpec : Spek({
     val v1Gson = GsonBuilder().setFieldNamingPolicy(FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES).create()
     val v2Gson = Gson()
 
+    test("redactedToString masks synchronous and asynchronous client tokens and preserves the accessor") {
+        val token = "dummy-client-token"
+        listOf(CircleCIAPIClient(token), CircleCIAPIClient.async(token)).forEach { client ->
+            val description = redactedToString(client)
+            assertFalse(description.contains(token))
+            assertTrue(description.contains("token=[REDACTED]"))
+            assertEquals(token, client.token)
+        }
+    }
+
     test("redacts V2 pipeline trigger request parameters and preserves them in JSON") {
         val secret = "dummy-deploy-token"
         val parameters = mapOf("deploy_token" to secret, "deploy" to true)
