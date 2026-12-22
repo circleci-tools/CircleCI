@@ -210,10 +210,31 @@ service that deduplicates retries.
 `listOrganizationProjects` and `listFollowedProjects` to discover projects,
 `triggerRun` to start a run, and `getRun` to read its status. Use
 `listProjectRuns` for a project's runs or `listMyRuns` for the authenticated
-user's runs. The
-[`waitForRun`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/RunPolling.kt)
-extension polls `getRun` until a run ends; see the README's "CircleCI Cloud API v3"
-section for its polling and concurrency behavior.
+user's runs.
+
+### Waiting for a V3 run on master
+
+Import [`com.github.unhappychoice.circleci.waitForRun`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/RunPolling.kt)
+and call `v3.waitForRun(id, pollInterval, timeout)` with the run ID from
+`triggerRun` (`created.data.id`). Both durations must be positive, finite
+`kotlin.time.Duration` values.
+
+The returned `Single<RunResponse>` emits the first response whose
+`data.attributes.phase` is `ended`. An earlier response can already have a
+`currentOutcome` that changes before the run ends. Check
+`response.data.attributes.currentOutcome == "succeeded"` on the emitted
+response before starting a dependent step. A missing, null, or blank phase
+causes an `IllegalStateException`.
+
+Subscribing schedules the first `getRun` immediately. Each subsequent poll
+starts `pollInterval` after the previous request completes. The overall
+`timeout` includes queueing and HTTP requests. Expiry signals a
+`TimeoutException`. Disposing the subscription stops polling without
+canceling the run.
+
+Request errors, including HTTP 404 and 429, end the wait without a retry.
+See the [README example](https://github.com/circleci-tools/CircleCI/blob/master/README.md#circleci-cloud-api-v3)
+for how to retry an initial 404 while a newly triggered run becomes visible.
 
 ### Discover projects and list their runs
 
