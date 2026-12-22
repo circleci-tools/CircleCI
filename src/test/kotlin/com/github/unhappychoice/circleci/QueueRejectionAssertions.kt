@@ -46,7 +46,7 @@ internal fun assertBoundedRejections(polling: Boolean, forwarded: Boolean = fals
             assertEquals(REJECTION_WORKERS * stages, workers.size)
             assertTrue(ioWorkers.size <= REJECTION_WORKERS)
             assertTrue(workers.all {
-                it.name == "CircleCI-queue-rejection" || polling && it.name == "CircleCI-poll-admission"
+                it.name == "CircleCI-queue-rejection" || (polling && it.name == "CircleCI-poll-admission")
             })
             val tick = CountDownLatch(1)
             pollTimerScheduler.scheduleDirect {
