@@ -53,7 +53,7 @@ internal fun <T : Any> pollUntilTerminal(
                 Single.error<T>(timeoutError)
                     .subscribeOn(timeoutScheduler)
             )
-            .observeOn(notifyScheduler)
+            .notifyResult(notifyScheduler)
     }
 }
 
@@ -91,7 +91,7 @@ internal fun <T> withPollStopCondition(pollingStopped: PollStopCondition, action
 
 internal val pollTimerScheduler by lazy {
     val executor = ScheduledThreadPoolExecutor(1) { task ->
-        Thread(task, "CircleCI-poll-timer").apply { isDaemon = true }
+        PollTimerThread(task)
     }.apply { removeOnCancelPolicy = true }
     Schedulers.from(executor)
 }

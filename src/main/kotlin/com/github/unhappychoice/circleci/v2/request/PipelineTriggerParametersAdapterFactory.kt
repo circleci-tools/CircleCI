@@ -18,6 +18,11 @@ internal class SizeLimitedPipelineParametersAdapterFactory : TypeAdapterFactory 
         PipelineTriggerParametersAdapterFactory().create(gson, type).validateOnWrite()
 }
 
+internal class SizeLimitedScalarPipelineParametersAdapterFactory : TypeAdapterFactory {
+    override fun <T> create(gson: Gson, type: TypeToken<T>): TypeAdapter<T> =
+        ScalarPipelineParametersAdapterFactory().create(gson, type).validateOnWrite()
+}
+
 // Gson can bypass constructors, and callers can mutate a map after construction.
 private fun <T> TypeAdapter<T>.validateOnWrite(): TypeAdapter<T> = object : TypeAdapter<T>() {
     override fun read(reader: JsonReader): T = this@validateOnWrite.read(reader)
