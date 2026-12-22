@@ -236,8 +236,14 @@ val nextPage = firstPage.page.next?.let { cursor ->
 
 ### Download a V2 job artifact
 
-List the job's artifacts, select the path you want, and copy its stream to a local file.
-The listing follows continuation tokens and stops when the path matches.
+Use a [build from master](#build-from-source) for this example. Version `2.1.2`
+can list artifact metadata with `getJobArtifacts(projectSlug, jobNumber)`, but
+does not include `jobArtifacts` or `downloadArtifact`.
+
+The [`jobArtifacts` extension](docs/usage.md#streaming-v2-job-results) returns a
+`Flowable<Artifact>` that follows continuation tokens. Here, `firstElement()`
+stops the listing at the first matching path, then `downloadArtifact` streams
+the file to disk.
 
 ```kotlin
 import com.github.unhappychoice.circleci.CircleCIAPIClient
