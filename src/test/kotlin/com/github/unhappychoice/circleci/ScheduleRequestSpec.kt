@@ -8,6 +8,7 @@ import com.github.unhappychoice.circleci.v2.request.UpdateScheduleTimetable
 import com.github.unhappychoice.circleci.v2.response.Schedule
 import com.google.gson.Gson
 import com.google.gson.JsonParser
+import com.google.gson.JsonSyntaxException
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
@@ -96,13 +97,41 @@ object ScheduleRequestSpec : Spek({
     }
 
     test("Gson reads schedule update fields and ignores the local clear flag") {
-        val json = """{"description":"Nightly build","timetable":{"hours-of-day":[8]},"clearDescription":true}"""
+        val json = """
+            {"description":"Nightly build","timetable":{"hours-of-day":[8]},"attribution-actor":"system","clearDescription":true}
+        """.trimIndent()
         val expected = UpdateScheduleParameters(
             description = "Nightly build",
-            timetable = UpdateScheduleTimetable(hoursOfDay = listOf(8))
+            timetable = UpdateScheduleTimetable(hoursOfDay = listOf(8)),
+            attributionActor = ScheduleAttributionActor.SYSTEM
         )
 
         assertEquals(expected, Gson().fromJson(json, UpdateScheduleParameters::class.java))
+    }
+
+    test("Gson rejects duplicate schedule parameters without exposing the key") {
+        val gson = Gson()
+        listOf(
+            """{"parameters":{"branch":"main","secret":1,"secret":null}}""",
+            """{"description":null,"parameters":{"branch":"main","deploy":{"secret":1,"secret":2}}}""",
+            """{"description":"Nightly","parameters":{"branch":"main","deploy":[{"secret":1,"secret":2}]}}"""
+        ).forEach { json ->
+            val error = assertThrows(JsonSyntaxException::class.java) {
+                gson.fromJson(json, UpdateScheduleParameters::class.java)
+            }
+            assertEquals("duplicate key", error.message)
+        }
+    }
+
+    test("Gson allows replacing an initial null schedule parameter with a large integer") {
+        val gson = Gson()
+        val json = """{"description":"Nightly","parameters":{"branch":"main","id":null,"id":9007199254740993}}"""
+        val decoded = gson.fromJson(json, UpdateScheduleParameters::class.java)
+
+        assertEquals(
+            """{"description":"Nightly","parameters":{"branch":"main","id":9007199254740993}}""",
+            gson.toJson(decoded)
+        )
     }
 
     test("updateSchedule preserves decoded numbers with omitted and null descriptions") {

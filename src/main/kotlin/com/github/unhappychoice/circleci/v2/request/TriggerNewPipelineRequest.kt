@@ -8,7 +8,7 @@ import com.google.gson.annotations.SerializedName
 data class TriggerNewPipelineRequest(
     val branch: String? = null,
     val tag: String? = null,
-    @JsonAdapter(ScalarPipelineParametersAdapter::class)
+    @JsonAdapter(ScalarPipelineParametersAdapterFactory::class)
     @SerializedName("parameters") @Redacted val parameters: Map<String, Any>? = null
 ) {
     init {

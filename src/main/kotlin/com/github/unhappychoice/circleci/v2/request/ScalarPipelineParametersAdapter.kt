@@ -1,23 +1,28 @@
 package com.github.unhappychoice.circleci.v2.request
 
-import com.github.unhappychoice.circleci.v2.response.PipelineParametersAdapter
+import com.google.gson.Gson
 import com.google.gson.TypeAdapter
+import com.google.gson.TypeAdapterFactory
+import com.google.gson.reflect.TypeToken
 import com.google.gson.stream.JsonReader
 import com.google.gson.stream.JsonWriter
 
-internal class ScalarPipelineParametersAdapter : TypeAdapter<Map<String, Any?>>() {
-    private val delegate = PipelineParametersAdapter()
+internal class ScalarPipelineParametersAdapterFactory : TypeAdapterFactory {
+    override fun <T> create(gson: Gson, type: TypeToken<T>): TypeAdapter<T> {
+        val delegate = PipelineTriggerParametersAdapterFactory().create(gson, type)
+        return object : TypeAdapter<T>() {
+            override fun read(reader: JsonReader): T =
+                delegate.read(reader).also { requireScalarParameters(it as Map<*, *>) }
 
-    override fun read(reader: JsonReader): Map<String, Any?> =
-        delegate.read(reader).also(::requireScalarParameters)
-
-    override fun write(writer: JsonWriter, value: Map<String, Any?>) {
-        requireScalarParameters(value)
-        delegate.write(writer, value)
+            override fun write(writer: JsonWriter, value: T) {
+                requireScalarParameters(value as Map<*, *>)
+                delegate.write(writer, value)
+            }
+        }
     }
 }
 
-internal fun requireScalarParameters(parameters: Map<String, Any?>) {
+internal fun requireScalarParameters(parameters: Map<*, *>) {
     require(parameters.values.all { value ->
         value is String || value is Boolean || (value is Number && integer.matches(value.toString()))
     }) { "Pipeline parameters must be strings, booleans, or integers." }

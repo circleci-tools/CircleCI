@@ -29,12 +29,6 @@ internal fun JsonReader.readContextUpdate(): ContextEnvironmentVariableUpdateRes
     return fields.toUpdateResult()
 }
 
-private fun JsonReader.readStringOrNull(): String? {
-    if (peek() == JsonToken.STRING) return nextString()
-    skipValue()
-    return null
-}
-
 private fun Map<String, String?>.toUpdateResult(): ContextEnvironmentVariableUpdateResult {
     val variable = get("variable")
     val createdAt = get("created_at")

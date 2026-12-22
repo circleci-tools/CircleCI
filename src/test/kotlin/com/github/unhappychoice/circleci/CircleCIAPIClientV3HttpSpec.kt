@@ -6,6 +6,7 @@ import com.github.unhappychoice.circleci.v3.response.RunError
 import com.github.unhappychoice.circleci.v3.response.RunListResponse
 import com.github.unhappychoice.circleci.v3.response.RunResponse
 import com.github.unhappychoice.circleci.v3.response.RunWarning
+import com.google.gson.Gson
 import com.google.gson.JsonParser
 import com.google.gson.JsonSyntaxException
 import mockwebserver3.Dispatcher
@@ -189,19 +190,64 @@ object CircleCIAPIClientV3HttpSpec : Spek({
         }
     }
 
-    test("triggerRun rejects a success response with non-object run data") {
+    test("triggerRun accepts a run ID without project references") {
         MockWebServer().use { server ->
             server.start()
-            server.enqueue(MockResponse(code = 201, body = """{"data":[]}"""))
+            server.enqueue(MockResponse(code = 201, body = """{"data":{"id":"$runId"}}"""))
 
-            server.client().triggerRun(TriggerRunRequest(pipelineId)).test()
-                .assertFailure(JsonSyntaxException::class.java)
+            val response = server.client().triggerRun(TriggerRunRequest(pipelineId)).blockingSingle()
+
+            assertEquals(runId, response.data.id)
+            assertNull(response.data.references)
+        }
+    }
+
+    listOf(
+        "null",
+        "{}",
+        """{"data":null}""",
+        """{"data":[]}""",
+        """{"data":{}}""",
+        """{"data":{"id":null}}""",
+        """{"data":{"id":""}}""",
+        """{"data":{"id":"  "}}""",
+        """{"data":{"id":123}}""",
+        """{"data":{"id":true}}""",
+        """{"data":{"id":[]}}""",
+        """{"data":{"id":{}}}"""
+    ).forEach { body ->
+        test("triggerRun rejects a creation response without a usable run ID in $body") {
+            MockWebServer().use { server ->
+                server.start()
+                server.enqueue(MockResponse(code = 201, body = body))
+
+                server.client().triggerRun(TriggerRunRequest(pipelineId)).test()
+                    .assertFailure(JsonSyntaxException::class.java)
+            }
         }
     }
 
     test("rejects refs with both branch and tag or neither") {
         assertThrows(IllegalArgumentException::class.java) { TriggerRunRequest.Ref(branch = "main", tag = "v1") }
         assertThrows(IllegalArgumentException::class.java) { TriggerRunRequest.Ref() }
+    }
+
+    mapOf(
+        "numeric parameters" to """{"parameters":{"retries":2,"marker":9007199254740993,"threshold":0.1234567890123456789}}""",
+        "omitted parameters" to "{}"
+    ).forEach { (description, attributes) ->
+        test("triggerRun preserves $description after decoding") {
+            val json = """{"data":{"attributes":$attributes,"references":{"pipeline":{"id":"$pipelineId"}}}}"""
+            val request = Gson().fromJson(json, TriggerRunRequest::class.java)
+            MockWebServer().use { server ->
+                server.start()
+                server.enqueue(createdRun())
+                server.client().triggerRun(request).blockingSingle()
+
+                val recorded = server.takeRequest(5, SECONDS)!!
+                assertEquals(json, requireNotNull(recorded.body).utf8())
+            }
+        }
     }
 
     listOf("branch" to "main", "tag" to "v1.0.0").forEach { (field, value) ->
@@ -442,9 +488,24 @@ object CircleCIAPIClientV3HttpSpec : Spek({
         }
     }
 
+    listOf("false", "42").forEach { phaseJson ->
+        test("waitForRun rejects phase $phaseJson after one request") {
+            MockWebServer().use { server ->
+                server.start()
+                server.enqueue(MockResponse(body = """{"data":{"id":"$runId","attributes":{"phase":$phaseJson}}}"""))
+                server.enqueue(run("ended", "null"))
+
+                server.client().waitForRun(runId, 1.milliseconds, 5.seconds)
+                    .test().awaitDone(5, SECONDS).assertFailure(JsonSyntaxException::class.java)
+                assertEquals(1, server.requestCount)
+            }
+        }
+    }
+
     test("waits for a run to end through the v3 HTTP client") {
         MockWebServer().use { server ->
             server.start()
+            server.enqueue(run("false", "null"))
             server.enqueue(run("started", "\"failed\""))
             server.enqueue(run("ended", "\"errored\"", diagnosticErrorsJson))
             val attributes = RunResponse.Attributes(
@@ -457,10 +518,10 @@ object CircleCIAPIClientV3HttpSpec : Spek({
                 .test()
                 .awaitDone(5, SECONDS)
                 .assertResult(expected)
-            repeat(2) {
+            repeat(3) {
                 assertRequest(server.takeRequest(5, SECONDS)!!, "GET", "/api/v3/runs/$runId")
             }
-            assertEquals(2, server.requestCount)
+            assertEquals(3, server.requestCount)
         }
     }
 
@@ -561,7 +622,7 @@ object CircleCIAPIClientV3HttpSpec : Spek({
             val client = server.client()
             val first = client.listProjectRuns(projectId).blockingSingle()
             assertEquals(listOf(runId, previousRunId), first.data.map { it.id })
-            assertEquals(listOf(2147483648L, 7L), first.data.map { it.attributes.number })
+            assertEquals(listOf(2147483648L, 0L), first.data.map { it.attributes.number })
             val summary = first.data.first()
             assertEquals(
                 RunListResponse.Attributes("queued", null, "2026-11-18T00:00:00Z", 2147483648L),
@@ -642,7 +703,7 @@ object CircleCIAPIClientV3HttpSpec : Spek({
             val client = server.client()
             val first = client.listMyRuns(pageSize = 5).blockingSingle()
             assertEquals(listOf(runId, previousRunId), first.data.map { it.id })
-            assertEquals(listOf(2147483648L, 7L), first.data.map { it.attributes.number })
+            assertEquals(listOf(2147483648L, 0L), first.data.map { it.attributes.number })
             assertEquals("next+/=", first.page.next)
             val path = "/api/v3/runs?filter%5Buser_id%5D=me&page%5Blimit%5D=5"
             assertRequest(server.takeRequest(5, SECONDS)!!, "GET", path)
@@ -880,7 +941,7 @@ private fun runPage(
         }
       }, {
         "id": "$previousRunId",
-        "attributes": {"phase":"ended","current_outcome":"succeeded","created_at":"2026-11-17T00:00:00Z","number":7},
+        "attributes": {"phase":"ended","current_outcome":"succeeded","created_at":"2026-11-17T00:00:00Z","number":0},
         "references": {"event":{"attributes":{"vcs":null}},"project":{"id":"$projectId"}}
       }],
       "page": $page

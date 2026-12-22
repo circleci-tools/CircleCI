@@ -13,6 +13,10 @@ data class CreateWebhookRequest(
     @SerializedName("verify-tls") val verifyTls: Boolean = true,
     @SerializedName("is-enabled") val isEnabled: Boolean? = null
 ) {
+    init {
+        requireWebhookEvents(events)
+    }
+
     @Deprecated("Retained for JVM binary compatibility", level = DeprecationLevel.HIDDEN)
     constructor(
         name: String,
@@ -43,3 +47,10 @@ data class WebhookScopeRequest(
     val type: String,
     val id: String
 )
+
+internal fun requireWebhookEvents(events: List<String>) {
+    require(events.all { it == "workflow-completed" || it == "job-completed" }) {
+        "Webhook events must be workflow-completed or job-completed."
+    }
+    require(events.distinct().size == events.size) { "Webhook events must be unique." }
+}
