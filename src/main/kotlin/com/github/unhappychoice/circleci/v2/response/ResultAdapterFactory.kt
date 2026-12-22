@@ -10,16 +10,24 @@ import com.google.gson.stream.JsonWriter
 internal class ResultAdapterFactory : TypeAdapterFactory {
     @Suppress("UNCHECKED_CAST")
     override fun <T> create(gson: Gson, type: TypeToken<T>): TypeAdapter<T>? {
-        val decode: (JsonReader) -> Any = when (type.rawType) {
-            PipelineRunResult::class.java -> gson.getAdapter(PipelineRunBody::class.java)::readResult
-            ContextEnvironmentVariableUpdateResult::class.java -> JsonReader::readContextUpdate
+        val adapter = when (type.rawType) {
+            PipelineRunResult::class.java -> adapter(
+                gson.getAdapter(PipelineRunBody::class.java)::readResult,
+                JsonWriter::writePipelineRun
+            )
+            ContextEnvironmentVariableUpdateResult::class.java ->
+                adapter(JsonReader::readContextUpdate, JsonWriter::writeContextUpdate)
             else -> return null
         }
-        val delegate = gson.getDelegateAdapter(this, type)
-        return object : TypeAdapter<T>() {
-            override fun read(reader: JsonReader): T = decode(reader) as T
+        return adapter as TypeAdapter<T>
+    }
 
-            override fun write(writer: JsonWriter, value: T) = delegate.write(writer, value)
-        }
+    private fun <T> adapter(
+        decode: (JsonReader) -> T,
+        encode: (JsonWriter, T) -> Unit
+    ): TypeAdapter<T> = object : TypeAdapter<T>() {
+        override fun read(reader: JsonReader): T = decode(reader)
+
+        override fun write(writer: JsonWriter, value: T) = encode(writer, value)
     }
 }

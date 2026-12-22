@@ -5,6 +5,7 @@ import com.google.gson.TypeAdapter
 import com.google.gson.annotations.JsonAdapter
 import com.google.gson.annotations.SerializedName
 import com.google.gson.stream.JsonReader
+import com.google.gson.stream.JsonWriter
 
 @JsonAdapter(ResultAdapterFactory::class)
 sealed class PipelineRunResult {
@@ -31,4 +32,18 @@ internal class PipelineRunBody {
     var number: Long? = null
     var state: String? = null
     @SerializedName("created_at") var createdAt: String? = null
+}
+
+internal fun JsonWriter.writePipelineRun(result: PipelineRunResult) {
+    beginObject()
+    when (result) {
+        is PipelineRunResult.Created -> {
+            name("id").value(result.id)
+            name("number").value(result.number)
+            name("state").value(result.state)
+            name("created_at").value(result.createdAt)
+        }
+        is PipelineRunResult.Skipped -> name("message").value(result.message)
+    }
+    endObject()
 }

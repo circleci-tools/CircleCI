@@ -4,7 +4,9 @@ import com.google.gson.JsonParseException
 import com.google.gson.annotations.JsonAdapter
 import com.google.gson.stream.JsonReader
 import com.google.gson.stream.JsonToken
+import com.google.gson.stream.JsonWriter
 import java.time.OffsetDateTime
+import java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME
 
 @JsonAdapter(ResultAdapterFactory::class)
 sealed class ContextEnvironmentVariableUpdateResult {
@@ -47,4 +49,18 @@ private fun Map<String, String?>.toUpdateResult(): ContextEnvironmentVariableUpd
     }
     return get("message")?.let { ContextEnvironmentVariableUpdateResult.Acknowledgment(it) }
         ?: throw JsonParseException("Expected context environment variable metadata or an acknowledgment message")
+}
+
+internal fun JsonWriter.writeContextUpdate(result: ContextEnvironmentVariableUpdateResult) {
+    beginObject()
+    when (result) {
+        is ContextEnvironmentVariableUpdateResult.Metadata -> with(result.environmentVariable) {
+            name("variable").value(variable)
+            name("created_at").value(createdAt.format(ISO_OFFSET_DATE_TIME))
+            name("updated_at").value(updatedAt.format(ISO_OFFSET_DATE_TIME))
+            name("context_id").value(contextId)
+        }
+        is ContextEnvironmentVariableUpdateResult.Acknowledgment -> name("message").value(result.message)
+    }
+    endObject()
 }
