@@ -12,9 +12,9 @@ import java.util.concurrent.TimeUnit.SECONDS
 
 object WorkflowJobsHttpSpec : Spek({
     test("declares the workflow jobs route on the token-aware overload") {
-        val client = CircleCIAPIClientV2::class.java
-        val firstPage = client.getMethod("getWorkflowJobs", String::class.java)
-        val paginated = client.getMethod("getWorkflowJobs", String::class.java, String::class.java)
+        val service = CircleCIAPIClientV2Service::class.java
+        val firstPage = service.getMethod("getWorkflowJobs", String::class.java)
+        val paginated = service.getMethod("getWorkflowJobs", String::class.java, String::class.java)
 
         assertTrue(firstPage.isDefault)
         assertNull(firstPage.getAnnotation(GET::class.java))

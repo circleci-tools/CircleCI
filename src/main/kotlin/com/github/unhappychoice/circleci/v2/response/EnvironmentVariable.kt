@@ -45,9 +45,3 @@ internal fun JsonReader.readEnvironmentVariableMetadata(onMessage: ((String?) ->
     if (variable == null || createdAt == null || updatedAt == null || contextId == null) return null
     return EnvironmentVariable(variable, OffsetDateTime.parse(createdAt), OffsetDateTime.parse(updatedAt), contextId)
 }
-
-private fun JsonReader.readStringOrNull(): String? {
-    if (peek() == JsonToken.STRING) return nextString()
-    skipValue()
-    return null
-}
