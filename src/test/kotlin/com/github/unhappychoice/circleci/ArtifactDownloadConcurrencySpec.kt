@@ -68,6 +68,16 @@ object ArtifactDownloadConcurrencySpec : Spek({
         }
     }
 
+    test("artifact notifications reserve bounded capacity before downloading") {
+        artifactServer().use { origin ->
+            repeat(32) { origin.enqueue(MockResponse(body = "ok")) }
+            val api = artifactClient(origin)
+            assertBoundedNotifications(artifactNotifications, origin, 32) {
+                api.downloadArtifact(artifactAt(origin, "/artifact")) { it.reader().readText() }.toObservable()
+            }
+        }
+    }
+
     test("completes a ninth download while eight success callbacks are blocked") {
         assertDownloadCompletesWhileCallbacksAreBlocked(200)
     }

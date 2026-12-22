@@ -1,6 +1,7 @@
 package com.github.unhappychoice.circleci
 
 import io.reactivex.rxjava3.core.Completable
+import io.reactivex.rxjava3.core.Maybe
 import io.reactivex.rxjava3.disposables.CompositeDisposable
 import io.reactivex.rxjava3.observers.TestObserver
 import mockwebserver3.MockResponse
@@ -12,6 +13,7 @@ import retrofit2.HttpException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit.SECONDS
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -39,6 +41,20 @@ object AsyncRequestPreparationSpec : Spek({
         active.forEach { it.dispose() }
         names.release.countDown()
       }
+    }
+  }
+
+  test("a full notification pool rejects a Completable before preparation starts") {
+    val preparation = AsyncRequestPreparation(maxPendingCalls = 0)
+    val subscriptions = CompositeDisposable()
+    try {
+      repeat(NOTIFICATION_CAPACITY) {
+        subscriptions.add(apiNotifications.reserve { Maybe.never<Unit>() }.test())
+      }
+      preparation.prepare(Completable.fromAction { error("Unexpected preparation") })
+        .test().assertFailure(RejectedExecutionException::class.java)
+    } finally {
+      subscriptions.dispose()
     }
   }
 
