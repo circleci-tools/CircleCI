@@ -4,7 +4,6 @@ import io.reactivex.rxjava3.core.Completable
 import io.reactivex.rxjava3.core.CompletableObserver
 import io.reactivex.rxjava3.core.Observable
 import io.reactivex.rxjava3.core.Observer
-import io.reactivex.rxjava3.schedulers.Schedulers
 import retrofit2.Call
 import retrofit2.CallAdapter
 import retrofit2.Retrofit
@@ -23,20 +22,15 @@ internal class AsyncRxJavaCallAdapterFactory(maxPendingCalls: Int) : CallAdapter
       override fun responseType(): Type = adapter.responseType()
 
       override fun adapt(call: Call<T>): Any {
-        val scheduler = Schedulers.io()
         return when (val source = adapter.adapt(call)) {
           is Observable<*> -> AsyncObservable(Observable.defer {
             val pollingStopped = pollStopCondition.get()
             val request = if (pollingStopped == null) source else Observable.unsafeCreate { observer ->
               withPollStopCondition(pollingStopped) { source.subscribe(observer) }
             }
-            // Retrofit emits at most one value. Schedule the result only once it is ready.
             preparation.prepare(request)
-              .singleElement().observeOn(scheduler).toObservable()
           })
-          is Completable -> AsyncCompletable(
-            preparation.prepare(source).observeOn(scheduler),
-          )
+          is Completable -> AsyncCompletable(preparation.prepare(source))
           else -> error("Unsupported async RxJava return type")
         }
       }

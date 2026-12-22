@@ -64,21 +64,27 @@ data class UpdateScheduleTimetable(
         require(daysOfWeek == null || daysOfMonth == null) {
             "daysOfWeek and daysOfMonth are mutually exclusive"
         }
+        requireScheduleTimetableValues(perHour, hoursOfDay, daysOfWeek, daysOfMonth, months)
     }
 }
 
 internal class UpdateScheduleParametersAdapterFactory : TypeAdapterFactory {
     override fun <T> create(gson: Gson, type: TypeToken<T>): TypeAdapter<T> {
         val delegate = gson.getDelegateAdapter(this, type)
+        val inputAdapter = gson.getAdapter(ScheduleUpdateInput::class.java)
         val jsonAdapter = gson.getAdapter(JsonElement::class.java)
         return object : TypeAdapter<T>() {
             override fun read(reader: JsonReader): T {
-                val fields = jsonAdapter.read(reader)
-                val value = delegate.fromJsonTree(fields)
-                if (fields.asJsonObject.get("description")?.isJsonNull != true) return value
-
+                val input = inputAdapter.read(reader)
                 @Suppress("UNCHECKED_CAST")
-                return (value as UpdateScheduleParameters).copy(clearDescription = true) as T
+                return UpdateScheduleParameters(
+                    name = input.name,
+                    description = gson.fromJson(input.description, String::class.java),
+                    parameters = input.parameters,
+                    timetable = input.timetable,
+                    attributionActor = input.attributionActor,
+                    clearDescription = input.description?.isJsonNull == true
+                ) as T
             }
 
             override fun write(writer: JsonWriter, value: T) {
@@ -97,6 +103,15 @@ internal class UpdateScheduleParametersAdapterFactory : TypeAdapterFactory {
             }
         }
     }
+
+    private class ScheduleUpdateInput(
+        val name: String? = null,
+        // Only the description needs to distinguish a missing field from JsonNull.
+        val description: JsonElement? = null,
+        @JsonAdapter(PipelineParametersAdapter::class) val parameters: Map<String, Any>? = null,
+        val timetable: UpdateScheduleTimetable? = null,
+        @SerializedName("attribution-actor") val attributionActor: ScheduleAttributionActor? = null
+    )
 
     private fun writeNullDescription(writer: JsonWriter) {
         val serializeNulls = writer.serializeNulls
