@@ -2,6 +2,7 @@ package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v2.response.ContextEnvironmentVariableUpdateResult
 import com.github.unhappychoice.circleci.v2.response.EnvironmentVariable
+import com.github.unhappychoice.circleci.v2.response.PipelineRunBody
 import com.github.unhappychoice.circleci.v2.response.PipelineRunResult
 import com.github.unhappychoice.circleci.v2.response.ResultAdapterFactory
 import com.google.gson.Gson
@@ -44,6 +45,14 @@ object ResultAdapterSpec : Spek({
             PipelineRunResult.Created("id", Long.MAX_VALUE, "created", "2025-01-01T00:00:00Z"),
             """{"id":"id","number":9223372036854775807,"state":"created","created_at":"2025-01-01T00:00:00Z"}"""
         )
+    }
+
+    test("round-trips pipeline IDs and skip messages without trimming them") {
+        listOf("""{"id":" pipeline-id "}""", """{"message":" Skipped "}""").forEach { json ->
+            val body = gson.fromJson(json, PipelineRunBody::class.java)
+
+            assertEquals(json, gson.toJson(body))
+        }
     }
 
     test("omits absent pipeline fields by default") {

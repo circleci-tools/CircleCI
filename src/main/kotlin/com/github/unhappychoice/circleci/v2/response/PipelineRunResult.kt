@@ -27,8 +27,8 @@ internal fun TypeAdapter<PipelineRunBody>.readResult(reader: JsonReader): Pipeli
 }
 
 internal class PipelineRunBody {
-    var id: String? = null
-    var message: String? = null
+    @JsonAdapter(OutcomeStringAdapter::class) var id: String? = null
+    @JsonAdapter(OutcomeStringAdapter::class) var message: String? = null
     var number: Long? = null
     var state: String? = null
     @SerializedName("created_at") var createdAt: String? = null
@@ -46,4 +46,12 @@ internal fun JsonWriter.writePipelineRun(result: PipelineRunResult) {
         is PipelineRunResult.Skipped -> name("message").value(result.message)
     }
     endObject()
+}
+
+private class OutcomeStringAdapter : TypeAdapter<String>() {
+    override fun read(reader: JsonReader): String? = reader.readStringOrNull()?.takeIf { it.isNotBlank() }
+
+    override fun write(writer: JsonWriter, value: String) {
+        writer.value(value)
+    }
 }

@@ -46,9 +46,9 @@ object ArtifactDownloadSpec : Spek({
                 val blockedUrl = allowedUrl.newBuilder().port(blocked.port).build()
                 val origins = setOf(allowedUrl.newBuilder().encodedPath("/").build().toString())
                 val instanceUrl = "https://ci.example"
-                val clients = listOf<CircleCIServerClient>(
-                    CircleCIServerClientImpl(CircleCIAPIClient("test-token", origins)),
-                    CircleCIServerClientImpl(CircleCIAPIClient.async("test-token", origins)),
+                val clients = listOf<CircleCIArtifactClient>(
+                    CircleCIAPIClient("test-token", origins),
+                    CircleCIAPIClient.async("test-token", origins),
                     CircleCIAPIClient.server("test-token", instanceUrl, origins),
                     CircleCIAPIClient.serverAsync("test-token", instanceUrl, origins),
                 )

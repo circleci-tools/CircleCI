@@ -34,15 +34,38 @@ object PipelineRunHttpSpec : Spek({
             .assertResult(PipelineRunResult.Created(id))
     }
 
+    test("triggerPipelineRun prefers a valid ID over a skip message") {
+        triggerPipelineRun(201, """{"message":"skip","id":"pipeline-id"}""")
+            .assertResult(PipelineRunResult.Created("pipeline-id"))
+    }
+
+    test("triggerPipelineRun uses a valid skip message when the ID is invalid") {
+        triggerPipelineRun(200, """{"id":false,"message":"skip"}""")
+            .assertResult(PipelineRunResult.Skipped("skip"))
+    }
+
     test("triggerPipelineRun rejects a response without an ID or skip message") {
-        triggerPipelineRun(200, "{}")
-            .assertNoValues()
-            .assertNotComplete()
-            .assertError { error ->
-                error is JsonParseException && error.message == "Expected a pipeline ID or skip message"
-            }
+        triggerPipelineRun(200, "{}").assertInvalidOutcome()
+    }
+
+    listOf("false", "42", "\"\"", "\"   \"").forEach { value ->
+        test("triggerPipelineRun rejects ID $value") {
+            triggerPipelineRun(201, """{"id":$value}""").assertInvalidOutcome()
+        }
+
+        test("triggerPipelineRun rejects skip message $value") {
+            triggerPipelineRun(200, """{"message":$value}""").assertInvalidOutcome()
+        }
     }
 })
+
+private fun TestObserver<PipelineRunResult>.assertInvalidOutcome() {
+    assertNoValues()
+        .assertNotComplete()
+        .assertError { error ->
+            error is JsonParseException && error.message == "Expected a pipeline ID or skip message"
+        }
+}
 
 private fun triggerPipelineRun(status: Int, body: String): TestObserver<PipelineRunResult> {
     val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
