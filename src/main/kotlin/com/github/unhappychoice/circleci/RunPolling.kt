@@ -12,7 +12,8 @@ import kotlin.time.Duration
 /**
  * Polls [CircleCIAPIClientV3.getRun] on subscription until the phase is `ended`.
  * The first poll is scheduled on subscription, with [pollInterval] between subsequent polls.
- * Synchronous run and workflow polls share eight workers and 256 pending slots across clients.
+ * Run and workflow lookup subscriptions share eight workers and 256 pending slots across clients.
+ * Synchronous HTTP requests use a separate pool with the same limits.
  * A full queue emits a [java.util.concurrent.RejectedExecutionException].
  * Both durations must be positive and finite. [timeout] includes queueing and requests.
  * A timeout emits a [java.util.concurrent.TimeoutException]. Request errors, including HTTP 429,
@@ -25,8 +26,7 @@ import kotlin.time.Duration
 fun CircleCIAPIClientV3.waitForRun(id: String, pollInterval: Duration, timeout: Duration): Single<RunResponse> =
     waitForRun(
         id, pollInterval, timeout,
-        Schedulers.io(),
-        pollTimerScheduler, timeoutScheduler = Schedulers.io(), notifyScheduler = Schedulers.io(),
+        requestScheduler = null, timerScheduler = pollTimerScheduler,
         nanoTime = System::nanoTime
     )
 
@@ -34,10 +34,10 @@ internal fun CircleCIAPIClientV3.waitForRun(
     id: String,
     pollInterval: Duration,
     timeout: Duration,
-    requestScheduler: Scheduler,
+    requestScheduler: Scheduler?,
     timerScheduler: Scheduler,
-    timeoutScheduler: Scheduler = requestScheduler,
-    notifyScheduler: Scheduler = requestScheduler,
+    timeoutScheduler: Scheduler = requestScheduler ?: Schedulers.io(),
+    notifyScheduler: Scheduler = requestScheduler ?: Schedulers.io(),
     nanoTime: () -> Long = { timerScheduler.now(NANOSECONDS) }
 ): Single<RunResponse> = pollUntilTerminal(
     pollInterval, timeout, requestScheduler, timerScheduler, timeoutScheduler, notifyScheduler, nanoTime,

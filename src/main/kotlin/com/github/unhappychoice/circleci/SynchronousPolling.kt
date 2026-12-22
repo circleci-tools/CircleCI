@@ -12,20 +12,31 @@ internal const val SYNCHRONOUS_POLL_LIMIT = 8
 internal const val PENDING_POLL_LIMIT = 256
 
 internal fun <T : Any> synchronousPoll(stopped: () -> Boolean, request: () -> Observable<T>): Observable<T> =
-    pollWorker(stopped).andThen(Observable.defer {
+    pollWorker(requestExecutor, stopped, "Synchronous poll").andThen(Observable.defer {
         if (stopped()) Observable.never() else request()
     })
 
-private val pollExecutor = ThreadPoolExecutor(
+internal fun lookupWorker(stopped: PollCancellation) =
+    pollWorker(lookupExecutor, stopped, "Poll lookup", stopped::runLookup)
+
+private val lookupExecutor = pollExecutor("CircleCI-lookup-poll")
+private val requestExecutor = pollExecutor("CircleCI-request-poll")
+
+private fun pollExecutor(name: String) = ThreadPoolExecutor(
     SYNCHRONOUS_POLL_LIMIT, SYNCHRONOUS_POLL_LIMIT, 0L, MILLISECONDS, ArrayBlockingQueue(PENDING_POLL_LIMIT)
 ) { task ->
-    Thread(task, "CircleCI-request-poll").apply { isDaemon = true }
+    Thread(task, name).apply { isDaemon = true }
 }
 
-// Completing on a worker subscribes to the synchronous request on that thread.
-private fun pollWorker(stopped: () -> Boolean) = Completable.create { emitter ->
+// Completing on a worker subscribes to the next stage on that thread.
+private fun pollWorker(
+    executor: ThreadPoolExecutor,
+    stopped: () -> Boolean,
+    stage: String,
+    runSubscription: (() -> Unit) -> Unit = { it() }
+) = Completable.create { emitter ->
     if (emitter.isDisposed || stopped()) return@create
-    val task = PendingTask(pollExecutor) { emitter.onComplete() }
+    val task = PendingTask(executor) { runSubscription(emitter::onComplete) }
     try {
         task.submit()
         val pending = (stopped as? PollCancellation)?.pending
@@ -36,6 +47,6 @@ private fun pollWorker(stopped: () -> Boolean) = Completable.create { emitter ->
             removal.dispose()
         }
     } catch (_: RejectedExecutionException) {
-        emitter.tryOnError(RejectedExecutionException("Synchronous poll queue is full"))
+        emitter.tryOnError(RejectedExecutionException("$stage queue is full"))
     }
 }
