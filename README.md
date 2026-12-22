@@ -447,10 +447,18 @@ Both metadata timestamps are `OffsetDateTime` values.
 
 ### V2 context restrictions
 
-`getContextRestrictions` returns a `ContextProjectRestrictionsList` whose `items` are now
-`List<ContextRestriction>`. Replace map casts and key lookups with the `id`, `contextId`,
-`restrictionType`, `restrictionValue`, and nullable `name` properties. For project restrictions,
-read the project ID from `restrictionValue`. Use `nextPageToken` to retrieve the next page.
+`getContextRestrictions` returns a `ContextProjectRestrictionsList`. Its `items` list is
+empty when the response omits it. Replace map casts and key lookups with the nullable
+`ContextRestriction` properties `id`, `contextId`, `restrictionType`, `restrictionValue`,
+and `name`. Use `nextPageToken` to retrieve the next page.
+
+The following example collects project IDs from project restrictions that include a value.
+
+```kotlin
+val projectIds = result.items
+    .filter { it.restrictionType == "project" }
+    .mapNotNull { it.restrictionValue }
+```
 
 ## CircleCI Server on master
 
