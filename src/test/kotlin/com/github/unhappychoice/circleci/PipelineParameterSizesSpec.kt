@@ -16,6 +16,13 @@ object PipelineParameterSizesSpec : Spek({
         assertNull(TriggerPipelineRunRequest().parameters)
     }
 
+    test("continuation validates decoded parameters before serialization") {
+        val gson = Gson()
+        val json = """{"continuation-key":"key","configuration":"version: 2.1","parameters":{"key":"${"x".repeat(513)}"}}"""
+        val request = gson.fromJson(json, ContinuePipelineRequest::class.java)
+        assertThrows(IllegalArgumentException::class.java) { gson.toJson(request) }
+    }
+
     val requests = mapOf<String, (Map<String, Any>) -> Any>(
         "TriggerNewPipelineRequest" to { TriggerNewPipelineRequest(parameters = it) },
         "ContinuePipelineRequest" to { ContinuePipelineRequest("key", "version: 2.1", it) },

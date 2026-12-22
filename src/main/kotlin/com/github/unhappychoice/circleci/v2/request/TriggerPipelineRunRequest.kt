@@ -9,7 +9,7 @@ data class TriggerPipelineRunRequest(
     @SerializedName("definition_id") val definitionId: String? = null,
     val config: Ref? = null,
     val checkout: Ref? = null,
-    @JsonAdapter(PipelineTriggerParametersAdapterFactory::class)
+    @JsonAdapter(SizeLimitedPipelineParametersAdapterFactory::class)
     @Redacted val parameters: Map<String, Any>? = null
 ) {
     override fun toString() = redactedToString(this)

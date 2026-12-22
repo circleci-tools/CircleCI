@@ -9,9 +9,9 @@ import org.spekframework.spek2.Spek
 
 object ModelCopyCompatibilitySpec : Spek({
     test("legacy usage export copies preserve shared organization IDs") {
-        val request = CreateUsageExportRequest("2026-01-01", "2026-01-31", listOf("org-id"))
-        val start = "2026-01-02"
-        val end = "2026-01-30"
+        val request = CreateUsageExportRequest("2026-01-01T00:00:00Z", "2026-01-31T00:00:00Z", listOf("org-id"))
+        val start = "2026-01-02T00:00:00Z"
+        val end = "2026-01-30T00:00:00Z"
 
         assertEquals(request.copy(startDate = start, endDate = end), legacyCopy(request, start, end))
         assertEquals(request.copy(endDate = end), legacyCopyDefault(request, 1, null, end))

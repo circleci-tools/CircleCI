@@ -9,6 +9,7 @@ import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.spekframework.spek2.Spek
@@ -89,6 +90,7 @@ object LegacyHerokuKeyHttpSpec : Spek({
         assertEquals(listOf("apikey" to key), fields)
 
         val request = requireNotNull(error.response()).raw().request
+        assertNull(request.tag(Invocation::class.java))
         assertFalse(request.toString().contains("dummy-key"))
       }
     }

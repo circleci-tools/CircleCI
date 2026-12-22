@@ -16,16 +16,17 @@ object InsightsFilterRequestSpec : Spek({
     fun MockWebServer.client() = CircleCIAPIClient("test-token", url("/api/").toString()).clientV2()
 
     test("keeps the first-page JVM method and Kotlin default argument bridge while sharing the route") {
-        val client = CircleCIAPIClientV2::class.java
+        val service = CircleCIAPIClientV2Service::class.java
         val parameters = Array(6) { String::class.java }
-        val firstPage = client.getMethod("getJobTimeseries", *parameters)
-        val paginated = client.getMethod("getJobTimeseries", *parameters, String::class.java)
+        val firstPage = service.getMethod("getJobTimeseries", *parameters)
+        val paginated = service.getMethod("getJobTimeseries", *parameters, String::class.java)
         assertTrue(firstPage.isDefault)
         assertNull(firstPage.getAnnotation(GET::class.java))
         assertEquals(
             "insights/time-series/{project-slug}/workflows/{workflow-name}/jobs",
             paginated.getAnnotation(GET::class.java)?.value
         )
+        val client = CircleCIAPIClientV2::class.java
         val bridgeParameters = listOf(client) + parameters + listOf(Int::class.javaPrimitiveType!!, Any::class.java)
         client.getMethod("getJobTimeseries\$default", *bridgeParameters.toTypedArray())
     }
