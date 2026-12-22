@@ -38,6 +38,34 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 object AsyncRunPollingSpec : Spek({
+    listOf(204, 205).forEach { code ->
+        test("async waitForRun fails after one request on HTTP $code") {
+            MockWebServer().use { server ->
+                server.enqueue(MockResponse(code = code))
+                server.enqueue(endedAsyncRun())
+                server.start()
+                val client = CircleCIAPIClient.async("test-token", server.url("/api/").toString()).clientV3()
+
+                client.waitForRun("run-id", 10.milliseconds, 5.seconds).test().awaitDone(10, SECONDS)
+                    .assertFailure(IllegalStateException::class.java)
+                assertEquals(1, server.requestCount)
+            }
+        }
+    }
+
+    test("async waitForRun polls until a running run reaches ended") {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse(body = """{"data":{"id":"run-id","attributes":{"phase":"running"}}}"""))
+            server.enqueue(endedAsyncRun())
+            server.start()
+            val client = CircleCIAPIClient.async("test-token", server.url("/api/").toString()).clientV3()
+
+            client.waitForRun("run-id", 10.milliseconds, 5.seconds).test().awaitDone(10, SECONDS)
+                .assertComplete().assertNoErrors().assertValue { it.data.attributes.phase == "ended" }
+            assertEquals(2, server.requestCount)
+        }
+    }
+
     test("nested async poll scopes restore the outer stop condition after an error") {
         val outerStopped = { false }
         val innerStopped = { true }

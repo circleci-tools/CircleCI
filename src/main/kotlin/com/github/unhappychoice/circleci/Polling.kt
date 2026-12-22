@@ -32,6 +32,7 @@ internal fun <T : Any> pollUntilTerminal(
         Observable.defer {
             if (pollingStopped()) Observable.never() else request(pollingStopped)
         }
+            .switchIfEmpty(Observable.error { IllegalStateException("Status lookup returned no content") })
             .subscribeOn(requestScheduler)
             .repeatWhen { completed -> completed.delay(pollInterval.inWholeNanoseconds, NANOSECONDS, timerScheduler) }
             .filter(isTerminal)
