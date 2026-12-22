@@ -17,7 +17,7 @@ import kotlin.time.Duration
  * Both durations must be positive and finite. [timeout] includes queueing and requests.
  * A timeout emits a [java.util.concurrent.TimeoutException]. Request errors, including HTTP 429,
  * are forwarded immediately if they arrive before the deadline. Disposing stops polling.
- * A response with a missing, null, or blank phase emits an [IllegalStateException].
+ * Missing or null data or attributes, or a missing, null, or blank phase, emit an [IllegalStateException].
  * Later reruns may change the observed outcome.
  * The terminal notification (success, error, or timeout) is delivered off the request scheduler,
  * so a blocking subscriber callback cannot hold a poll worker after its request has completed.
@@ -44,7 +44,9 @@ internal fun CircleCIAPIClientV3.waitForRun(
     timeoutError = { TimeoutException("Run $id did not end within $timeout") },
     request = { pollingStopped -> RunPollContext.wrap(id, pollingStopped, ::getRun) }
 ) { response ->
-    val phase: String? = response.data.attributes.phase
+    // Gson can leave non-null properties null when fields are absent or explicitly null.
+    val data: RunResponse.Data? = response.data
+    val phase = data?.attributes?.phase
     check(!phase.isNullOrBlank()) { "Run $id response must contain a non-blank phase" }
     phase == "ended"
 }
