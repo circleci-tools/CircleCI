@@ -8,8 +8,12 @@ import com.google.gson.annotations.SerializedName
 data class ContinuePipelineRequest(
     @SerializedName("continuation-key") @Redacted val continuationKey: String,
     @Redacted val configuration: String,
-    @JsonAdapter(PipelineTriggerParametersAdapterFactory::class)
+    @JsonAdapter(ScalarPipelineParametersAdapterFactory::class)
     @Redacted val parameters: Map<String, Any>?
 ) {
+    init {
+        parameters?.let(::requireScalarParameters)
+    }
+
     override fun toString() = redactedToString(this)
 }

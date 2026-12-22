@@ -169,6 +169,10 @@ object ArtifactDownloadConcurrencySpec : Spek({
                     api.downloadArtifact(artifactAt(origin, target)) { it.reader().readText() }.test()
                 }
                 try {
+                    assertBlockingRetries(api.downloadArtifact(artifactAt(origin, "/retry")) { it.readBytes() })
+                    assertBoundedRejections(polling = false) {
+                        api.downloadArtifact(artifactAt(origin, "/burst-$it")) { it.readBytes() }
+                    }
                     api.downloadArtifact(artifactAt(origin, "/overflow")) { it.readBytes() }.test()
                         .awaitDone(5, SECONDS).assertError(RejectedExecutionException::class.java)
 

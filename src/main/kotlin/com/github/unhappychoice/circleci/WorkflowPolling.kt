@@ -19,6 +19,7 @@ import kotlin.time.Duration
  * Synchronous run and workflow polls share eight workers and 256 pending slots across clients.
  * All waits share 528 disposal slots until termination or completion of cancellation.
  * A full queue or exhausted disposal slots emit a [java.util.concurrent.RejectedExecutionException].
+ * Under saturation, the subscribing thread may run poll admission and deliver the rejection inline.
  * Both durations must be positive and finite. [timeout] includes queueing and requests.
  * Unknown nonblank statuses continue polling until a known terminal status or the deadline.
  * Each response must have a non-blank ID matching the requested ID or the wait emits an [IllegalStateException].
@@ -28,7 +29,7 @@ import kotlin.time.Duration
 fun CircleCIAPIClientV2.waitForWorkflow(workflowId: String, pollInterval: Duration, timeout: Duration): Single<Workflow> =
     waitForWorkflow(
         workflowId, pollInterval, timeout,
-        Schedulers.io(), pollTimerScheduler, timeoutScheduler = Schedulers.io(), notifyScheduler = Schedulers.io(),
+        pollAdmissionScheduler, pollTimerScheduler, timeoutScheduler = Schedulers.io(), notifyScheduler = Schedulers.io(),
         disposalPool = pollDisposals, nanoTime = System::nanoTime
     )
 

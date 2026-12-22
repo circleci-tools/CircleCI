@@ -9,12 +9,12 @@ data class CreateScheduleParameters(
     val name: String,
     val timetable: CreateScheduleTimetable,
     @SerializedName("attribution-actor") val attributionActor: ScheduleAttributionActor,
-    @JsonAdapter(PipelineTriggerParametersAdapterFactory::class)
+    @JsonAdapter(ScalarPipelineParametersAdapterFactory::class)
     @Redacted val parameters: Map<String, Any>,
     val description: String? = null
 ) {
     init {
-        requireScheduleRef(parameters)
+        requireScheduleParameters(parameters)
     }
 
     override fun toString() = redactedToString(this)
@@ -43,7 +43,8 @@ enum class ScheduleAttributionActor {
     SYSTEM
 }
 
-internal fun requireScheduleRef(parameters: Map<String, Any>) {
+internal fun requireScheduleParameters(parameters: Map<String, Any>) {
+    requireScalarParameters(parameters)
     require("branch" in parameters || "tag" in parameters) {
         "Schedule parameters must include a branch or tag."
     }

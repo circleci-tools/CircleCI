@@ -2,13 +2,9 @@ package com.github.unhappychoice.circleci
 
 import io.reactivex.rxjava3.core.Completable
 import io.reactivex.rxjava3.core.CompletableObserver
-import io.reactivex.rxjava3.core.Maybe
 import io.reactivex.rxjava3.core.Observable
 import io.reactivex.rxjava3.core.Observer
-import io.reactivex.rxjava3.core.Scheduler
-import io.reactivex.rxjava3.core.Single
 import io.reactivex.rxjava3.disposables.SerialDisposable
-import io.reactivex.rxjava3.schedulers.Schedulers
 import retrofit2.Call
 import retrofit2.CallAdapter
 import retrofit2.Retrofit
@@ -22,28 +18,20 @@ internal class AsyncRxJavaCallAdapterFactory(maxPendingCalls: Int) : CallAdapter
   override fun get(returnType: Type, annotations: Array<Annotation>, retrofit: Retrofit): CallAdapter<*, *>? =
     delegate.get(returnType, annotations, retrofit)?.let(::scheduleCall)
 
-  private fun <T : Any> scheduleResult(source: Maybe<T>, scheduler: Scheduler): Maybe<T> =
-    source.materialize().flatMap { result ->
-      val target = if (result.error is AsyncCallOverloadException) preparation.httpErrorScheduler else scheduler
-      Single.just(result).observeOn(target)
-    }.dematerialize { it }
-
   private fun <T> scheduleCall(adapter: CallAdapter<T, *>): CallAdapter<T, Any> =
     object : CallAdapter<T, Any> {
       override fun responseType(): Type = adapter.responseType()
 
       override fun adapt(call: Call<T>): Any {
-        val scheduler = Schedulers.io()
-        // Retrofit cancellation can wait for request body encoding to release the call lock.
         return when (val source = adapter.adapt(call)) {
-          is Observable<*> -> AsyncObservable(prepare(source, scheduler).toObservable())
-          is Completable -> AsyncCompletable(prepare(source.toObservable<Unit>(), scheduler).ignoreElement())
+          is Observable<*> -> AsyncObservable(prepare(source))
+          is Completable -> AsyncCompletable(prepare(source.toObservable<Unit>()).ignoreElements())
           else -> error("Unsupported async RxJava return type")
         }
       }
     }
 
-  private fun <T : Any> prepare(source: Observable<T>, scheduler: Scheduler): Maybe<T> = Maybe.defer {
+  private fun <T : Any> prepare(source: Observable<T>): Observable<T> = Observable.defer {
     val pollingStopped = pollStopCondition.get()
     val pending = SerialDisposable()
     val request = Observable.unsafeCreate<T> { observer ->
@@ -56,9 +44,7 @@ internal class AsyncRxJavaCallAdapterFactory(maxPendingCalls: Int) : CallAdapter
         if (previous == null) pendingAdmission.remove() else pendingAdmission.set(previous)
       }
     }
-    // Retrofit emits at most one value. Schedule the result only once it is ready.
-    val result = asyncDisposals.bind(request).singleElement()
-    preparation.ready.andThen(scheduleResult(result, scheduler)).doOnDispose(pending::dispose)
+    preparation.prepare(request).doOnDispose(pending::dispose)
   }
 }
 

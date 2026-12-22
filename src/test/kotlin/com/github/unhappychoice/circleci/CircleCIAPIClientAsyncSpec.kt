@@ -236,11 +236,13 @@ object CircleCIAPIClientAsyncSpec : Spek({
         fun assertStarted(path: String) {
           assertEquals("/api/v2/$path", server.takeRequest(5, SECONDS)?.target)
         }
+        val preparation = AsyncRequestPreparation(maxPendingCalls = 0)
         val gate = DisposalGate()
         try {
           repeat(DISPOSAL_WORKERS) { index ->
-            asyncDisposals.bind(gate.source<Unit>(index)).test().dispose()
+            val request = preparation.prepare(gate.source<Unit>(index)).test()
             gate.awaitSubscription()
+            request.dispose()
           }
           gate.assertSaturated()
 

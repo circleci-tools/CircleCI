@@ -5,6 +5,7 @@ import com.github.unhappychoice.circleci.v2.request.CreateScheduleTimetable
 import com.github.unhappychoice.circleci.v2.request.ScheduleAttributionActor
 import com.github.unhappychoice.circleci.v2.request.UpdateScheduleParameters
 import com.github.unhappychoice.circleci.v2.request.UpdateScheduleTimetable
+import com.github.unhappychoice.circleci.v2.response.Schedule
 import com.google.gson.Gson
 import com.google.gson.JsonParser
 import com.google.gson.JsonSyntaxException
@@ -20,7 +21,7 @@ import org.junit.jupiter.api.Assertions.assertThrows
 import org.spekframework.spek2.Spek
 
 object ScheduleRequestSpec : Spek({
-    val parametersJson = """{"branch":"main","deploy_token":"dummy-secret","replicas":2,"marker":9007199254740993,"threshold":0.1234567890123456789}"""
+    val parametersJson = """{"branch":"main","deploy_token":"dummy-secret","replicas":2,"marker":9007199254740993}"""
     lateinit var request: Request
     val httpClient = OkHttpClient.Builder().addInterceptor { chain ->
         request = chain.request()
@@ -124,11 +125,11 @@ object ScheduleRequestSpec : Spek({
 
     test("Gson allows replacing an initial null schedule parameter with a large integer") {
         val gson = Gson()
-        val json = """{"description":"Nightly","parameters":{"branch":"main","deploy":[{"id":null,"id":9007199254740993}]}}"""
+        val json = """{"description":"Nightly","parameters":{"branch":"main","id":null,"id":9007199254740993}}"""
         val decoded = gson.fromJson(json, UpdateScheduleParameters::class.java)
 
         assertEquals(
-            """{"description":"Nightly","parameters":{"branch":"main","deploy":[{"id":9007199254740993}]}}""",
+            """{"description":"Nightly","parameters":{"branch":"main","id":9007199254740993}}""",
             gson.toJson(decoded)
         )
     }
@@ -143,6 +144,16 @@ object ScheduleRequestSpec : Spek({
 
             assertEquals("PATCH", request.method)
             assertEquals(json, requestBody(request))
+        }
+    }
+
+    test("fractional schedule response parameters retain precision but cannot be sent in an update") {
+        val json = """{"parameters":{"branch":"main","threshold":0.1234567890123456789}}"""
+        val schedule = Gson().fromJson(json, Schedule::class.java)
+
+        assertEquals("0.1234567890123456789", schedule.parameters.getValue("threshold").toString())
+        assertThrows(IllegalArgumentException::class.java) {
+            UpdateScheduleParameters(parameters = schedule.parameters)
         }
     }
 
