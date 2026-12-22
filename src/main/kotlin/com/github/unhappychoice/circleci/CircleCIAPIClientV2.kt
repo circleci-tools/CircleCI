@@ -69,7 +69,7 @@ interface CircleCIAPIClientV2 {
     fun deleteContextRestriction(
         @Path("context-id") contextId: String,
         @Path("restriction-id") restrictionId: String
-    ): Observable<MessageResponse>
+    ): Observable<OptionalMessageResponse>
 
     // Deploy endpoints
     @GET("deploy/components")
@@ -348,7 +348,7 @@ interface CircleCIAPIClientV2 {
     fun deleteGroup(
         @Path("org-id") orgId: String,
         @Path("group-id") groupId: String
-    ): Observable<MessageResponse>
+    ): Observable<GroupDeleted>
 
     // Usage endpoints
     @POST("organizations/{org-id}/usage_export_job")
@@ -745,7 +745,7 @@ interface CircleCIAPIClientV2 {
     ): Observable<Webhook>
 
     @DELETE("webhook/{webhook-id}")
-    fun deleteWebhook(@Path("webhook-id") webhookId: String): Observable<MessageResponse>
+    fun deleteWebhook(@Path("webhook-id") webhookId: String): Observable<OptionalMessageResponse>
 
     // Workflow endpoints
     @WorkflowLookup
