@@ -18,7 +18,8 @@ import kotlin.time.Duration
  * The first poll is scheduled immediately and subsequent polls wait [pollInterval] after completion.
  * Run and workflow lookup subscriptions share eight workers and 256 pending slots across clients.
  * Synchronous HTTP requests use a separate pool with the same limits.
- * A full queue emits a [java.util.concurrent.RejectedExecutionException].
+ * A full queue emits a [java.util.concurrent.RejectedExecutionException]. Under saturation,
+ * the subscribing thread may run poll admission and deliver the rejection inline.
  * Both durations must be positive and finite. [timeout] includes queueing and requests.
  * Unknown nonblank statuses continue polling until a known terminal status or the deadline.
  * Each response must have a non-blank ID matching the requested ID or the wait emits an [IllegalStateException].

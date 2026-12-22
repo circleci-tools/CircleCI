@@ -1,5 +1,6 @@
 package com.github.unhappychoice.circleci
 
+import io.reactivex.rxjava3.core.Completable
 import io.reactivex.rxjava3.disposables.CompositeDisposable
 import io.reactivex.rxjava3.observers.TestObserver
 import mockwebserver3.MockResponse
@@ -15,6 +16,67 @@ import java.util.concurrent.TimeUnit.SECONDS
 import java.util.concurrent.atomic.AtomicInteger
 
 object AsyncRequestPreparationSpec : Spek({
+  test("disposing active preparations interrupts all readers and admits a new request without queuing") {
+    MockWebServer().use { server ->
+      server.start()
+      server.enqueue(MockResponse(code = 500))
+      val client = CircleCIAPIClient.async("token", server.url("/api/").toString(), maxPendingCalls = 0).clientV2()
+      val names = GatedNames()
+      val active = List(5) { client.getOrgSummaryData("org", projectNames = names).test() }
+
+      try {
+        assertTrue(names.started.await(5, SECONDS))
+        active.forEach { it.dispose() }
+        assertTrue(names.interrupted.await(5, SECONDS))
+
+        // Readers observe interruption before their workers return the preparation slots.
+        client.getMe().retry { it is AsyncCallOverloadException }
+          .test().awaitDone(5, SECONDS).assertFailure(HttpException::class.java)
+        assertEquals("/api/v2/me", server.takeRequest(5, SECONDS)?.target)
+        assertEquals(1, server.requestCount)
+        active.forEach { it.assertEmpty() }
+      } finally {
+        active.forEach { it.dispose() }
+        names.release.countDown()
+      }
+    }
+  }
+
+  test("an interruption without cancellation reaches the subscriber") {
+    val preparation = AsyncRequestPreparation(maxPendingCalls = 0)
+    val interruption = InterruptedException()
+    preparation.prepare(Completable.error(interruption))
+      .test().awaitDone(5, SECONDS).assertError(interruption)
+  }
+
+  test("interrupted preparations retain their slots until they exit") {
+    val preparation = AsyncRequestPreparation(maxPendingCalls = 1)
+    val names = GatedNames()
+    val blocking = preparation.prepare(Completable.fromAction {
+      try {
+        names[0]
+      } catch (_: InterruptedException) {
+        check(names.release.await(15, SECONDS))
+      }
+    })
+    val active = List(5) { blocking.test() }
+    try {
+      assertTrue(names.started.await(5, SECONDS))
+      active.forEach { it.dispose() }
+      assertTrue(names.interrupted.await(5, SECONDS))
+
+      val replacement = preparation.prepare(Completable.complete())
+      val queued = replacement.test()
+      replacement.test().awaitDone(5, SECONDS).assertFailure(AsyncCallOverloadException::class.java)
+      queued.assertEmpty()
+      names.release.countDown()
+      queued.awaitDone(5, SECONDS).assertResult()
+    } finally {
+      names.release.countDown()
+      active.forEach { it.dispose() }
+    }
+  }
+
   test("a burst of rejected subscriptions uses five workers and backpressures the caller without queuing") {
     MockWebServer().use { server ->
       server.start()
@@ -109,13 +171,19 @@ object AsyncRequestPreparationSpec : Spek({
 private class GatedNames : AbstractList<String>() {
   override val size = 1
   val started = CountDownLatch(5)
+  val interrupted = CountDownLatch(5)
   val release = CountDownLatch(1)
   val reads = AtomicInteger()
 
   override fun get(index: Int): String {
     reads.incrementAndGet()
     started.countDown()
-    check(release.await(15, SECONDS))
+    try {
+      check(release.await(15, SECONDS))
+    } catch (error: InterruptedException) {
+      interrupted.countDown()
+      throw error
+    }
     return "project"
   }
 }

@@ -20,13 +20,13 @@ import com.google.gson.stream.JsonWriter
 data class UpdateScheduleParameters(
     val name: String? = null,
     val description: String? = null,
-    @JsonAdapter(PipelineParametersAdapter::class) @Redacted val parameters: Map<String, Any>? = null,
+    @JsonAdapter(ScalarPipelineParametersAdapterFactory::class) @Redacted val parameters: Map<String, Any>? = null,
     val timetable: UpdateScheduleTimetable? = null,
     @SerializedName("attribution-actor") val attributionActor: ScheduleAttributionActor? = null,
     @Transient val clearDescription: Boolean = false
 ) {
     init {
-        parameters?.let(::requireScheduleRef)
+        parameters?.let(::requireScheduleParameters)
     }
 
     @Deprecated("Retained for JVM binary compatibility", level = DeprecationLevel.HIDDEN)

@@ -25,7 +25,7 @@ private val requestExecutor = pollExecutor("CircleCI-request-poll")
 private fun pollExecutor(name: String) = ThreadPoolExecutor(
     SYNCHRONOUS_POLL_LIMIT, SYNCHRONOUS_POLL_LIMIT, 0L, MILLISECONDS, ArrayBlockingQueue(PENDING_POLL_LIMIT)
 ) { task ->
-    Thread(task, name).apply { isDaemon = true }
+    CircleCIWorker(task, name)
 }
 
 // Completing on a worker subscribes to the next stage on that thread.
@@ -47,6 +47,6 @@ private fun pollWorker(
             removal.dispose()
         }
     } catch (_: RejectedExecutionException) {
-        emitter.tryOnError(RejectedExecutionException("$stage queue is full"))
+        emitter.tryOnError(QueueRejection("$stage queue is full"))
     }
 }

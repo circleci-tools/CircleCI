@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.spekframework.spek2.Spek
+import retrofit2.HttpException
 import java.util.concurrent.TimeUnit.SECONDS
 
 object ProjectEnvironmentVariablesHttpSpec : Spek({
@@ -62,6 +63,35 @@ object ProjectEnvironmentVariablesHttpSpec : Spek({
             client.getProjectEnvironmentVariables("gh/example/project", pageToken = null).blockingSingle()
 
             assertEquals("/api/v2/project/gh%2Fexample%2Fproject/envvar", server.takeRequest(1, SECONDS)?.target)
+        }
+    }
+
+    test("deleteProjectEnvironmentVariable sends DELETE for the named variable and decodes the confirmation") {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse(body = """{"message":"Variable deleted."}"""))
+            val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
+
+            val response = client.deleteProjectEnvironmentVariable("gh/example/project", "DEPLOY_KEY").blockingSingle()
+
+            assertEquals("Variable deleted.", response.message)
+            val request = requireNotNull(server.takeRequest(1, SECONDS))
+            assertEquals("DELETE", request.method)
+            assertEquals("/api/v2/project/gh%2Fexample%2Fproject/envvar/DEPLOY_KEY", request.target)
+        }
+    }
+
+    test("deleteProjectEnvironmentVariable propagates the HTTP status and body for a missing variable") {
+        MockWebServer().use { server ->
+            server.start()
+            val body = """{"message":"Variable not found."}"""
+            server.enqueue(MockResponse(code = 404, body = body))
+            val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
+
+            client.deleteProjectEnvironmentVariable("gh/example/project", "MISSING").test()
+                .assertNoValues().assertNotComplete().assertError { error ->
+                    error is HttpException && error.code() == 404 && error.response()?.errorBody()?.string() == body
+                }
         }
     }
 })
