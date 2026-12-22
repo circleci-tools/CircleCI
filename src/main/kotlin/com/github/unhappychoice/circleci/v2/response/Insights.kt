@@ -243,7 +243,7 @@ data class TestMetricsResponse(
         operator fun component9(): String? = source
 
         override fun equals(other: Any?): Boolean =
-            this === other || other is SlowTest &&
+            this === other || (other is SlowTest &&
                 testName == other.testName &&
                 className == other.className &&
                 file == other.file &&
@@ -252,7 +252,7 @@ data class TestMetricsResponse(
                 failedRuns == other.failedRuns &&
                 totalRuns == other.totalRuns &&
                 flaky == other.flaky &&
-                source == other.source
+                source == other.source)
 
         override fun hashCode(): Int {
             var result = testName.hashCode()

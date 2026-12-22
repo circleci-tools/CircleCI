@@ -27,7 +27,7 @@ internal class ResultNotifications(private val name: String) {
     }.apply { allowCoreThreadTimeOut(true) }
 
     fun <T : Any> deliver(source: Single<T>): Single<T> =
-        reserve { source.toMaybe().observeOn(it) }.toSingle()
+        reserve { source.notifyResult(it).toMaybe() }.toSingle()
 
     // Reserve before starting work. Each Maybe schedules at most one terminal notification.
     fun <T : Any> reserve(source: (Scheduler) -> Maybe<T>): Maybe<T> = Maybe.defer {

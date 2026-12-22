@@ -4,8 +4,10 @@ import com.github.unhappychoice.circleci.v3.response.RunResponse
 import io.reactivex.rxjava3.core.Observable
 import io.reactivex.rxjava3.core.ObservableSource
 import io.reactivex.rxjava3.core.Scheduler
+import io.reactivex.rxjava3.schedulers.Schedulers
 import java.util.Collections
 import java.util.IdentityHashMap
+import java.util.concurrent.Semaphore
 
 /**
  * Captures the current poll for a decorator forwarding a [CircleCIAPIClientV3.getRun] call.
@@ -19,10 +21,33 @@ fun forwardRunPoll(id: String, request: () -> Observable<RunResponse>): Observab
 
 /**
  * Resolves the poll on subscription, then forwards [request] on [scheduler].
+ * During a poll, up to four subscriptions can switch to [Schedulers.io] concurrently.
+ * Further subscriptions use bounded poll admission until an I/O slot is free.
  * A decorator can retain this cold source across waits for the same [id].
  */
 fun forwardRunPoll(id: String, scheduler: Scheduler, request: () -> Observable<RunResponse>): Observable<RunResponse> =
-    Observable.defer { RunPollContext.forward(id, request).subscribeOn(scheduler) }
+    Observable.defer {
+        val target = if (scheduler === Schedulers.io() && RunPollContext.stopConditionFor(id) != null) {
+            pollIoScheduler
+        } else scheduler
+        RunPollContext.forward(id, request).subscribeOn(target)
+    }
+
+// Hold the slot until subscribe returns, including any inline rejection callback.
+private val ioSlots = Semaphore(REJECTION_WORKERS)
+private val pollIoScheduler = Schedulers.from { task ->
+    if (ioSlots.tryAcquire()) {
+        Schedulers.io().scheduleDirect {
+            try {
+                task.run()
+            } finally {
+                ioSlots.release()
+            }
+        }
+    } else {
+        pollAdmissionScheduler.scheduleDirect(task)
+    }
+}
 
 internal object RunPollContext {
     fun wrap(
