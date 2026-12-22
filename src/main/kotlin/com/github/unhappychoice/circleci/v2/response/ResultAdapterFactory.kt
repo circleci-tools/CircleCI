@@ -16,6 +16,8 @@ internal class ResultAdapterFactory : TypeAdapterFactory {
                 gson.getAdapter(PipelineRunBody::class.java)::readResult,
                 JsonWriter::writePipelineRun
             )
+            EnvironmentVariable::class.java ->
+                adapter(JsonReader::readEnvironmentVariable, JsonWriter::writeEnvironmentVariable)
             ContextEnvironmentVariableUpdateResult::class.java ->
                 adapter(JsonReader::readContextUpdate, JsonWriter::writeContextUpdate)
             else -> return null

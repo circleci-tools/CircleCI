@@ -601,6 +601,20 @@ object CircleCIAPIClientAsyncSpec : Spek({
     }
   }
 
+  test("successful responses drain in order after the bounded notification queue fills") {
+    MockWebServer().use { server ->
+      server.start()
+      repeat(100) { server.enqueue(MockResponse(body = USER_JSON)) }
+      val api = CircleCIAPIClient.async("test-token", server.url("/api/").toString()).clientV2()
+      assertBoundedNotifications(apiNotifications, server, 100) {
+        val events = mutableListOf<String>()
+        api.getMe().doOnNext { events.add("next") }
+          .doOnComplete { assertEquals(listOf("next"), events) }
+          .map { "ok" }
+      }
+    }
+  }
+
   test("blocked success callbacks leave room for another async request") {
     assertAsyncRequestProgress(MockResponse(body = USER_JSON)) { callback ->
       clientV2().getMe().doOnNext { callback() }.test()

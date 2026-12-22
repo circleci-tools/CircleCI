@@ -16,6 +16,8 @@ import kotlin.time.Duration
  * All waits share 528 disposal slots until termination or completion of cancellation.
  * A full queue or exhausted disposal slots emit a [java.util.concurrent.RejectedExecutionException].
  * Under saturation, the subscribing thread may run poll admission and deliver the rejection inline.
+ * If all 528 shared poll notification slots are reserved, a new wait emits the same error
+ * on the subscribing thread before the first poll.
  * Both durations must be positive and finite. [timeout] includes queueing and requests.
  * A timeout emits a [java.util.concurrent.TimeoutException]. Request errors, including HTTP 429,
  * are forwarded immediately if they arrive before the deadline. Disposing stops polling.
@@ -29,7 +31,7 @@ fun CircleCIAPIClientV3.waitForRun(id: String, pollInterval: Duration, timeout: 
     waitForRun(
         id, pollInterval, timeout,
         pollAdmissionScheduler,
-        pollTimerScheduler, timeoutScheduler = Schedulers.io(), notifyScheduler = Schedulers.io(),
+        pollTimerScheduler, timeoutScheduler = Schedulers.io(), notifyScheduler = null,
         disposalPool = pollDisposals, nanoTime = System::nanoTime
     )
 
@@ -40,7 +42,7 @@ internal fun CircleCIAPIClientV3.waitForRun(
     requestScheduler: Scheduler,
     timerScheduler: Scheduler,
     timeoutScheduler: Scheduler = requestScheduler,
-    notifyScheduler: Scheduler = requestScheduler,
+    notifyScheduler: Scheduler? = requestScheduler,
     disposalPool: DisposalPool? = null,
     nanoTime: () -> Long = { timerScheduler.now(NANOSECONDS) }
 ): Single<RunResponse> = pollUntilTerminal(

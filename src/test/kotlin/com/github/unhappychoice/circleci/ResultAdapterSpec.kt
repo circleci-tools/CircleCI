@@ -72,11 +72,17 @@ object ResultAdapterSpec : Spek({
         val updated = "2025-01-02T12:34:56.123456789+09:00"
         val variable = EnvironmentVariable("VAR", OffsetDateTime.parse(created), OffsetDateTime.parse(updated), "ctx")
 
+        val expected = """{"variable":"VAR","created_at":"$created","updated_at":"$updated","context_id":"ctx"}"""
+        assertRoundTrip(EnvironmentVariable::class.java, variable, expected)
         assertRoundTrip(
             ContextEnvironmentVariableUpdateResult::class.java,
             ContextEnvironmentVariableUpdateResult.Metadata(variable),
-            """{"variable":"VAR","created_at":"$created","updated_at":"$updated","context_id":"ctx"}"""
+            expected
         )
+    }
+
+    test("writes a null environment variable as JSON null") {
+        assertEquals("null", gson.toJson(null, EnvironmentVariable::class.java))
     }
 
     test("round-trips an environment variable acknowledgment") {

@@ -15,7 +15,7 @@ internal fun <T : Any> pollUntilTerminal(
     requestScheduler: Scheduler,
     timerScheduler: Scheduler,
     timeoutScheduler: Scheduler,
-    notifyScheduler: Scheduler,
+    notifyScheduler: Scheduler?,
     disposalPool: DisposalPool?,
     nanoTime: () -> Long,
     timeoutError: () -> Throwable,
@@ -54,7 +54,7 @@ internal fun <T : Any> pollUntilTerminal(
                 Single.error<T>(timeoutError)
                     .subscribeOn(timeoutScheduler)
             )
-            .notifyResult(notifyScheduler)
+            .let { if (notifyScheduler == null) pollNotifications.deliver(it) else it.notifyResult(notifyScheduler) }
     }
 }
 
