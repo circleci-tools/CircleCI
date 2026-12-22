@@ -31,6 +31,14 @@ object TriggerParametersSpec : Spek({
             }
         }
 
+        if (model == TriggerNewPipelineRequest::class.java) {
+            test("TriggerNewPipelineRequest rejects nested parameters after replacing null") {
+                val json = """{"parameters":{"deploy":[{"marker":null,"marker":9007199254740993}]}}"""
+                assertThrows(IllegalArgumentException::class.java) { gson.fromJson(json, model) }
+            }
+            return@forEach
+        }
+
         test("${model.simpleName} allows replacing null and preserves nested number precision") {
             val numbers = """"marker":9007199254740993,"threshold":0.1234567890123456789"""
             val json = """{"$field":{"deploy":[{"marker":null,$numbers}]}}"""

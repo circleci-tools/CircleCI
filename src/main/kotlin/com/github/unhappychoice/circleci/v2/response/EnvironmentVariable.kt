@@ -5,7 +5,9 @@ import com.google.gson.annotations.JsonAdapter
 import com.google.gson.annotations.SerializedName
 import com.google.gson.stream.JsonReader
 import com.google.gson.stream.JsonToken
+import com.google.gson.stream.JsonWriter
 import java.time.OffsetDateTime
+import java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME
 
 private const val CREATED_AT = "created_at"
 private const val UPDATED_AT = "updated_at"
@@ -44,4 +46,17 @@ internal fun JsonReader.readEnvironmentVariableMetadata(onMessage: ((String?) ->
     endObject()
     if (variable == null || createdAt == null || updatedAt == null || contextId == null) return null
     return EnvironmentVariable(variable, OffsetDateTime.parse(createdAt), OffsetDateTime.parse(updatedAt), contextId)
+}
+
+internal fun JsonWriter.writeEnvironmentVariable(metadata: EnvironmentVariable?) {
+    if (metadata == null) {
+        nullValue()
+        return
+    }
+    beginObject()
+    name("variable").value(metadata.variable)
+    name(CREATED_AT).value(metadata.createdAt.format(ISO_OFFSET_DATE_TIME))
+    name(UPDATED_AT).value(metadata.updatedAt.format(ISO_OFFSET_DATE_TIME))
+    name(CONTEXT_ID).value(metadata.contextId)
+    endObject()
 }

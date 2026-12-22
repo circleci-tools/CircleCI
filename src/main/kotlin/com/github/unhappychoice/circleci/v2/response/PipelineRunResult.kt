@@ -34,6 +34,20 @@ internal class PipelineRunBody {
     @SerializedName("created_at") var createdAt: String? = null
 }
 
+internal fun JsonWriter.writePipelineRun(result: PipelineRunResult) {
+    beginObject()
+    when (result) {
+        is PipelineRunResult.Created -> {
+            name("id").value(result.id)
+            name("number").value(result.number)
+            name("state").value(result.state)
+            name("created_at").value(result.createdAt)
+        }
+        is PipelineRunResult.Skipped -> name("message").value(result.message)
+    }
+    endObject()
+}
+
 private class OutcomeStringAdapter : TypeAdapter<String>() {
     override fun read(reader: JsonReader): String? = reader.readStringOrNull()?.takeIf { it.isNotBlank() }
 
