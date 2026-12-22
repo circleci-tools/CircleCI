@@ -1309,7 +1309,7 @@ private fun expectNotNull(actor: Actor) {
 private fun expectNotNull(trigger: Trigger) {
     assertNotNull(trigger.id)
     assertNotNull(trigger.eventName)
-    assertNotNull(trigger.eventSource.provider)
+    assertNotNull(trigger.eventSource?.provider)
 }
 
 // Webhook types

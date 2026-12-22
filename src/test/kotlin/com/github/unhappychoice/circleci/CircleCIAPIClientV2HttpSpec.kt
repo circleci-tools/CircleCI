@@ -1432,6 +1432,34 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         assertEquals(JsonParser.parseString(expected), JsonParser.parseString(body))
     }
 
+    test("getTrigger preserves omitted fields when copying a partial trigger") {
+        withResponse("""{"disabled":true}""", "GET", "/projects/project-id/triggers/trigger-id") { client ->
+            val trigger = client.getTrigger("project-id", "trigger-id").blockingSingle()
+            assertNull(trigger.id)
+            assertNull(trigger.eventSource)
+            assertEquals(true, trigger.disabled)
+            assertEquals(trigger, trigger.copy())
+        }
+    }
+
+    test("getTrigger decodes an empty event source without a provider") {
+        withResponse("""{"event_source":{}}""", "GET", "/projects/project-id/triggers/trigger-id") { client ->
+            val trigger = client.getTrigger("project-id", "trigger-id").blockingSingle()
+            val source = requireNotNull(trigger.eventSource)
+            assertNull(source.provider)
+            assertEquals(trigger, trigger.copy(eventSource = source.copy()))
+        }
+    }
+
+    test("lists no triggers when items is omitted") {
+        val path = "/projects/project-id/pipeline-definitions/definition-id/triggers"
+        withResponse("{}", "GET", path) { client ->
+            val triggers = client.listPipelineDefinitionTriggers("project-id", "definition-id").blockingSingle()
+            assertTrue(triggers.items.isEmpty())
+            assertNull(triggers.nextPageToken)
+        }
+    }
+
     test("decodes a webhook trigger response") {
         val response = """
             {
@@ -1451,9 +1479,9 @@ object CircleCIAPIClientV2HttpSpec : Spek({
             val trigger = client.getTrigger("project-id", "trigger-id").blockingSingle()
             assertEquals("trigger-id", trigger.id)
             assertEquals("monitor-alert", trigger.eventName)
-            assertEquals("webhook", trigger.eventSource.provider)
+            assertEquals("webhook", trigger.eventSource?.provider)
             val webhook = Trigger.Webhook("https://example.com/webhook?secret=test-secret", "datadog")
-            assertEquals(webhook, trigger.eventSource.webhook)
+            assertEquals(webhook, trigger.eventSource?.webhook)
             assertFalse(trigger.toString().contains("test-secret"))
             assertEquals("main", trigger.checkoutRef)
             assertEquals("ci-config", trigger.configRef)
@@ -1536,8 +1564,8 @@ object CircleCIAPIClientV2HttpSpec : Spek({
             assertEquals("all-pushes", trigger.eventPreset)
             val repository = Trigger.Repository("example/project", "repo-id")
             assertEquals(Trigger.EventSource("github_app", repo = repository), trigger.eventSource)
-            assertEquals(repository.fullName, trigger.eventSource.repo?.fullName)
-            assertEquals(repository.externalId, trigger.eventSource.repo?.externalId)
+            assertEquals(repository.fullName, trigger.eventSource?.repo?.fullName)
+            assertEquals(repository.externalId, trigger.eventSource?.repo?.externalId)
         }
     }
 
@@ -1570,10 +1598,10 @@ object CircleCIAPIClientV2HttpSpec : Spek({
             assertFalse(triggers.toString().contains("dummy-secret"))
             assertEquals("schedule-id", trigger.id)
             assertEquals("weekday-build", trigger.eventName)
-            assertEquals("schedule", trigger.eventSource.provider)
+            assertEquals("schedule", trigger.eventSource?.provider)
             val schedule = Trigger.Schedule("0 9 * * 1-5", Trigger.AttributionActor("actor-id"))
-            assertEquals(schedule.cronExpression, trigger.eventSource.schedule?.cronExpression)
-            assertEquals(schedule.attributionActor, trigger.eventSource.schedule?.attributionActor)
+            assertEquals(schedule.cronExpression, trigger.eventSource?.schedule?.cronExpression)
+            assertEquals(schedule.attributionActor, trigger.eventSource?.schedule?.attributionActor)
             assertEquals(true, trigger.disabled)
             assertEquals(mapOf("deploy_token" to "dummy-secret"), trigger.parameters)
         }
