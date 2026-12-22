@@ -45,6 +45,22 @@ Version `2.1.2` uses RxJava 2 (`io.reactivex.Observable`). Builds from
 master use RxJava 3 (`io.reactivex.rxjava3.core.Observable`). Match the import
 and any reactive integrations to the library version your application uses.
 
+## Why does `await()` throw `RejectedExecutionException`?
+
+On master, the library's `Observable.await()` and `Completable.await()`
+extensions share eight workers and a queue of 256 pending subscriptions.
+When all workers are busy and the queue is full, the pool rejects new
+subscriptions before they start. Raising `maxPendingCalls` only changes
+the [asynchronous client's queue limits](#why-do-i-get-asynccalloverloadexception).
+
+Limit how many calls you await concurrently. Cancelling a coroutine while
+its subscription is queued frees that slot immediately.
+
+With `async()` or `serverAsync()`, await the API result directly to bypass
+the worker pool. For example, if `client` is an asynchronous V2 client,
+use `client.getMe().await().login`. Applying an RxJava operator first, as
+in `client.getMe().map { it.login }.await()`, uses the shared pool.
+
 ## Why do I get `AsyncCallOverloadException`?
 
 On master, `async()` and `serverAsync()` signal this error when an API call
