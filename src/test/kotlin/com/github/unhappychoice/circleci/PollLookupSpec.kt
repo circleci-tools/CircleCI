@@ -9,6 +9,7 @@ import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.spekframework.spek2.Spek
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -20,6 +21,16 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 object PollLookupSpec : Spek({
+    test("a lookup skips subscription when disposal wins the race to register running work") {
+        val cancellation = PollCancellation { false }
+        cancellation.running.dispose()
+        var subscribed = false
+
+        cancellation.runLookup { subscribed = true }
+
+        assertFalse(subscribed)
+    }
+
     test("disposing a running lookup interrupts a blocking decorator") {
         val entered = CountDownLatch(1)
         val interrupted = CountDownLatch(1)
