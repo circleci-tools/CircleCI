@@ -32,7 +32,7 @@ import java.time.OffsetDateTime
 import java.util.concurrent.TimeUnit.MILLISECONDS
 
 class CircleCIAPIClient private constructor(
-  val token: String,
+  @Redacted val token: String,
   private val baseUrl: String,
   private val asynchronous: Boolean,
   baseTransport: OkHttpClient? = null,
@@ -40,7 +40,7 @@ class CircleCIAPIClient private constructor(
   private val artifactDownloadTimeout: Duration = DEFAULT_ARTIFACT_DOWNLOAD_TIMEOUT,
   privateArtifactOrigins: Set<String> = emptySet(),
   private val maxPendingCalls: Int = DEFAULT_MAX_PENDING_CALLS,
-) {
+) : CircleCIArtifactClient {
   constructor(token: String) : this(token, BASE_URL)
 
   constructor(token: String, artifactDownloadTimeout: Duration) :
@@ -205,21 +205,7 @@ class CircleCIAPIClient private constructor(
   fun clientV2(): CircleCIAPIClientV2 = serviceV2
   fun clientV3(): CircleCIAPIClientV3 = serviceV3
 
-  /**
-   * Consumes a V2 artifact with at most [ARTIFACT_DOWNLOAD_LIMIT] downloads, including [consume],
-   * running at once. The shared queue holds up to [ARTIFACT_DOWNLOAD_PENDING_LIMIT] pending
-   * top-level downloads. If the queue is full, the subscription receives a
-   * [java.util.concurrent.RejectedExecutionException].
-   * A download subscribed to directly from [consume] runs inline and uses an additional slot.
-   * If all slots are busy, it receives a [java.util.concurrent.RejectedExecutionException].
-   * The stream is valid only during [consume] and is closed before success or failure is
-   * delivered on an artifact notification worker. If notification capacity is exhausted,
-   * the subscription fails immediately on the subscribing thread before downloading.
-   * Disposing a queued download frees its queue slot.
-   * Disposing an active download cancels the call. The HTTP call timeout defaults to five
-   * minutes and covers redirects and body reads after a download slot is acquired.
-   */
-  fun <T : Any> downloadArtifact(artifact: Artifact, consume: (InputStream) -> T): Single<T> =
+  override fun <T : Any> downloadArtifact(artifact: Artifact, consume: (InputStream) -> T): Single<T> =
     Single.defer { artifactDownloader.download(artifact, consume) }
 
   private val artifactDownloader by lazy {
@@ -376,9 +362,7 @@ class CircleCIAPIClient private constructor(
     val delegate = apiCalls(okHttpV1)
     return Call.Factory { request ->
       val method = request.tag(Invocation::class.java)?.method()
-      if (method?.name == "addHerokuKey" &&
-        (method.declaringClass == CircleCIAPIClientV1::class.java || method.declaringClass == CircleCIAPIClientV1_1::class.java)
-      ) {
+      if (method?.isAnnotationPresent(OmitInvocation::class.java) == true) {
         delegate.newCall(request.newBuilder().tag(Invocation::class.java, null).build())
       } else {
         delegate.newCall(request)

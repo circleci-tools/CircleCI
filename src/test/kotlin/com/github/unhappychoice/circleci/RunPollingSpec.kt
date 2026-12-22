@@ -230,7 +230,7 @@ object RunPollingSpec : Spek({
         val timeout = 5.seconds
         val now = AtomicLong()
         val deadlineChecked = CountDownLatch(1)
-        val ended = runResponse("ended")
+        val ended = runResponse("ended", id = "nested")
         val delegate = RunPollingClient(Observable.just(ended))
         val synchronous = SynchronousV3Client(delegate)
         val decorated = object : CircleCIAPIClientV3 by synchronous {
@@ -283,5 +283,5 @@ private class RunPollingClient(vararg responses: Observable<RunResponse>) : Circ
     }
 }
 
-private fun runResponse(phase: String, outcome: String? = null) =
-    RunResponse(RunResponse.Data("run-id", RunResponse.Attributes(phase, outcome, createdAt = "2026-11-30T00:00:00Z", number = 1L)))
+private fun runResponse(phase: String, outcome: String? = null, id: String = "run-id") =
+    RunResponse(RunResponse.Data(id, RunResponse.Attributes(phase, outcome, createdAt = "2026-11-30T00:00:00Z", number = 1L)))

@@ -6,9 +6,9 @@ import com.google.gson.annotations.JsonAdapter
 import com.google.gson.annotations.SerializedName
 
 data class Trigger(
-    val id: String,
+    val id: String? = null,
     @SerializedName("event_source")
-    val eventSource: EventSource,
+    val eventSource: EventSource? = null,
     @SerializedName("event_name")
     val eventName: String? = null,
     @SerializedName("event_preset")
@@ -23,7 +23,7 @@ data class Trigger(
     override fun toString() = redactedToString(this)
 
     data class EventSource(
-        val provider: String,
+        val provider: String? = null,
         val repo: Repository? = null,
         val webhook: Webhook? = null,
         val schedule: Schedule? = null

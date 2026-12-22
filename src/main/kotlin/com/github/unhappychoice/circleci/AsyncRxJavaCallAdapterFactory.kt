@@ -2,8 +2,10 @@ package com.github.unhappychoice.circleci
 
 import io.reactivex.rxjava3.core.Completable
 import io.reactivex.rxjava3.core.CompletableObserver
+import io.reactivex.rxjava3.core.Maybe
 import io.reactivex.rxjava3.core.Observable
 import io.reactivex.rxjava3.core.Observer
+import io.reactivex.rxjava3.core.Single
 import io.reactivex.rxjava3.schedulers.Schedulers
 import retrofit2.Call
 import retrofit2.CallAdapter
@@ -17,6 +19,14 @@ internal class AsyncRxJavaCallAdapterFactory(maxPendingCalls: Int) : CallAdapter
 
   override fun get(returnType: Type, annotations: Array<Annotation>, retrofit: Retrofit): CallAdapter<*, *>? =
     delegate.get(returnType, annotations, retrofit)?.let(::scheduleCall)
+
+  private fun <T : Any> scheduleResult(source: Maybe<T>): Maybe<T> =
+    apiNotifications.reserve { scheduler ->
+      preparation.ready.andThen(source.materialize().flatMap { result ->
+        val target = if (result.error is AsyncCallOverloadException) preparation.httpErrorScheduler else scheduler
+        Single.just(result).observeOn(target)
+      }.dematerialize { it })
+    }
 
   private fun <T> scheduleCall(adapter: CallAdapter<T, *>): CallAdapter<T, Any> =
     object : CallAdapter<T, Any> {
@@ -32,11 +42,10 @@ internal class AsyncRxJavaCallAdapterFactory(maxPendingCalls: Int) : CallAdapter
               withPollStopCondition(pollingStopped) { source.subscribe(observer) }
             }
             // Retrofit emits at most one value. Schedule the result only once it is ready.
-            preparation.ready.andThen(request.unsubscribeOn(scheduler))
-              .singleElement().let(apiNotifications::deliver).toObservable()
+            scheduleResult(request.unsubscribeOn(scheduler).singleElement()).toObservable()
           })
           is Completable -> AsyncCompletable(
-            apiNotifications.deliver(preparation.ready.andThen(source.unsubscribeOn(scheduler))),
+            scheduleResult(source.unsubscribeOn(scheduler).toMaybe<Unit>()).ignoreElement(),
           )
           else -> error("Unsupported async RxJava return type")
         }

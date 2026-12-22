@@ -1,7 +1,7 @@
 package com.github.unhappychoice.circleci
 
-import io.reactivex.rxjava3.core.Completable
 import io.reactivex.rxjava3.core.Maybe
+import io.reactivex.rxjava3.core.Scheduler
 import io.reactivex.rxjava3.core.Single
 import io.reactivex.rxjava3.schedulers.Schedulers
 import java.util.concurrent.ArrayBlockingQueue
@@ -26,15 +26,15 @@ internal class ResultNotifications(private val name: String) {
         Thread(task, "CircleCI-$name-notification").apply { isDaemon = true }
     }.apply { allowCoreThreadTimeOut(true) }
 
-    fun deliver(source: Completable): Completable = deliver(source.toMaybe<Unit>()).ignoreElement()
-
-    fun <T : Any> deliver(source: Single<T>): Single<T> = deliver(source.toMaybe()).toSingle()
+    fun <T : Any> deliver(source: Single<T>): Single<T> =
+        reserve { source.toMaybe().observeOn(it) }.toSingle()
 
     // Reserve before starting work. Each Maybe schedules at most one terminal notification.
-    fun <T : Any> deliver(source: Maybe<T>): Maybe<T> = Maybe.defer {
+    fun <T : Any> reserve(source: (Scheduler) -> Maybe<T>): Maybe<T> = Maybe.defer {
         if (!slots.tryAcquire()) return@defer Maybe.error(RejectedExecutionException("$name notification queue is full"))
         val slot = Slot(slots, executor)
-        source.observeOn(Schedulers.from(slot)).doOnDispose(slot::cancel)
+        // Overload errors bypass the notification worker and must also release the reservation.
+        source(Schedulers.from(slot)).doFinally(slot::cancel)
     }
 
     class Slot(private val slots: Semaphore, private val executor: ThreadPoolExecutor) : Executor, Runnable {

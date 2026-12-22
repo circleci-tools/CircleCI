@@ -1,5 +1,6 @@
 package com.github.unhappychoice.circleci
 
+import io.reactivex.rxjava3.core.Maybe
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.spekframework.spek2.Spek
@@ -9,6 +10,15 @@ import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit.SECONDS
 
 object ResultNotificationsSpec : Spek({
+    test("overload errors delivered outside the notification pool release their reservations") {
+        val pool = ResultNotifications("test")
+        val rejected = pool.reserve { Maybe.error<Unit>(AsyncCallOverloadException(0)) }
+
+        repeat(NOTIFICATION_CAPACITY + 1) {
+            rejected.test().assertFailure(AsyncCallOverloadException::class.java)
+        }
+    }
+
     test("cancelling before scheduling releases the reservation once and ignores late delivery") {
         val slots = Semaphore(0)
         ManualExecutor().use { executor ->

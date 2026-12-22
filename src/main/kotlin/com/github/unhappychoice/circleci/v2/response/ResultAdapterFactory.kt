@@ -5,6 +5,7 @@ import com.google.gson.TypeAdapter
 import com.google.gson.TypeAdapterFactory
 import com.google.gson.reflect.TypeToken
 import com.google.gson.stream.JsonReader
+import com.google.gson.stream.JsonToken
 import com.google.gson.stream.JsonWriter
 
 internal class ResultAdapterFactory : TypeAdapterFactory {
@@ -22,4 +23,10 @@ internal class ResultAdapterFactory : TypeAdapterFactory {
             override fun write(writer: JsonWriter, value: T) = delegate.write(writer, value)
         }
     }
+}
+
+internal fun JsonReader.readStringOrNull(): String? {
+    if (peek() == JsonToken.STRING) return nextString()
+    skipValue()
+    return null
 }

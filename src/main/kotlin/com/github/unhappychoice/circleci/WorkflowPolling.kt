@@ -22,6 +22,7 @@ import kotlin.time.Duration
  * on the subscribing thread before the first poll.
  * Both durations must be positive and finite. [timeout] includes queueing and requests.
  * Unknown nonblank statuses continue polling until a known terminal status or the deadline.
+ * Each response must have a non-blank ID matching the requested ID or the wait emits an [IllegalStateException].
  * A response with a missing, null, or blank status emits an [IllegalStateException].
  * A timeout emits a [TimeoutException]. Request errors are forwarded and disposing stops polling.
  */
@@ -46,6 +47,7 @@ internal fun CircleCIAPIClientV2.waitForWorkflow(
     timeoutError = { TimeoutException("Workflow $workflowId did not finish within $timeout") },
     request = { pollingStopped -> workflowLookup(workflowId, pollingStopped) }
 ) { workflow ->
+    checkPollingId("Workflow", workflowId, workflow.id)
     val status: String? = workflow.status
     check(!status.isNullOrBlank()) { "Workflow $workflowId response must contain a non-blank status" }
     status in terminalWorkflowStatuses
@@ -77,11 +79,10 @@ internal class SynchronousV2Client(private val delegate: CircleCIAPIClientV2) : 
 internal fun PollStopCondition.matches(request: Request): Boolean {
     if (workflowId == null) return true
     val invocation = request.tag(Invocation::class.java) ?: return false
-    return invocation.method() == workflowLookupMethod && invocation.arguments().singleOrNull() == workflowId
+    return invocation.method().isAnnotationPresent(WorkflowLookup::class.java) &&
+        invocation.arguments().singleOrNull() == workflowId
 }
 
 private val workflowPolls = Collections.synchronizedMap(IdentityHashMap<String, () -> Boolean>())
 
 private val terminalWorkflowStatuses = setOf("success", "failed", "canceled", "error", "unauthorized", "not_run")
-
-private val workflowLookupMethod = CircleCIAPIClientV2::class.java.getMethod("getWorkflowById", String::class.java)

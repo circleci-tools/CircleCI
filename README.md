@@ -83,6 +83,11 @@ waiting at either stage. If either queue is full and the call cannot start
 immediately, the subscription receives an `AsyncCallOverloadException`.
 Disposing a queued subscription frees its pending slot.
 
+Keep overload error handlers short. If all five shared rejection workers are
+busy, a rejected subscription can run its error handler on the subscribing
+thread before `subscribe()` returns. The client also rejects new subscriptions
+while HTTP admission errors are waiting for delivery.
+
 Async API calls, artifact downloads, and polling waits each have a separate
 notification pool shared across clients. Each pool runs up to 16 callbacks
 concurrently and reserves space for up to 528 subscriptions, including work
@@ -269,7 +274,7 @@ api.downloadArtifact(artifact) { input ->
 The download fails if `junit.xml` already exists, including when it is a symbolic link.
 
 For suspend code, see [Awaiting Single results](#awaiting-single-results) for the
-dependency, import, and download examples for Cloud and Server.
+dependency, import, and shared download example for Cloud and Server.
 
 The download starts on subscription and runs the callback on workers shared by all
 `downloadArtifact` calls, limited to eight concurrent downloads. The shared queue holds
@@ -361,9 +366,11 @@ dependencies {
 }
 ```
 
+The same helper accepts a Cloud `CircleCIAPIClient` or a `CircleCIServerClient`
+returned by `server` or `serverAsync`. Both implement `CircleCIArtifactClient`.
+
 ```kotlin
-import com.github.unhappychoice.circleci.CircleCIAPIClient
-import com.github.unhappychoice.circleci.CircleCIServerClient
+import com.github.unhappychoice.circleci.CircleCIArtifactClient
 import com.github.unhappychoice.circleci.v2.response.Artifact
 import java.nio.file.Files
 import java.nio.file.Path
@@ -371,14 +378,7 @@ import java.nio.file.StandardOpenOption.CREATE_NEW
 import java.nio.file.StandardOpenOption.WRITE
 import kotlinx.coroutines.rx3.await
 
-suspend fun downloadCloudArtifact(client: CircleCIAPIClient, artifact: Artifact, destination: Path): Long =
-    client.downloadArtifact(artifact) { input ->
-        Files.newOutputStream(destination, CREATE_NEW, WRITE).use { output ->
-            input.copyTo(output)
-        }
-    }.await()
-
-suspend fun downloadServerArtifact(client: CircleCIServerClient, artifact: Artifact, destination: Path): Long =
+suspend fun downloadArtifact(client: CircleCIArtifactClient, artifact: Artifact, destination: Path): Long =
     client.downloadArtifact(artifact) { input ->
         Files.newOutputStream(destination, CREATE_NEW, WRITE).use { output ->
             input.copyTo(output)
@@ -386,7 +386,7 @@ suspend fun downloadServerArtifact(client: CircleCIServerClient, artifact: Artif
     }.await()
 ```
 
-Both downloads fail if the destination already exists, including when it is a symbolic link.
+The download fails if the destination already exists, including when it is a symbolic link.
 
 ```kotlin
 import com.github.unhappychoice.circleci.CircleCIAPIClientV3
@@ -462,10 +462,18 @@ Both metadata timestamps are `OffsetDateTime` values.
 
 ### V2 context restrictions
 
-`getContextRestrictions` returns a `ContextProjectRestrictionsList` whose `items` are now
-`List<ContextRestriction>`. Replace map casts and key lookups with the `id`, `contextId`,
-`restrictionType`, `restrictionValue`, and nullable `name` properties. For project restrictions,
-read the project ID from `restrictionValue`. Use `nextPageToken` to retrieve the next page.
+`getContextRestrictions` returns a `ContextProjectRestrictionsList`. Its `items` list is
+empty when the response omits it. Replace map casts and key lookups with the nullable
+`ContextRestriction` properties `id`, `contextId`, `restrictionType`, `restrictionValue`,
+and `name`. Use `nextPageToken` to retrieve the next page.
+
+The following example collects project IDs from project restrictions that include a value.
+
+```kotlin
+val projectIds = result.items
+    .filter { it.restrictionType == "project" }
+    .mapNotNull { it.restrictionValue }
+```
 
 ## CircleCI Server on master
 

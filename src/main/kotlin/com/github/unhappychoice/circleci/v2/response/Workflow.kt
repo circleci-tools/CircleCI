@@ -1,12 +1,14 @@
 package com.github.unhappychoice.circleci.v2.response
 
+import com.github.unhappychoice.circleci.StrictStringAdapter
+import com.google.gson.annotations.JsonAdapter
 import com.google.gson.annotations.SerializedName
 
 data class Workflow(
     val id: String,
     val name: String,
     @SerializedName("project_slug") val projectSlug: String,
-    val status: String,
+    @JsonAdapter(StrictStringAdapter::class) val status: String,
     @SerializedName("created_at") val createdAt: String,
     @SerializedName("stopped_at") val stoppedAt: String?,
     @SerializedName("pipeline_id") val pipelineId: String?,

@@ -2,6 +2,7 @@ package com.github.unhappychoice.circleci.v2.request
 
 import com.github.unhappychoice.circleci.Redacted
 import com.github.unhappychoice.circleci.redactedToString
+import com.google.gson.annotations.JsonAdapter
 import com.google.gson.annotations.SerializedName
 
 data class RollbackProjectRequest(
@@ -11,6 +12,7 @@ data class RollbackProjectRequest(
     @SerializedName("target_version") val targetVersion: String,
     val reason: String? = null,
     val namespace: String? = null,
+    @JsonAdapter(PipelineTriggerParametersAdapterFactory::class)
     @Redacted val parameters: Map<String, Any>? = null
 ) {
     override fun toString() = redactedToString(this)
