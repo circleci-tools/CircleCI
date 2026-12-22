@@ -25,8 +25,9 @@ internal class PipelineParametersAdapter : TypeAdapter<Map<String, Any?>>() {
     override fun write(writer: JsonWriter, value: Map<String, Any?>) = delegate.write(writer, value)
 
     private companion object {
-        val delegate = GsonBuilder()
-            .pipelineParametersAdapter(object : TypeToken<@JvmSuppressWildcards Map<String, Any?>>() {})
+        val delegate = GsonBuilder().pipelineParametersAdapter(
+            object : TypeToken<@JvmSuppressWildcards Map<String, Any?>>() {}
+        )
     }
 }
 

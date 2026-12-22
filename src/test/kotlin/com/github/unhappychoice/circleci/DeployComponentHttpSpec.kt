@@ -6,11 +6,13 @@ import com.github.unhappychoice.circleci.v2.response.ComponentListResponse
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import okhttp3.Headers.Companion.headersOf
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.spekframework.spek2.Spek
 
 object DeployComponentHttpSpec : Spek({
+    val componentId = "123e4127-e89b-12d3-a456-426123417400"
     val component = Component(
-        id = "123e4127-e89b-12d3-a456-426123417400",
+        id = componentId,
         name = "service-a",
         projectId = "39723015-b399-4601-9ff6-bd1bfbed8fa8",
         createdAt = "2026-01-01T00:00:00Z",
@@ -35,6 +37,22 @@ object DeployComponentHttpSpec : Spek({
         }
     """.trimIndent()
 
+    test("listComponents returns an empty list when items are omitted") {
+        withComponentResponse("{}") { client ->
+            client.listComponents("org-id", 25).test().assertResult(ComponentListResponse(emptyList(), null))
+        }
+    }
+
+    test("getComponent preserves omitted fields when copying a partial response") {
+        withComponentResponse("""{"name":"service-a"}""") { client ->
+            val partial = client.getComponent(componentId).blockingSingle()
+            assertEquals(Component(name = "service-a"), partial.copy())
+        }
+        withComponentResponse("{}") { client ->
+            assertEquals(Component(), client.getComponent(componentId).blockingSingle().copy())
+        }
+    }
+
     test("listComponents decodes labels, a zero release count, and omitted fields") {
         val body = """{"items":[$componentWithMetadataJson,{$componentFields}],"next_page_token":"next"}"""
         withComponentResponse(body) { client ->
@@ -45,13 +63,13 @@ object DeployComponentHttpSpec : Spek({
 
     test("getComponent decodes labels and a zero release count") {
         withComponentResponse(componentWithMetadataJson) { client ->
-            client.getComponent(component.id).test().assertResult(componentWithMetadata)
+            client.getComponent(componentId).test().assertResult(componentWithMetadata)
         }
     }
 
     test("getComponent decodes responses with omitted labels and release count") {
         withComponentResponse("{$componentFields}") { client ->
-            client.getComponent(component.id).test().assertResult(component)
+            client.getComponent(componentId).test().assertResult(component)
         }
     }
 })
