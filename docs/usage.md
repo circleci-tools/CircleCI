@@ -21,6 +21,31 @@ for the specified instance.
 Request bodies live under `v1/request`, `v2/request`, and `v3/request`; responses live
 under the matching `v1/response`, `v2/response`, and `v3/response` packages.
 
+### Client configuration on master
+
+Pass configuration directly to the constructor or factory. The application
+reads `CIRCLECI_TOKEN` and `CIRCLECI_SERVER_URL` in the README examples.
+The library does not read them automatically.
+
+- `token` (`String`, required) — use a personal API token for the target Cloud
+  or Server instance.
+- `instanceUrl` (`String`, required for Server) — pass an HTTPS origin such as
+  `https://ci.example.com:8443`. The Server factories append the API path
+  and return a V2 client directly. On Cloud, call `clientV2()` to get that client.
+- `maxPendingCalls` (`Int`, default `256`) — available on `async` and
+  `serverAsync` only. The limit applies separately to subscriptions waiting
+  for request preparation and prepared calls waiting to start HTTP requests.
+  Set it to zero to disable waiting at both stages. Negative values are invalid.
+  See [AsyncCallOverloadException](troubleshooting.md#why-do-i-get-asynccalloverloadexception).
+- `artifactDownloadTimeout` (`java.time.Duration`, default five minutes) —
+  applies to [artifact downloads](#downloading-artifacts), including redirects
+  and body reads. Each API request keeps its own 30-second timeout.
+  See [valid timeout values](troubleshooting.md#why-does-the-client-reject-my-artifact-download-timeout).
+- `privateArtifactOrigins` (`Set<String>`, default empty) — HTTPS origins
+  allowed to resolve to private addresses during artifact downloads. Each
+  destination must match by scheme, host, and port. The Server instance
+  itself is already allowed. Adding an origin does not grant it the API token.
+
 ## V2 (`clientV2()`)
 
 `CircleCIAPIClientV2.kt` groups its methods with comments by resource. Each group maps to
