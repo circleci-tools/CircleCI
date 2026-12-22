@@ -6,6 +6,7 @@ import com.github.unhappychoice.circleci.v3.response.RunError
 import com.github.unhappychoice.circleci.v3.response.RunListResponse
 import com.github.unhappychoice.circleci.v3.response.RunResponse
 import com.github.unhappychoice.circleci.v3.response.RunWarning
+import com.google.gson.Gson
 import com.google.gson.JsonParser
 import com.google.gson.JsonSyntaxException
 import mockwebserver3.Dispatcher
@@ -202,6 +203,24 @@ object CircleCIAPIClientV3HttpSpec : Spek({
     test("rejects refs with both branch and tag or neither") {
         assertThrows(IllegalArgumentException::class.java) { TriggerRunRequest.Ref(branch = "main", tag = "v1") }
         assertThrows(IllegalArgumentException::class.java) { TriggerRunRequest.Ref() }
+    }
+
+    mapOf(
+        "numeric parameters" to """{"parameters":{"retries":2,"marker":9007199254740993,"threshold":0.1234567890123456789}}""",
+        "omitted parameters" to "{}"
+    ).forEach { (description, attributes) ->
+        test("triggerRun preserves $description after decoding") {
+            val json = """{"data":{"attributes":$attributes,"references":{"pipeline":{"id":"$pipelineId"}}}}"""
+            val request = Gson().fromJson(json, TriggerRunRequest::class.java)
+            MockWebServer().use { server ->
+                server.start()
+                server.enqueue(createdRun())
+                server.client().triggerRun(request).blockingSingle()
+
+                val recorded = server.takeRequest(5, SECONDS)!!
+                assertEquals(json, requireNotNull(recorded.body).utf8())
+            }
+        }
     }
 
     listOf("branch" to "main", "tag" to "v1.0.0").forEach { (field, value) ->
