@@ -3,6 +3,7 @@ package com.github.unhappychoice.circleci
 import io.reactivex.rxjava3.core.Completable
 import io.reactivex.rxjava3.core.Maybe
 import io.reactivex.rxjava3.core.Observable
+import io.reactivex.rxjava3.core.Scheduler
 import io.reactivex.rxjava3.core.Single
 import io.reactivex.rxjava3.disposables.Disposable
 import io.reactivex.rxjava3.disposables.SerialDisposable
@@ -29,15 +30,17 @@ internal class AsyncRequestPreparation(private val maxPendingCalls: Int) {
     // Retrofit may report the interrupt before asynchronous call cancellation acquires its lock.
     val request = source.onErrorComplete { it is InterruptedException && cancellation.isDisposed }
       .unsubscribeOn(Schedulers.io())
-    ready(cancellation).andThen(scheduleResult(request.singleElement())).toObservable().doOnDispose(cancellation::dispose)
+    apiNotifications.reserve { scheduler ->
+      ready(cancellation).andThen(scheduleResult(request.singleElement(), scheduler))
+    }.toObservable().doOnDispose(cancellation::dispose)
   }
 
   fun prepare(source: Completable): Completable = prepare(source.toObservable<Any>()).ignoreElements()
 
   // Retrofit emits at most one value. Schedule the result only once it is ready.
-  private fun <T : Any> scheduleResult(source: Maybe<T>): Maybe<T> =
+  private fun <T : Any> scheduleResult(source: Maybe<T>, scheduler: Scheduler): Maybe<T> =
     source.materialize().flatMap { result ->
-      val target = if (result.error is AsyncCallOverloadException) httpErrorScheduler else Schedulers.io()
+      val target = if (result.error is AsyncCallOverloadException) httpErrorScheduler else scheduler
       Single.just(result).observeOn(target)
     }.dematerialize { it }
 

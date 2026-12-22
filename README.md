@@ -88,6 +88,16 @@ busy, a rejected subscription can run its error handler on the subscribing
 thread before `subscribe()` returns. The client also rejects new subscriptions
 while HTTP admission errors are waiting for delivery.
 
+Async API calls, artifact downloads, and polling waits each have a separate
+notification pool shared across clients. Each pool runs up to 16 callbacks
+concurrently and reserves space for up to 528 subscriptions, including work
+in progress. With all workers blocked, up to 512 more results can wait.
+When no reservation is available, a new subscription receives a
+`RejectedExecutionException` on the subscribing thread before work starts.
+Disposing a waiting subscription frees its reservation. A running callback
+holds its reservation until it returns. Avoid blocking a callback on another
+result from the same pool, since all workers could be waiting for each other.
+
 ### CircleCI Cloud API v3
 
 Use a personal API token and a pipeline definition ID to trigger a run and wait
@@ -295,7 +305,7 @@ up to 256 pending top-level downloads. A subscription to a full queue receives a
 download worker runs inline and uses an additional slot. If all eight slots are in
 use, the nested download fails without waiting for a slot.
 Read or copy the stream within the callback. The client closes the response when
-the callback exits, including on failure. The RxJava I/O scheduler delivers download
+the callback exits, including on failure. The artifact notification pool delivers download
 results and errors, including nested slot failures. Full-queue errors use the
 shared rejection workers described above and can run on the subscribing
 thread when all four workers and 128 pending slots are busy. If a rejection

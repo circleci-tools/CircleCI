@@ -19,6 +19,8 @@ import kotlin.time.Duration
  * Synchronous run and workflow polls share eight workers and 256 pending slots across clients.
  * A full queue emits a [java.util.concurrent.RejectedExecutionException]. Under saturation,
  * the subscribing thread may run poll admission and deliver the rejection inline.
+ * If all 528 shared poll notification slots are reserved, a new wait emits the same error
+ * on the subscribing thread before the first poll.
  * Both durations must be positive and finite. [timeout] includes queueing and requests.
  * Unknown nonblank statuses continue polling until a known terminal status or the deadline.
  * Each response must have a non-blank ID matching the requested ID or the wait emits an [IllegalStateException].
@@ -28,7 +30,7 @@ import kotlin.time.Duration
 fun CircleCIAPIClientV2.waitForWorkflow(workflowId: String, pollInterval: Duration, timeout: Duration): Single<Workflow> =
     waitForWorkflow(
         workflowId, pollInterval, timeout,
-        pollAdmissionScheduler, pollTimerScheduler, timeoutScheduler = Schedulers.io(), notifyScheduler = Schedulers.io(),
+        pollAdmissionScheduler, pollTimerScheduler, timeoutScheduler = Schedulers.io(), notifyScheduler = null,
         nanoTime = System::nanoTime
     )
 
@@ -39,7 +41,7 @@ internal fun CircleCIAPIClientV2.waitForWorkflow(
     requestScheduler: Scheduler,
     timerScheduler: Scheduler,
     timeoutScheduler: Scheduler = requestScheduler,
-    notifyScheduler: Scheduler = requestScheduler,
+    notifyScheduler: Scheduler? = requestScheduler,
     nanoTime: () -> Long = { timerScheduler.now(NANOSECONDS) }
 ): Single<Workflow> = pollUntilTerminal(
     pollInterval, timeout, requestScheduler, timerScheduler, timeoutScheduler, notifyScheduler, nanoTime,
