@@ -1,6 +1,7 @@
 package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v2.request.MakeDecisionRequest
+import com.google.gson.Gson
 import com.google.gson.JsonParser
 import com.google.gson.JsonSyntaxException
 import mockwebserver3.MockResponse
@@ -27,6 +28,23 @@ object PolicyDecisionHttpSpec : Spek({
             assertEquals("POST", request.method)
             assertEquals("/api/v2/owner/owner-id/context/config/decision", request.target)
             assertEquals(JsonParser.parseString(expectedBody), JsonParser.parseString(requireNotNull(request.body).utf8()))
+        }
+    }
+
+    test("makeDecision preserves numeric metadata and omits absent metadata in decoded requests") {
+        MockWebServer().use { server ->
+            server.start()
+            val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
+            val metadata = """{"build_num":42,"marker":9007199254740993,"ratio":0.1234567890123456789}"""
+            listOf("""{"input":"{}","metadata":$metadata}""", """{"input":"{}"}""").forEach { json ->
+                server.enqueue(MockResponse(body = """{"status":"PASS"}"""))
+                val payload = Gson().fromJson(json, MakeDecisionRequest::class.java)
+                assertEquals("MakeDecisionRequest(input=[REDACTED], metadata=[REDACTED])", payload.toString())
+
+                client.makeDecision("owner-id", "config", payload).blockingFirst()
+
+                assertEquals(json, requireNotNull(server.takeRequest().body).utf8())
+            }
         }
     }
 
