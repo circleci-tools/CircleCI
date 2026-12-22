@@ -12,18 +12,22 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.spekframework.spek2.Spek
 
 object RedactionSpec : Spek({
-    test("redacts decoded shell commands in legacy build and action strings") {
+    test("redacts decoded shell commands in legacy build, step, and action strings") {
         val credential = "synthetic-upload-token"
         val command = "upload-coverage --token $credential"
-        val json = """{"steps":[{"name":"Upload coverage","actions":[{"bash_command":"$command"}]}]}"""
+        val json = """{"steps":[{"name":"$command","actions":[{"name":"$command","bash_command":"$command"}]}]}"""
         val retrofit = CircleCIAPIClient("test-token").retrofitV1("https://circleci.com/api/v1/")
         val converter = retrofit.responseBodyConverter<Build>(Build::class.java, emptyArray())
         val build = checkNotNull(json.toResponseBody().use { converter.convert(it) })
-        val action = checkNotNull(build.steps).single().actions.single()
+        val step = checkNotNull(build.steps).single()
+        val action = step.actions.single()
 
+        assertEquals(command, step.name)
+        assertEquals(command, action.name)
         assertEquals(command, action.bashCommand)
-        listOf(action.toString(), build.toString()).forEach { description ->
+        listOf(action.toString(), step.toString(), build.toString()).forEach { description ->
             assertFalse(description.contains(credential))
+            assertTrue(description.contains("name=[REDACTED]"))
             assertTrue(description.contains("bashCommand=[REDACTED]"))
         }
     }

@@ -104,7 +104,8 @@ object CredentialRedactionSpec : Spek({
         assertRedacted(build, "outputUrl", url)
         assertFalse(action.toString().contains(signature))
         assertFalse(build.toString().contains(signature))
-        assertTrue(action.toString().contains("name=Run tests"))
+        assertEquals("Run tests", action.name)
+        assertRedacted(action, "name", "Run tests")
     }
 
     test("redacts the Heroku API key and preserves the original property value") {
