@@ -442,9 +442,24 @@ object CircleCIAPIClientV3HttpSpec : Spek({
         }
     }
 
+    listOf("false", "42").forEach { phaseJson ->
+        test("waitForRun rejects phase $phaseJson after one request") {
+            MockWebServer().use { server ->
+                server.start()
+                server.enqueue(MockResponse(body = """{"data":{"id":"$runId","attributes":{"phase":$phaseJson}}}"""))
+                server.enqueue(run("ended", "null"))
+
+                server.client().waitForRun(runId, 1.milliseconds, 5.seconds)
+                    .test().awaitDone(5, SECONDS).assertFailure(JsonSyntaxException::class.java)
+                assertEquals(1, server.requestCount)
+            }
+        }
+    }
+
     test("waits for a run to end through the v3 HTTP client") {
         MockWebServer().use { server ->
             server.start()
+            server.enqueue(run("false", "null"))
             server.enqueue(run("started", "\"failed\""))
             server.enqueue(run("ended", "\"errored\"", diagnosticErrorsJson))
             val attributes = RunResponse.Attributes(
@@ -457,10 +472,10 @@ object CircleCIAPIClientV3HttpSpec : Spek({
                 .test()
                 .awaitDone(5, SECONDS)
                 .assertResult(expected)
-            repeat(2) {
+            repeat(3) {
                 assertRequest(server.takeRequest(5, SECONDS)!!, "GET", "/api/v3/runs/$runId")
             }
-            assertEquals(2, server.requestCount)
+            assertEquals(3, server.requestCount)
         }
     }
 

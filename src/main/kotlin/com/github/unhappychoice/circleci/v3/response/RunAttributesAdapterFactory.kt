@@ -1,9 +1,11 @@
 package com.github.unhappychoice.circleci.v3.response
 
+import com.github.unhappychoice.circleci.StrictStringAdapter
 import com.google.gson.Gson
 import com.google.gson.JsonSyntaxException
 import com.google.gson.TypeAdapter
 import com.google.gson.TypeAdapterFactory
+import com.google.gson.annotations.JsonAdapter
 import com.google.gson.annotations.SerializedName
 import com.google.gson.reflect.TypeToken
 import com.google.gson.stream.JsonReader
@@ -38,7 +40,7 @@ internal class RunAttributesAdapterFactory : TypeAdapterFactory {
 }
 
 private open class RunAttributes(
-    val phase: String? = null,
+    @JsonAdapter(StrictStringAdapter::class) val phase: String? = null,
     @SerializedName("current_outcome") val currentOutcome: String? = null,
     @SerializedName("created_at") val createdAt: String? = null,
     val number: Long = 0L,
