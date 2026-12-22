@@ -43,7 +43,7 @@ private open class RunAttributes(
     @JsonAdapter(StrictStringAdapter::class) val phase: String? = null,
     @SerializedName("current_outcome") val currentOutcome: String? = null,
     @SerializedName("created_at") val createdAt: String? = null,
-    val number: Long = 0L,
+    val number: Long? = null,
     val errors: List<RunError>? = null,
     val warnings: List<RunWarning>? = null
 ) {
@@ -53,7 +53,7 @@ private open class RunAttributes(
         errors = errors,
         warnings = warnings,
         createdAt = createdAt.orEmpty(),
-        number = number
+        number = number ?: 0L
     )
 }
 
@@ -61,7 +61,7 @@ private class RunListingAttributes(
     phase: String? = null,
     currentOutcome: String? = null,
     createdAt: String? = null,
-    number: Long = 0L,
+    number: Long? = null,
     errors: List<RunError>? = null,
     warnings: List<RunWarning>? = null,
     val workflows: RunListResponse.WorkflowSummary? = null
@@ -70,7 +70,7 @@ private class RunListingAttributes(
         phase = phase ?: throw JsonSyntaxException("Expected a phase in run listing attributes"),
         currentOutcome = currentOutcome,
         createdAt = createdAt ?: throw JsonSyntaxException("Expected a creation timestamp in run listing attributes"),
-        number = number,
+        number = number ?: throw JsonSyntaxException("Expected a pipeline number in run listing attributes"),
         errors = errors,
         warnings = warnings,
         workflows = workflows

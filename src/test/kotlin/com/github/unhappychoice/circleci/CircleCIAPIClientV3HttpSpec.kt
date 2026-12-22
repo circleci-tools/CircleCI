@@ -622,7 +622,7 @@ object CircleCIAPIClientV3HttpSpec : Spek({
             val client = server.client()
             val first = client.listProjectRuns(projectId).blockingSingle()
             assertEquals(listOf(runId, previousRunId), first.data.map { it.id })
-            assertEquals(listOf(2147483648L, 7L), first.data.map { it.attributes.number })
+            assertEquals(listOf(2147483648L, 0L), first.data.map { it.attributes.number })
             val summary = first.data.first()
             assertEquals(
                 RunListResponse.Attributes("queued", null, "2026-11-18T00:00:00Z", 2147483648L),
@@ -703,7 +703,7 @@ object CircleCIAPIClientV3HttpSpec : Spek({
             val client = server.client()
             val first = client.listMyRuns(pageSize = 5).blockingSingle()
             assertEquals(listOf(runId, previousRunId), first.data.map { it.id })
-            assertEquals(listOf(2147483648L, 7L), first.data.map { it.attributes.number })
+            assertEquals(listOf(2147483648L, 0L), first.data.map { it.attributes.number })
             assertEquals("next+/=", first.page.next)
             val path = "/api/v3/runs?filter%5Buser_id%5D=me&page%5Blimit%5D=5"
             assertRequest(server.takeRequest(5, SECONDS)!!, "GET", path)
@@ -941,7 +941,7 @@ private fun runPage(
         }
       }, {
         "id": "$previousRunId",
-        "attributes": {"phase":"ended","current_outcome":"succeeded","created_at":"2026-11-17T00:00:00Z","number":7},
+        "attributes": {"phase":"ended","current_outcome":"succeeded","created_at":"2026-11-17T00:00:00Z","number":0},
         "references": {"event":{"attributes":{"vcs":null}},"project":{"id":"$projectId"}}
       }],
       "page": $page
