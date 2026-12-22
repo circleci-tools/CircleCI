@@ -45,6 +45,22 @@ Version `2.1.2` uses RxJava 2 (`io.reactivex.Observable`). Builds from
 master use RxJava 3 (`io.reactivex.rxjava3.core.Observable`). Match the import
 and any reactive integrations to the library version your application uses.
 
+## Why does `await()` throw `RejectedExecutionException`?
+
+On master, the library's `Observable.await()` and `Completable.await()`
+extensions share eight workers and a queue of 256 pending subscriptions.
+When all workers are busy and the queue is full, the pool rejects new
+subscriptions before they start. Raising `maxPendingCalls` only changes
+the [asynchronous client's queue limits](#why-do-i-get-asynccalloverloadexception).
+
+Limit how many calls you await concurrently. Cancelling a coroutine while
+its subscription is queued frees that slot immediately.
+
+With `async()` or `serverAsync()`, await the API result directly to bypass
+the worker pool. For example, if `client` is an asynchronous V2 client,
+use `client.getMe().await().login`. Applying an RxJava operator first, as
+in `client.getMe().map { it.login }.await()`, uses the shared pool.
+
 ## Why do I get `AsyncCallOverloadException`?
 
 On master, `async()` and `serverAsync()` signal this error when an API call
@@ -82,3 +98,21 @@ values above the limit raise `IllegalArgumentException`.
 
 Omit the argument to use the five-minute default, or pass a value in range
 such as `Duration.ofMinutes(20)` for larger artifacts.
+
+## Why does an artifact download fail with "Artifact host resolves to a non-public address"?
+
+On master, `downloadArtifact` can raise this `UnknownHostException` even when
+DNS succeeds. By default, the client rejects a host if **any** address in the
+DNS response is non-public, even if other addresses are public. It also checks
+literal IP addresses. The configured CircleCI Server origin is exempt.
+
+Check the host named in the error. It may be a storage host reached through
+a redirect. If you expect a public destination, check the DNS answers from
+the environment running your application.
+
+If the host is a trusted private artifact store, pass its exact HTTPS origin
+when creating the client, for example
+`privateArtifactOrigins = setOf("https://artifacts.internal.example:8443")`.
+Omit the artifact path and query string. The client checks each redirect
+separately, so allowing the initial origin does not cover a different host
+or port. Cross-origin redirects still strip the `Circle-Token` header.

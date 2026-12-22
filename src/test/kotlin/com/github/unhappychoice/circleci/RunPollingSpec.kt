@@ -210,12 +210,12 @@ object RunPollingSpec : Spek({
         assertEquals(listOf("run-id"), client.requestedIds)
     }
 
-    mapOf(
-        "missing data" to "{}",
-        "null data" to """{"data":null}""",
-        "missing attributes" to """{"data":{"id":"run-id"}}""",
-        "null attributes" to """{"data":{"id":"run-id","attributes":null}}"""
-    ).forEach { (name, body) ->
+    listOf(
+        Triple("missing data", "{}", "ID"),
+        Triple("null data", """{"data":null}""", "ID"),
+        Triple("missing attributes", """{"data":{"id":"run-id"}}""", "phase"),
+        Triple("null attributes", """{"data":{"id":"run-id","attributes":null}}""", "phase")
+    ).forEach { (name, body, field) ->
         listOf("synchronous", "asynchronous").forEach { mode ->
             test("$mode polling fails after one request for $name") {
                 MockWebServer().use { server ->
@@ -227,7 +227,7 @@ object RunPollingSpec : Spek({
 
                     api.clientV3().waitForRun("run-id", 100.milliseconds, 2.seconds).test()
                         .awaitDone(5, SECONDS).assertError {
-                            it is IllegalStateException && it.message == "Run run-id response must contain a non-blank phase"
+                            it is IllegalStateException && it.message == "Run run-id response must contain a non-blank $field"
                         }.assertNoValues()
                     assertEquals(1, server.requestCount)
                 }
@@ -258,7 +258,7 @@ object RunPollingSpec : Spek({
         val timeout = 5.seconds
         val now = AtomicLong()
         val deadlineChecked = CountDownLatch(1)
-        val ended = runResponse("ended")
+        val ended = runResponse("ended", id = "nested")
         val delegate = RunPollingClient(Observable.just(ended))
         val synchronous = SynchronousV3Client(delegate)
         val decorated = object : CircleCIAPIClientV3 by synchronous {
@@ -311,5 +311,5 @@ private class RunPollingClient(vararg responses: Observable<RunResponse>) : Circ
     }
 }
 
-private fun runResponse(phase: String, outcome: String? = null) =
-    RunResponse(RunResponse.Data("run-id", RunResponse.Attributes(phase, outcome, createdAt = "2026-11-30T00:00:00Z", number = 1L)))
+private fun runResponse(phase: String, outcome: String? = null, id: String = "run-id") =
+    RunResponse(RunResponse.Data(id, RunResponse.Attributes(phase, outcome, createdAt = "2026-11-30T00:00:00Z", number = 1L)))

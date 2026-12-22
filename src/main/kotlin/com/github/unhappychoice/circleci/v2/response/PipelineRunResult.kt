@@ -5,6 +5,7 @@ import com.google.gson.TypeAdapter
 import com.google.gson.annotations.JsonAdapter
 import com.google.gson.annotations.SerializedName
 import com.google.gson.stream.JsonReader
+import com.google.gson.stream.JsonWriter
 
 @JsonAdapter(ResultAdapterFactory::class)
 sealed class PipelineRunResult {
@@ -26,9 +27,17 @@ internal fun TypeAdapter<PipelineRunBody>.readResult(reader: JsonReader): Pipeli
 }
 
 internal class PipelineRunBody {
-    var id: String? = null
-    var message: String? = null
+    @JsonAdapter(OutcomeStringAdapter::class) var id: String? = null
+    @JsonAdapter(OutcomeStringAdapter::class) var message: String? = null
     var number: Long? = null
     var state: String? = null
     @SerializedName("created_at") var createdAt: String? = null
+}
+
+private class OutcomeStringAdapter : TypeAdapter<String>() {
+    override fun read(reader: JsonReader): String? = reader.readStringOrNull()?.takeIf { it.isNotBlank() }
+
+    override fun write(writer: JsonWriter, value: String) {
+        writer.value(value)
+    }
 }
