@@ -12,6 +12,10 @@ data class UpdateWebhookRequest(
     @SerializedName("verify-tls") val verifyTls: Boolean? = null,
     @SerializedName("is-enabled") val isEnabled: Boolean? = null
 ) {
+    init {
+        events?.let(::requireWebhookEvents)
+    }
+
     @Deprecated("Retained for JVM binary compatibility", level = DeprecationLevel.HIDDEN)
     constructor(
         name: String? = null,

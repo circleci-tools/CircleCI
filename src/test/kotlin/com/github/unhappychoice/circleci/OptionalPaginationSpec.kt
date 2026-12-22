@@ -8,42 +8,45 @@ import org.spekframework.spek2.Spek
 import java.util.concurrent.TimeUnit.SECONDS
 
 object OptionalPaginationSpec : Spek({
-    test("a null time series token forwards every filter to the first page") {
-        val page = JobTimeseriesResponse(emptyList(), "next")
+    test("a null page token preserves all job time series filters") {
+        val first = JobTimeseriesResponse(emptyList(), "next")
         val client = object : MockCircleCIAPIClientV2() {
             override fun getJobTimeseries(
-                projectSlug: String, workflowName: String, branch: String?, granularity: String?, startDate: String?, endDate: String?
+                projectSlug: String, workflowName: String, branch: String?, granularity: String?,
+                startDate: String?, endDate: String?
             ): Observable<JobTimeseriesResponse> {
-                assertEquals(
-                    listOf("gh/org/repo", "ci", "main", "daily", "start", "end"),
-                    listOf(projectSlug, workflowName, branch, granularity, startDate, endDate)
-                )
-                return Observable.just(page)
+                assertEquals("gh/org/project", projectSlug)
+                assertEquals("ci", workflowName)
+                assertEquals("main", branch)
+                assertEquals("daily", granularity)
+                assertEquals("2025-01-01", startDate)
+                assertEquals("2025-01-03", endDate)
+                return Observable.just(first)
             }
         }
 
-        client.getJobTimeseries("gh/org/repo", "ci", "main", "daily", "start", "end", pageToken = null)
-            .test().assertResult(page)
+        client.getJobTimeseries("gh/org/project", "ci", "main", "daily", "2025-01-01", "2025-01-03", null)
+            .test().assertResult(first)
     }
 
-    test("a null webhook token preserves the scope and disabled filter") {
-        val page = WebhookListResponse(emptyList(), "next")
+    test("a null page token preserves the webhook scope and enabled filter") {
+        val first = WebhookListResponse(emptyList(), "next")
         val client = object : MockCircleCIAPIClientV2() {
             override fun getWebhooks(scopeId: String, scopeType: String, isEnabled: Boolean?): Observable<WebhookListResponse> {
                 assertEquals("project-id", scopeId)
                 assertEquals("project", scopeType)
                 assertEquals(false, isEnabled)
-                return Observable.just(page)
+                return Observable.just(first)
             }
         }
 
-        client.getWebhooks("project-id", "project", false, pageToken = null)
-            .test().assertResult(page)
+        client.getWebhooks("project-id", "project", false, null)
+            .test().assertResult(first)
     }
 
-    test("first-page clients reject continuation tokens without returning items") {
+    test("a first-page-only client rejects continuation tokens without emitting a page") {
         val client = MockCircleCIAPIClientV2()
-        client.getJobTimeseries("gh/org/repo", "ci", pageToken = "next").test()
+        client.getJobTimeseries("gh/org/project", "ci", pageToken = "next").test()
             .assertFailure(UnsupportedOperationException::class.java)
         client.getWebhooks("project-id", "project", false, "next").test()
             .assertFailure(UnsupportedOperationException::class.java)
@@ -51,11 +54,11 @@ object OptionalPaginationSpec : Spek({
             .assertFailure(UnsupportedOperationException::class.java)
     }
 
-    test("workflowJobs emits the first job only once before reporting unsupported pagination") {
+    test("workflowJobs emits the first page only once before reporting unsupported pagination") {
         val client = MockCircleCIAPIClientV2()
-        val job = client.getWorkflowJobs("workflow").blockingSingle().items.single()
-
+        val first = client.getWorkflowJobs("workflow").blockingSingle()
+        client.getWorkflowJobs("workflow", null).test().assertResult(first)
         client.workflowJobs("workflow").test().awaitDone(5, SECONDS)
-            .assertFailure(UnsupportedOperationException::class.java, job)
+            .assertFailure(UnsupportedOperationException::class.java, first.items.single())
     }
 })

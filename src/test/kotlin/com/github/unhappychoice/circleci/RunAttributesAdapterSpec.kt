@@ -68,7 +68,7 @@ object RunAttributesAdapterSpec : Spek({
 
     test("rejects listing attributes without a phase") {
         val error = assertThrows(JsonSyntaxException::class.java) {
-            gson.fromJson("""{"created_at":"$createdAt"}""", RunListResponse.Attributes::class.java)
+            gson.fromJson("""{"created_at":"$createdAt","number":1}""", RunListResponse.Attributes::class.java)
         }
 
         assertEquals("Expected a phase in run listing attributes", error.message)
@@ -76,9 +76,20 @@ object RunAttributesAdapterSpec : Spek({
 
     test("rejects listing attributes without a creation timestamp") {
         val error = assertThrows(JsonSyntaxException::class.java) {
-            gson.fromJson("""{"phase":"ended"}""", RunListResponse.Attributes::class.java)
+            gson.fromJson("""{"phase":"ended","number":1}""", RunListResponse.Attributes::class.java)
         }
 
         assertEquals("Expected a creation timestamp in run listing attributes", error.message)
+    }
+
+    listOf("omitted" to "", "null" to ""","number":null""").forEach { (scenario, numberField) ->
+        test("rejects listing attributes when the pipeline number is $scenario") {
+            val error = assertThrows(JsonSyntaxException::class.java) {
+                val body = """{"phase":"ended","created_at":"$createdAt"$numberField}"""
+                gson.fromJson(body, RunListResponse.Attributes::class.java)
+            }
+
+            assertEquals("Expected a pipeline number in run listing attributes", error.message)
+        }
     }
 })
