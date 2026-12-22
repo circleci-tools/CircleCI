@@ -259,7 +259,7 @@ api.downloadArtifact(artifact) { input ->
 The download fails if `junit.xml` already exists, including when it is a symbolic link.
 
 For suspend code, see [Awaiting Single results](#awaiting-single-results) for the
-dependency, import, and download examples for Cloud and Server.
+dependency, import, and shared download example for Cloud and Server.
 
 The download starts on subscription and runs the callback on workers shared by all
 `downloadArtifact` calls, limited to eight concurrent downloads. The shared queue holds
@@ -351,9 +351,11 @@ dependencies {
 }
 ```
 
+The same helper accepts a Cloud `CircleCIAPIClient` or a `CircleCIServerClient`
+returned by `server` or `serverAsync`. Both implement `CircleCIArtifactClient`.
+
 ```kotlin
-import com.github.unhappychoice.circleci.CircleCIAPIClient
-import com.github.unhappychoice.circleci.CircleCIServerClient
+import com.github.unhappychoice.circleci.CircleCIArtifactClient
 import com.github.unhappychoice.circleci.v2.response.Artifact
 import java.nio.file.Files
 import java.nio.file.Path
@@ -361,14 +363,7 @@ import java.nio.file.StandardOpenOption.CREATE_NEW
 import java.nio.file.StandardOpenOption.WRITE
 import kotlinx.coroutines.rx3.await
 
-suspend fun downloadCloudArtifact(client: CircleCIAPIClient, artifact: Artifact, destination: Path): Long =
-    client.downloadArtifact(artifact) { input ->
-        Files.newOutputStream(destination, CREATE_NEW, WRITE).use { output ->
-            input.copyTo(output)
-        }
-    }.await()
-
-suspend fun downloadServerArtifact(client: CircleCIServerClient, artifact: Artifact, destination: Path): Long =
+suspend fun downloadArtifact(client: CircleCIArtifactClient, artifact: Artifact, destination: Path): Long =
     client.downloadArtifact(artifact) { input ->
         Files.newOutputStream(destination, CREATE_NEW, WRITE).use { output ->
             input.copyTo(output)
@@ -376,7 +371,7 @@ suspend fun downloadServerArtifact(client: CircleCIServerClient, artifact: Artif
     }.await()
 ```
 
-Both downloads fail if the destination already exists, including when it is a symbolic link.
+The download fails if the destination already exists, including when it is a symbolic link.
 
 ```kotlin
 import com.github.unhappychoice.circleci.CircleCIAPIClientV3

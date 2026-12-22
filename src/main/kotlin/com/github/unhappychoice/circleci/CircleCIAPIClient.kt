@@ -40,7 +40,7 @@ class CircleCIAPIClient private constructor(
   private val artifactDownloadTimeout: Duration = DEFAULT_ARTIFACT_DOWNLOAD_TIMEOUT,
   privateArtifactOrigins: Set<String> = emptySet(),
   private val maxPendingCalls: Int = DEFAULT_MAX_PENDING_CALLS,
-) {
+) : CircleCIArtifactClient {
   constructor(token: String) : this(token, BASE_URL)
 
   constructor(token: String, artifactDownloadTimeout: Duration) :
@@ -205,19 +205,7 @@ class CircleCIAPIClient private constructor(
   fun clientV2(): CircleCIAPIClientV2 = serviceV2
   fun clientV3(): CircleCIAPIClientV3 = serviceV3
 
-  /**
-   * Consumes a V2 artifact with at most [ARTIFACT_DOWNLOAD_LIMIT] downloads, including [consume],
-   * running at once. The shared queue holds up to [ARTIFACT_DOWNLOAD_PENDING_LIMIT] pending
-   * top-level downloads. If the queue is full, the subscription receives a
-   * [java.util.concurrent.RejectedExecutionException].
-   * A download subscribed to directly from [consume] runs inline and uses an additional slot.
-   * If all slots are busy, it receives a [java.util.concurrent.RejectedExecutionException].
-   * The stream is valid only during [consume] and is closed before success or failure is
-   * delivered on the RxJava I/O scheduler. Disposing a queued download frees its queue slot.
-   * Disposing an active download cancels the call. The HTTP call timeout defaults to five
-   * minutes and covers redirects and body reads after a download slot is acquired.
-   */
-  fun <T : Any> downloadArtifact(artifact: Artifact, consume: (InputStream) -> T): Single<T> =
+  override fun <T : Any> downloadArtifact(artifact: Artifact, consume: (InputStream) -> T): Single<T> =
     Single.defer { artifactDownloader.download(artifact, consume) }
 
   private val artifactDownloader by lazy {
