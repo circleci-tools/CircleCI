@@ -13,7 +13,7 @@ data class BuildAction(
   val hasOutput: Boolean?,
   val infrastructureFail: Boolean?,
   val index: Int?,
-  val name: String?,
+  @Redacted val name: String?,
   @Redacted val outputUrl: String?,
   val parallel: Boolean?,
   val runTimeMillis: Int?,

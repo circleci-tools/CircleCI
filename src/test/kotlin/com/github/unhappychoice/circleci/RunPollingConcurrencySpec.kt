@@ -116,7 +116,7 @@ object RunPollingConcurrencySpec : Spek({
                 server.dispatcher = object : Dispatcher() {
                     override fun dispatch(request: RecordedRequest): MockResponse {
                         repeatedPolls.getValue(request.target).countDown()
-                        return queuedRun()
+                        return queuedRun(request.target.substringAfterLast('/'))
                     }
                 }
                 server.start()
@@ -147,7 +147,7 @@ object RunPollingConcurrencySpec : Spek({
                             heldTargets.first() -> releaseFirst.await(15, SECONDS)
                             in heldTargets -> releaseOthers.await(15, SECONDS)
                         }
-                        return endedRun()
+                        return endedRun(request.target.substringAfterLast('/'))
                     }
                 }
                 server.start()
@@ -232,7 +232,7 @@ object RunPollingConcurrencySpec : Spek({
                         request.target.startsWith("/api/v2/workflow/") ->
                             return MockResponse(body = """{"id":"next","status":"success"}""")
                     }
-                    return endedRun()
+                    return endedRun(request.target.substringAfterLast('/'))
                 }
             }
             server.start()
@@ -306,7 +306,7 @@ object RunPollingConcurrencySpec : Spek({
             server.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
                     if (request.target in heldTargets) releasePolls.await(15, SECONDS)
-                    return endedRun()
+                    return endedRun(request.target.substringAfterLast('/'))
                 }
             }
             server.start()
@@ -356,7 +356,7 @@ object RunPollingConcurrencySpec : Spek({
         val releaseCallback = CountDownLatch(1)
         MockWebServer().use { server ->
             server.dispatcher = object : Dispatcher() {
-                override fun dispatch(request: RecordedRequest) = endedRun()
+                override fun dispatch(request: RecordedRequest) = endedRun(request.target.substringAfterLast('/'))
             }
             server.start()
             val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV3()
@@ -392,7 +392,7 @@ object RunPollingConcurrencySpec : Spek({
         MockWebServer().use { server ->
             server.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest) =
-                    if (request.target == "/api/v3/runs/other") endedRun() else MockResponse(code = 500)
+                    if (request.target == "/api/v3/runs/other") endedRun(request.target.substringAfterLast('/')) else MockResponse(code = 500)
             }
             server.start()
             val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV3()
@@ -492,9 +492,9 @@ object RunPollingConcurrencySpec : Spek({
     test("a blocked synchronous repeat request leaves another wait's deadline free to fire") {
         MockWebServer().use { server ->
             server.start()
-            server.enqueue(queuedRun())
+            server.enqueue(queuedRun("slow"))
             server.enqueue(MockResponse.Builder().onResponseStart(SocketEffect.Stall).build())
-            server.enqueue(queuedRun())
+            server.enqueue(queuedRun("other"))
             val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV3()
             val slow = client.waitForRun("slow", 10.milliseconds, 1.minutes).test()
 
@@ -530,6 +530,6 @@ private fun switchSubscriptionThread(delegate: CircleCIAPIClientV3, scheduler: S
             Observable.defer { delegate.getRun(id) }.subscribeOn(scheduler)
     }
 
-private fun queuedRun() = MockResponse(body = """{"data":{"id":"run-id","attributes":{"phase":"queued"}}}""")
+private fun queuedRun(id: String = "run-id") = MockResponse(body = """{"data":{"id":"$id","attributes":{"phase":"queued"}}}""")
 
-private fun endedRun() = MockResponse(body = """{"data":{"id":"run-id","attributes":{"phase":"ended"}}}""")
+private fun endedRun(id: String = "run-id") = MockResponse(body = """{"data":{"id":"$id","attributes":{"phase":"ended"}}}""")
