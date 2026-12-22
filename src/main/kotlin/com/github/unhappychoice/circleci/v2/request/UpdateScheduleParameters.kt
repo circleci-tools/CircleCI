@@ -64,6 +64,7 @@ data class UpdateScheduleTimetable(
         require(daysOfWeek == null || daysOfMonth == null) {
             "daysOfWeek and daysOfMonth are mutually exclusive"
         }
+        requireScheduleTimetableValues(perHour, hoursOfDay, daysOfWeek, daysOfMonth, months)
     }
 }
 
