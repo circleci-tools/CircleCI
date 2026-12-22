@@ -70,9 +70,11 @@ object PollLookupSpec : Spek({
 
         MockWebServer().use { server ->
             server.dispatcher = object : Dispatcher() {
-                override fun dispatch(request: RecordedRequest) =
-                    if (request.target.startsWith("/api/v2/")) MockResponse(body = """{"id":"wf","status":"success"}""")
-                    else MockResponse(body = """{"data":{"id":"run","attributes":{"phase":"ended"}}}""")
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val id = request.target.substringAfterLast('/')
+                    return if (request.target.startsWith("/api/v2/")) MockResponse(body = """{"id":"$id","status":"success"}""")
+                    else MockResponse(body = """{"data":{"id":"$id","attributes":{"phase":"ended"}}}""")
+                }
             }
             server.start()
             val api = CircleCIAPIClient("test-token", server.url("/api/").toString())

@@ -69,7 +69,7 @@ interface CircleCIAPIClientV2 {
     fun deleteContextRestriction(
         @Path("context-id") contextId: String,
         @Path("restriction-id") restrictionId: String
-    ): Observable<MessageResponse>
+    ): Observable<OptionalMessageResponse>
 
     // Deploy endpoints
     @GET("deploy/components")
@@ -117,19 +117,20 @@ interface CircleCIAPIClientV2 {
         granularity: String? = null,
         startDate: String? = null,
         endDate: String? = null
-    ): Observable<JobTimeseriesResponse> =
-        getJobTimeseries(projectSlug, workflowName, branch, granularity, startDate, endDate, pageToken = null)
-
-    @GET("insights/time-series/{project-slug}/workflows/{workflow-name}/jobs")
-    fun getJobTimeseries(
-        @Path("project-slug") projectSlug: String,
-        @Path("workflow-name") workflowName: String,
-        @Query("branch") branch: String? = null,
-        @Query("granularity") granularity: String? = null,
-        @Query("start-date") startDate: String? = null,
-        @Query("end-date") endDate: String? = null,
-        @Query("page-token") pageToken: String?
     ): Observable<JobTimeseriesResponse>
+
+    /** Custom clients must override this overload to support a non-null page token. */
+    fun getJobTimeseries(
+        projectSlug: String,
+        workflowName: String,
+        branch: String? = null,
+        granularity: String? = null,
+        startDate: String? = null,
+        endDate: String? = null,
+        pageToken: String?
+    ): Observable<JobTimeseriesResponse> =
+        if (pageToken == null) getJobTimeseries(projectSlug, workflowName, branch, granularity, startDate, endDate)
+        else Observable.error(UnsupportedOperationException("This client does not support job time series pagination"))
 
     @GET("insights/{org-slug}/summary")
     fun getOrgSummaryData(
@@ -347,7 +348,7 @@ interface CircleCIAPIClientV2 {
     fun deleteGroup(
         @Path("org-id") orgId: String,
         @Path("group-id") groupId: String
-    ): Observable<MessageResponse>
+    ): Observable<GroupDeleted>
 
     // Usage endpoints
     @POST("organizations/{org-id}/usage_export_job")
@@ -722,16 +723,17 @@ interface CircleCIAPIClientV2 {
     fun getWebhooks(scopeId: String, scopeType: String): Observable<WebhookListResponse> =
         getWebhooks(scopeId, scopeType, null)
 
-    fun getWebhooks(scopeId: String, scopeType: String, isEnabled: Boolean?): Observable<WebhookListResponse> =
-        getWebhooks(scopeId, scopeType, isEnabled, pageToken = null)
+    fun getWebhooks(scopeId: String, scopeType: String, isEnabled: Boolean?): Observable<WebhookListResponse>
 
-    @GET("webhook")
+    /** Custom clients must override this overload to support a non-null page token. */
     fun getWebhooks(
-        @Query("scope-id") scopeId: String,
-        @Query("scope-type") scopeType: String,
-        @Query("is-enabled") isEnabled: Boolean?,
-        @Query("page-token") pageToken: String?
-    ): Observable<WebhookListResponse>
+        scopeId: String,
+        scopeType: String,
+        isEnabled: Boolean?,
+        pageToken: String?
+    ): Observable<WebhookListResponse> =
+        if (pageToken == null) getWebhooks(scopeId, scopeType, isEnabled)
+        else Observable.error(UnsupportedOperationException("This client does not support webhook pagination"))
 
     @POST("webhook")
     fun createWebhook(@Body request: CreateWebhookRequest): Observable<Webhook>
@@ -743,21 +745,22 @@ interface CircleCIAPIClientV2 {
     ): Observable<Webhook>
 
     @DELETE("webhook/{webhook-id}")
-    fun deleteWebhook(@Path("webhook-id") webhookId: String): Observable<MessageResponse>
+    fun deleteWebhook(@Path("webhook-id") webhookId: String): Observable<OptionalMessageResponse>
 
     // Workflow endpoints
     @WorkflowLookup
     @GET("workflow/{id}")
     fun getWorkflowById(@Path("id") workflowId: String): Observable<Workflow>
 
-    fun getWorkflowJobs(workflowId: String): Observable<JobListResponse> =
-        getWorkflowJobs(workflowId, pageToken = null)
+    fun getWorkflowJobs(workflowId: String): Observable<JobListResponse>
 
-    @GET("workflow/{id}/job")
+    /** Custom clients must override this overload to support a non-null page token. */
     fun getWorkflowJobs(
-        @Path("id") workflowId: String,
-        @Query("page-token") pageToken: String?
-    ): Observable<JobListResponse>
+        workflowId: String,
+        pageToken: String?
+    ): Observable<JobListResponse> =
+        if (pageToken == null) getWorkflowJobs(workflowId)
+        else Observable.error(UnsupportedOperationException("This client does not support workflow job pagination"))
 
     @POST("workflow/{id}/cancel")
     fun cancelWorkflow(@Path("id") workflowId: String): Observable<MessageResponse>
@@ -793,6 +796,47 @@ internal interface CircleCIAPIClientV2Service : CircleCIAPIClientV2 {
         @Query("owner-type") ownerType: String?,
         @Query("page-token") pageToken: String?
     ): Observable<ContextListResponse>
+
+    override fun getJobTimeseries(
+        projectSlug: String,
+        workflowName: String,
+        branch: String?,
+        granularity: String?,
+        startDate: String?,
+        endDate: String?
+    ): Observable<JobTimeseriesResponse> =
+        getJobTimeseries(projectSlug, workflowName, branch, granularity, startDate, endDate, pageToken = null)
+
+    @GET("insights/time-series/{project-slug}/workflows/{workflow-name}/jobs")
+    override fun getJobTimeseries(
+        @Path("project-slug") projectSlug: String,
+        @Path("workflow-name") workflowName: String,
+        @Query("branch") branch: String?,
+        @Query("granularity") granularity: String?,
+        @Query("start-date") startDate: String?,
+        @Query("end-date") endDate: String?,
+        @Query("page-token") pageToken: String?
+    ): Observable<JobTimeseriesResponse>
+
+    override fun getWebhooks(scopeId: String, scopeType: String, isEnabled: Boolean?): Observable<WebhookListResponse> =
+        getWebhooks(scopeId, scopeType, isEnabled, pageToken = null)
+
+    @GET("webhook")
+    override fun getWebhooks(
+        @Query("scope-id") scopeId: String,
+        @Query("scope-type") scopeType: String,
+        @Query("is-enabled") isEnabled: Boolean?,
+        @Query("page-token") pageToken: String?
+    ): Observable<WebhookListResponse>
+
+    override fun getWorkflowJobs(workflowId: String): Observable<JobListResponse> =
+        getWorkflowJobs(workflowId, pageToken = null)
+
+    @GET("workflow/{id}/job")
+    override fun getWorkflowJobs(
+        @Path("id") workflowId: String,
+        @Query("page-token") pageToken: String?
+    ): Observable<JobListResponse>
 
     override fun getProjectWorkflowJobMetrics(
         projectSlug: String,

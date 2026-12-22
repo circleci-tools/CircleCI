@@ -33,7 +33,7 @@ internal fun <T : Any> pollUntilTerminal(
         val pollingStopped = PollCancellation(deadlineReached)
         val lookup = Observable.defer {
             if (pollingStopped()) Observable.never() else request(pollingStopped)
-        }
+        }.switchIfEmpty(Observable.error { IllegalStateException("Status lookup returned no content") })
         val scheduled = requestScheduler?.let { lookup.subscribeOn(it) }
             ?: lookupWorker(pollingStopped).andThen(lookup)
         scheduled.repeatWhen { completed -> completed.delay(pollInterval.inWholeNanoseconds, NANOSECONDS, timerScheduler) }
@@ -58,6 +58,11 @@ internal fun <T : Any> pollUntilTerminal(
             )
             .observeOn(notifyScheduler)
     }
+}
+
+internal fun checkPollingId(resource: String, expected: String, actual: String?) {
+    check(!actual.isNullOrBlank()) { "$resource $expected response must contain a non-blank ID" }
+    check(actual == expected) { "$resource $expected response contained a different ID: $actual" }
 }
 
 internal class PollCancellation(private val deadlineReached: () -> Boolean) : () -> Boolean {
