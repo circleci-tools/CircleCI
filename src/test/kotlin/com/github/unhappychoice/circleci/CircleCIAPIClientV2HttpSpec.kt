@@ -342,6 +342,12 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         }
     }
 
+    test("listComponentVersions returns an empty list when items are omitted") {
+        withResponse("""{"next_page_token":"next"}""", "GET", "/deploy/components/component-id/versions") { client ->
+            client.listComponentVersions("component-id").test().assertResult(ComponentVersionListResponse(emptyList(), "next"))
+        }
+    }
+
     test("distinguishes omitted component version fields from explicit false and zero") {
         val response = """{"items":[{"name":"1.0.0"},{"is_live":false,"job_number":0}]}"""
         withResponse(response, "GET", "/deploy/components/component-id/versions") { client ->
