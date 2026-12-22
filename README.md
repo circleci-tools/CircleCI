@@ -83,6 +83,11 @@ waiting at either stage. If either queue is full and the call cannot start
 immediately, the subscription receives an `AsyncCallOverloadException`.
 Disposing a queued subscription frees its pending slot.
 
+Keep overload error handlers short. If all five shared rejection workers are
+busy, a rejected subscription can run its error handler on the subscribing
+thread before `subscribe()` returns. The client also rejects new subscriptions
+while HTTP admission errors are waiting for delivery.
+
 ### CircleCI Cloud API v3
 
 Use a personal API token and a pipeline definition ID to trigger a run and wait
