@@ -3,6 +3,7 @@ package com.github.unhappychoice.circleci
 import com.github.unhappychoice.circleci.v2.request.AddEnvironmentVariableRequest
 import com.github.unhappychoice.circleci.v2.request.ContinuePipelineRequest
 import com.github.unhappychoice.circleci.v2.request.CreateContextRestrictionRequest
+import com.github.unhappychoice.circleci.v2.request.CreateOrganizationRequest
 import com.github.unhappychoice.circleci.v2.request.CreatePipelineDefinitionRequest
 import com.github.unhappychoice.circleci.v2.request.CreateScheduleParameters
 import com.github.unhappychoice.circleci.v2.request.CreateScheduleTimetable
@@ -19,6 +20,7 @@ import com.github.unhappychoice.circleci.v2.request.UpdatePipelineDefinitionRequ
 import com.github.unhappychoice.circleci.v2.request.UpdateTriggerRequest
 import com.github.unhappychoice.circleci.v2.request.UpdateWebhookRequest
 import com.github.unhappychoice.circleci.v2.request.WebhookScopeRequest
+import com.github.unhappychoice.circleci.v2.response.CheckoutKey
 import com.github.unhappychoice.circleci.v2.response.Collaboration
 import com.github.unhappychoice.circleci.v2.response.ComponentVersion
 import com.github.unhappychoice.circleci.v2.response.ComponentVersionListResponse
@@ -52,6 +54,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.spekframework.spek2.Spek
 import retrofit2.HttpException
@@ -143,6 +146,40 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         val path = "/project/gh%2Fmy-org%2Fmy-repo/checkout-key?digest=md5"
         withResponse("""{"items":[]}""", "GET", path) { client ->
             client.getProjectCheckoutKeys("gh/my-org/my-repo", digest = "md5").blockingSingle()
+        }
+    }
+
+    group("project checkout keys by fingerprint") {
+        val projectSlug = "gh/my-org/my-repo"
+        val fingerprint = "SHA256:abc/def+ghi"
+        val path = "/project/gh%2Fmy-org%2Fmy-repo/checkout-key/SHA256:abc%2Fdef+ghi"
+
+        test("fetches a checkout key with the fingerprint in a single path segment") {
+            val response = """
+                {"public-key":"ssh-rsa example","type":"deploy-key","fingerprint":"$fingerprint",
+                 "preferred":true,"created-at":"2025-01-02T03:04:05Z"}
+            """.trimIndent()
+            withResponse(response, "GET", path) { client ->
+                client.getProjectCheckoutKey(projectSlug, fingerprint).test().assertResult(
+                    CheckoutKey("ssh-rsa example", "deploy-key", fingerprint, true, OffsetDateTime.parse("2025-01-02T03:04:05Z"))
+                )
+            }
+        }
+
+        test("deletes the specified checkout key and returns the server message") {
+            withResponse("""{"message":"Key deleted"}""", "DELETE", path) { client ->
+                assertEquals("Key deleted", client.deleteProjectCheckoutKey(projectSlug, fingerprint).blockingSingle().message)
+            }
+        }
+
+        test("exposes the status and body when the checkout key is missing") {
+            val body = """{"message":"Checkout key not found"}"""
+            withResponse(body, "GET", path, 404) { client ->
+                client.getProjectCheckoutKey(projectSlug, fingerprint).test()
+                    .assertNoValues().assertNotComplete().assertError { error ->
+                        error is HttpException && error.code() == 404 && error.response()?.errorBody()?.string() == body
+                    }
+            }
         }
     }
 
@@ -303,6 +340,27 @@ object CircleCIAPIClientV2HttpSpec : Spek({
             assertEquals(3L, withoutSource.`times-flaked`)
             assertNull(withoutSource.source)
             assertNull(withoutSource.file)
+        }
+    }
+
+    test("listComponentVersions returns an empty list when items are omitted") {
+        withResponse("""{"next_page_token":"next"}""", "GET", "/deploy/components/component-id/versions") { client ->
+            client.listComponentVersions("component-id").test().assertResult(ComponentVersionListResponse(emptyList(), "next"))
+        }
+    }
+
+    test("distinguishes omitted component version fields from explicit false and zero") {
+        val response = """{"items":[{"name":"1.0.0"},{"is_live":false,"job_number":0}]}"""
+        withResponse(response, "GET", "/deploy/components/component-id/versions") { client ->
+            val (partial, inactive) = client.listComponentVersions("component-id").blockingSingle().items
+            assertEquals(ComponentVersion(name = "1.0.0"), partial.copy())
+            assertNull(partial.isLive)
+            assertNull(partial.jobNumber)
+            assertEquals(false, inactive.isLive)
+            assertEquals(0L, inactive.jobNumber)
+            assertNull(inactive.copy().name)
+            assertNull(inactive.version)
+            assertTrue(ComponentVersion::version.returnType.isMarkedNullable)
         }
     }
 
@@ -602,6 +660,26 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         }
     }
 
+    test("creates an organization with the requested name and VCS type") {
+        val response = """{"id":"org-id","name":"Example","slug":"gh/example","vcs_type":"github"}"""
+        val body = withResponse(response, "POST", "/organization", status = 201) { client ->
+            client.createOrganization(CreateOrganizationRequest("Example", "github")).test()
+                .assertResult(Organization("org-id", "Example", "gh/example", "github"))
+        }
+        val expected = """{"name":"Example","vcs_type":"github"}"""
+        assertEquals(JsonParser.parseString(expected), JsonParser.parseString(body))
+    }
+
+    test("exposes the HTTP status and error body when organization creation is forbidden") {
+        val response = """{"message":"Forbidden"}"""
+        withResponse(response, "POST", "/organization", status = 403) { client ->
+            client.createOrganization(CreateOrganizationRequest("Example", "github")).test()
+                .assertNoValues().assertNotComplete().assertError { error ->
+                    error is HttpException && error.code() == 403 && error.response()?.errorBody()?.string() == response
+                }
+        }
+    }
+
     test("decodes an organization with an avatar URL") {
         val response = """
             {"id":"org-id","name":"CircleCI","slug":"gh/circleci","vcs_type":"github","avatar_url":"https://example.com/org.png"}
@@ -684,32 +762,48 @@ object CircleCIAPIClientV2HttpSpec : Spek({
 
     test("deletes a context") {
         withResponse("""{"message":"Context deleted"}""", "DELETE", "/context/context-id") { client ->
-            assertEquals("Context deleted", client.deleteContext("context-id").blockingSingle().message)
+            val message: String = client.deleteContext("context-id").blockingSingle().message
+            assertEquals("Context deleted", message)
         }
     }
 
-    test("returns typed metadata when adding or updating a context environment variable") {
+    test("decodes the same complete metadata for listings and updates even with an acknowledgment") {
         val response = """
             {
+              "message": "Updated",
               "variable": "VAR",
               "context_id": "context-id",
               "created_at": "2025-01-02T03:04:05.042Z",
               "updated_at": "2025-01-03T04:05:06.123456Z"
             }
         """.trimIndent()
+        val expected = EnvironmentVariable(
+            variable = "VAR",
+            createdAt = OffsetDateTime.parse("2025-01-02T03:04:05.042Z"),
+            updatedAt = OffsetDateTime.parse("2025-01-03T04:05:06.123456Z"),
+            contextId = "context-id"
+        )
+        val page = """{"items":[$response],"next_page_token":null}"""
+        withResponse(page, "GET", "/context/context-id/environment-variable") { client ->
+            assertEquals(expected, client.listEnvironmentVariablesFromContext("context-id").blockingSingle().items.single())
+        }
         val body = withResponse(response, "PUT", "/context/context-id/environment-variable/VAR") { client ->
             val result = client.addEnvironmentVariableToContext(
                 "context-id", "VAR", AddEnvironmentVariableRequest("test-value")
             ).blockingSingle()
-            val expected = EnvironmentVariable(
-                variable = "VAR",
-                createdAt = OffsetDateTime.parse("2025-01-02T03:04:05.042Z"),
-                updatedAt = OffsetDateTime.parse("2025-01-03T04:05:06.123456Z"),
-                contextId = "context-id"
-            )
             assertEquals(ContextEnvironmentVariableUpdateResult.Metadata(expected), result)
         }
         assertEquals("test-value", JsonParser.parseString(body).asJsonObject["value"].asString)
+    }
+
+    listOf("null", """{"message":"Updated"}""").forEach { item ->
+        test("rejects $item as a listed context environment variable") {
+            val page = """{"items":[$item],"next_page_token":null}"""
+            withResponse(page, "GET", "/context/context-id/environment-variable") { client ->
+                client.listEnvironmentVariablesFromContext("context-id").test()
+                    .assertFailure(JsonParseException::class.java)
+            }
+        }
     }
 
     test("returns an acknowledgment when a context environment variable update returns only a message") {
@@ -721,8 +815,43 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         }
     }
 
+    test("falls back to the acknowledgment before parsing incomplete metadata") {
+        val path = "/context/context-id/environment-variable/VAR"
+        val response = """
+            {"variable":"VAR","created_at":"invalid","updated_at":"invalid","context_id":123,"message":"Updated"}
+        """.trimIndent()
+        withResponse(response, "PUT", path) { client ->
+            client.addEnvironmentVariableToContext("context-id", "VAR", AddEnvironmentVariableRequest("test-value"))
+                .test()
+                .assertResult(ContextEnvironmentVariableUpdateResult.Acknowledgment("Updated"))
+        }
+    }
+
     listOf(
         "incomplete metadata" to """{"variable":"VAR"}""",
+        "a numeric context ID" to """
+            {"variable":"VAR","created_at":"2025-01-02T03:04:05Z","updated_at":"2025-01-03T04:05:06Z","context_id":123}
+        """.trimIndent(),
+        "a null variable name" to """
+            {"variable":null,"created_at":"2025-01-02T03:04:05Z","updated_at":"2025-01-03T04:05:06Z","context_id":"id"}
+        """.trimIndent()
+    ).forEach { (description, response) ->
+        test("rejects $description in context environment variable listings and updates") {
+            val path = "/context/context-id/environment-variable"
+            val page = """{"items":[$response],"next_page_token":null}"""
+            withResponse(page, "GET", path) { client ->
+                client.listEnvironmentVariablesFromContext("context-id").test()
+                    .assertFailure(JsonParseException::class.java)
+            }
+            withResponse(response, "PUT", "$path/VAR") { client ->
+                client.addEnvironmentVariableToContext("context-id", "VAR", AddEnvironmentVariableRequest("test-value"))
+                    .test()
+                    .assertFailure(JsonParseException::class.java)
+            }
+        }
+    }
+
+    listOf(
         "a non-object response" to """["Updated"]""",
         "an object message" to """{"message":{"text":"Updated"}}""",
         "a numeric message" to """{"message":123}"""
@@ -791,6 +920,21 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         }
     }
 
+    test("preserves partial context restrictions with nulls for omitted fields") {
+        val body = """{"items":[{"restriction_type":"project"},{}]}"""
+        withResponse(body, "GET", "/context/context-id/restrictions") { client ->
+            val result = client.getContextRestrictions("context-id").blockingSingle()
+            assertEquals(listOf(ContextRestriction(restrictionType = "project"), ContextRestriction()), result.items)
+        }
+    }
+
+    test("returns an empty list when context restriction items are omitted") {
+        withResponse("{}", "GET", "/context/context-id/restrictions") { client ->
+            val result = client.getContextRestrictions("context-id").blockingSingle()
+            assertEquals(emptyList<ContextRestriction>(), result.items)
+        }
+    }
+
     test("gets the first page of context restrictions without a page token") {
         val body = """{"items":[],"next_page_token":null}"""
         withResponse(body, "GET", "/context/context-id/restrictions") { client ->
@@ -830,6 +974,25 @@ object CircleCIAPIClientV2HttpSpec : Spek({
             }
             val expected = """{"restriction_type":"project","restriction_value":"$projectId"}"""
             assertEquals(JsonParser.parseString(expected), JsonParser.parseString(body))
+        }
+
+        test("copies a creation response with only the restriction type") {
+            withResponse("""{"restriction_type":"project"}""", "POST", path, 201) { client ->
+                val request = CreateContextRestrictionRequest("project", "project-id")
+                val result = client.createContextRestriction("context-id", request).blockingSingle()
+                assertNull(result.id)
+                assertNull(result.restrictionValue)
+                assertEquals(RestrictionCreated(restrictionType = "project"), result.copy())
+            }
+        }
+
+        test("copies an empty creation response") {
+            withResponse("{}", "POST", path, 201) { client ->
+                val request = CreateContextRestrictionRequest("project", "project-id")
+                val result = client.createContextRestriction("context-id", request).blockingSingle()
+                assertNull(result.restrictionType)
+                assertEquals(RestrictionCreated(), result.copy())
+            }
         }
 
         test("creates an expression restriction and decodes a null name") {
@@ -887,6 +1050,25 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         test("decodes the sources and configuration path from a single response") {
             withResponse(response, "GET", "$path/$id") { client ->
                 assertEquals(expected, client.getPipelineDefinition("project-id", id).blockingSingle())
+            }
+        }
+
+        test("defaults omitted pipeline definition items to an empty list") {
+            withResponse("{}", "GET", path) { client ->
+                val page = client.listPipelineDefinitions("project-id").blockingSingle()
+                assertEquals(0, page.items.size)
+                assertEquals(emptyList<PipelineDefinition>(), page.copy().items)
+                assertNull(page.nextPageToken)
+            }
+        }
+
+        test("preserves the page token when pipeline definition items are omitted or empty") {
+            listOf("""{"next_page_token":"next"}""", """{"items":[],"next_page_token":"next"}""").forEach { body ->
+                withResponse(body, "GET", path) { client ->
+                    val page = client.listPipelineDefinitions("project-id").blockingSingle()
+                    assertEquals(emptyList<PipelineDefinition>(), page.items)
+                    assertEquals("next", page.nextPageToken)
+                }
             }
         }
 
@@ -1014,6 +1196,45 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         withResponse("""{"message":"Restriction deleted"}""", "DELETE", path) { client ->
             val result = client.deleteContextRestriction("context-id", "restriction-id").blockingSingle()
             assertEquals("Restriction deleted", result.message)
+        }
+    }
+
+    test("deletes a context restriction without a confirmation message") {
+        withResponse("{}", "DELETE", "/context/context-id/restrictions/restriction-id") { client ->
+            assertNull(client.deleteContextRestriction("context-id", "restriction-id").blockingSingle().copy().message)
+        }
+    }
+
+    test("uses the group deletion default only when the message is omitted") {
+        val path = "/organizations/org-id/groups/group-id"
+        withResponse("{}", "DELETE", path) { client ->
+            assertEquals("Group deleted.", client.deleteGroup("org-id", "group-id").blockingSingle().message)
+        }
+        withResponse("""{"message":"Removed"}""", "DELETE", path) { client ->
+            assertEquals("Removed", client.deleteGroup("org-id", "group-id").blockingSingle().message)
+        }
+    }
+
+    test("deletes a webhook with or without a confirmation message") {
+        val path = "/webhook/webhook-id"
+        withResponse("{}", "DELETE", path) { client ->
+            assertNull(client.deleteWebhook("webhook-id").blockingSingle().copy().message)
+        }
+        withResponse("""{"message":"Removed"}""", "DELETE", path) { client ->
+            assertEquals("Removed", client.deleteWebhook("webhook-id").blockingSingle().message)
+        }
+    }
+
+    test("deletes a pipeline definition without a confirmation message") {
+        withResponse("{}", "DELETE", "/projects/project-id/pipeline-definitions/definition-id") { client ->
+            val result = client.deletePipelineDefinition("project-id", "definition-id").blockingSingle()
+            assertNull(result.copy().message)
+        }
+    }
+
+    test("deletes a trigger without a confirmation message") {
+        withResponse("{}", "DELETE", "/projects/project-id/triggers/trigger-id") { client ->
+            assertNull(client.deleteTrigger("project-id", "trigger-id").blockingSingle().copy().message)
         }
     }
 
@@ -1217,6 +1438,29 @@ object CircleCIAPIClientV2HttpSpec : Spek({
     val usageExportId = "e8235eed-f121-4ae3-9c72-2719d6572818"
     val usageExportPath = "/organizations/org-id/usage_export_job"
 
+    test("rejects invalid usage export ranges before sending any requests") {
+        MockWebServer().use { server ->
+            server.start()
+            val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
+            val start = "2026-10-01T00:00:00Z"
+            listOf(
+                "2026-10-01" to start,
+                start to "2026-10-02T00:00:00",
+                start to "2026-10-02T00:00Z",
+                start to "2026-10-32T00:00:00Z",
+                start to "2026-09-30T23:59:59Z",
+                start to "2026-11-02T00:00:00Z",
+                start to "2026-11-01T01:00:00.001+01:00"
+            ).forEach { (from, to) ->
+                server.enqueue(MockResponse(code = 400))
+                assertThrows(IllegalArgumentException::class.java) {
+                    client.createUsageExport("org-id", CreateUsageExportRequest(from, to)).blockingSingle()
+                }
+            }
+            assertEquals(0, server.requestCount)
+        }
+    }
+
     test("serializes only dates when shared organization IDs are omitted and decodes the created job") {
         val start = "2025-01-01T00:00:00Z"
         val end = "2025-02-01T00:00:00Z"
@@ -1245,7 +1489,7 @@ object CircleCIAPIClientV2HttpSpec : Spek({
 
     test("serializes shared organization IDs in the usage export request") {
         val start = "2025-01-01T00:00:00Z"
-        val end = "2025-02-01T00:00:00Z"
+        val end = "2025-02-01T01:00:00+01:00"
         val sharedOrgIds = listOf("b9291e0d-a11e-41fb-8517-c545388b5953", "48931ceb-8a7c-4962-918c-6e819b5f260e")
         val response = """
             {
@@ -1354,6 +1598,34 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         assertEquals(JsonParser.parseString(expected), JsonParser.parseString(body))
     }
 
+    test("getTrigger preserves omitted fields when copying a partial trigger") {
+        withResponse("""{"disabled":true}""", "GET", "/projects/project-id/triggers/trigger-id") { client ->
+            val trigger = client.getTrigger("project-id", "trigger-id").blockingSingle()
+            assertNull(trigger.id)
+            assertNull(trigger.eventSource)
+            assertEquals(true, trigger.disabled)
+            assertEquals(trigger, trigger.copy())
+        }
+    }
+
+    test("getTrigger decodes an empty event source without a provider") {
+        withResponse("""{"event_source":{}}""", "GET", "/projects/project-id/triggers/trigger-id") { client ->
+            val trigger = client.getTrigger("project-id", "trigger-id").blockingSingle()
+            val source = requireNotNull(trigger.eventSource)
+            assertNull(source.provider)
+            assertEquals(trigger, trigger.copy(eventSource = source.copy()))
+        }
+    }
+
+    test("lists no triggers when items is omitted") {
+        val path = "/projects/project-id/pipeline-definitions/definition-id/triggers"
+        withResponse("{}", "GET", path) { client ->
+            val triggers = client.listPipelineDefinitionTriggers("project-id", "definition-id").blockingSingle()
+            assertTrue(triggers.items.isEmpty())
+            assertNull(triggers.nextPageToken)
+        }
+    }
+
     test("decodes a webhook trigger response") {
         val response = """
             {
@@ -1373,9 +1645,9 @@ object CircleCIAPIClientV2HttpSpec : Spek({
             val trigger = client.getTrigger("project-id", "trigger-id").blockingSingle()
             assertEquals("trigger-id", trigger.id)
             assertEquals("monitor-alert", trigger.eventName)
-            assertEquals("webhook", trigger.eventSource.provider)
+            assertEquals("webhook", trigger.eventSource?.provider)
             val webhook = Trigger.Webhook("https://example.com/webhook?secret=test-secret", "datadog")
-            assertEquals(webhook, trigger.eventSource.webhook)
+            assertEquals(webhook, trigger.eventSource?.webhook)
             assertFalse(trigger.toString().contains("test-secret"))
             assertEquals("main", trigger.checkoutRef)
             assertEquals("ci-config", trigger.configRef)
@@ -1458,8 +1730,8 @@ object CircleCIAPIClientV2HttpSpec : Spek({
             assertEquals("all-pushes", trigger.eventPreset)
             val repository = Trigger.Repository("example/project", "repo-id")
             assertEquals(Trigger.EventSource("github_app", repo = repository), trigger.eventSource)
-            assertEquals(repository.fullName, trigger.eventSource.repo?.fullName)
-            assertEquals(repository.externalId, trigger.eventSource.repo?.externalId)
+            assertEquals(repository.fullName, trigger.eventSource?.repo?.fullName)
+            assertEquals(repository.externalId, trigger.eventSource?.repo?.externalId)
         }
     }
 
@@ -1492,10 +1764,10 @@ object CircleCIAPIClientV2HttpSpec : Spek({
             assertFalse(triggers.toString().contains("dummy-secret"))
             assertEquals("schedule-id", trigger.id)
             assertEquals("weekday-build", trigger.eventName)
-            assertEquals("schedule", trigger.eventSource.provider)
+            assertEquals("schedule", trigger.eventSource?.provider)
             val schedule = Trigger.Schedule("0 9 * * 1-5", Trigger.AttributionActor("actor-id"))
-            assertEquals(schedule.cronExpression, trigger.eventSource.schedule?.cronExpression)
-            assertEquals(schedule.attributionActor, trigger.eventSource.schedule?.attributionActor)
+            assertEquals(schedule.cronExpression, trigger.eventSource?.schedule?.cronExpression)
+            assertEquals(schedule.attributionActor, trigger.eventSource?.schedule?.attributionActor)
             assertEquals(true, trigger.disabled)
             assertEquals(mapOf("deploy_token" to "dummy-secret"), trigger.parameters)
         }

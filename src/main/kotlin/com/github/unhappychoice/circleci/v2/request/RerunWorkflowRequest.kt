@@ -3,8 +3,10 @@ package com.github.unhappychoice.circleci.v2.request
 import com.google.gson.annotations.SerializedName
 
 /**
+ * @property fromFailed Reruns from the failed job. When enabled, omit [jobs].
+ * @property sparseTree Uses sparse trees to rerun selected jobs. Requires at least one job ID when enabled.
  * @property enableSsh Enables SSH access for the triggering user on the rerun jobs.
- * Requires selected job IDs in [jobs] and is mutually exclusive with `from_failed` ([fromFailed]).
+ * Requires at least one job ID in [jobs] when enabled.
  */
 data class RerunWorkflowRequest(
     val jobs: List<String>? = null,
@@ -12,6 +14,12 @@ data class RerunWorkflowRequest(
     @SerializedName("sparse_tree") val sparseTree: Boolean? = null,
     @SerializedName("enable_ssh") val enableSsh: Boolean? = null
 ) {
+    init {
+        require(fromFailed != true || jobs == null) { "Omit jobs when fromFailed is enabled." }
+        require(enableSsh != true || !jobs.isNullOrEmpty()) { "SSH reruns require at least one job ID." }
+        require(sparseTree != true || !jobs.isNullOrEmpty()) { "Sparse tree reruns require at least one job ID." }
+    }
+
     @Deprecated("Retained for JVM binary compatibility", level = DeprecationLevel.HIDDEN)
     constructor(jobs: List<String>? = null, fromFailed: Boolean? = null, sparseTree: Boolean? = null) :
         this(jobs, fromFailed, sparseTree, enableSsh = null)

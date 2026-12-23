@@ -68,6 +68,16 @@ object ArtifactDownloadConcurrencySpec : Spek({
         }
     }
 
+    test("artifact notifications reserve bounded capacity before downloading") {
+        artifactServer().use { origin ->
+            repeat(32) { origin.enqueue(MockResponse(body = "ok")) }
+            val api = artifactClient(origin)
+            assertBoundedNotifications(artifactNotifications, origin, 32) {
+                api.downloadArtifact(artifactAt(origin, "/artifact")) { it.reader().readText() }.toObservable()
+            }
+        }
+    }
+
     test("completes a ninth download while eight success callbacks are blocked") {
         assertDownloadCompletesWhileCallbacksAreBlocked(200)
     }
@@ -169,6 +179,10 @@ object ArtifactDownloadConcurrencySpec : Spek({
                     api.downloadArtifact(artifactAt(origin, target)) { it.reader().readText() }.test()
                 }
                 try {
+                    assertBlockingRetries(api.downloadArtifact(artifactAt(origin, "/retry")) { it.readBytes() })
+                    assertBoundedRejections(polling = false) {
+                        api.downloadArtifact(artifactAt(origin, "/burst-$it")) { it.readBytes() }
+                    }
                     api.downloadArtifact(artifactAt(origin, "/overflow")) { it.readBytes() }.test()
                         .awaitDone(5, SECONDS).assertError(RejectedExecutionException::class.java)
 

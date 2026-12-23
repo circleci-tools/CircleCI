@@ -22,8 +22,17 @@ interfaces describe the legacy endpoints behind the deprecated accessors.
    synchronous call adapter that blocks the subscribing thread. The async
    factories use
    [`AsyncRxJavaCallAdapterFactory`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/AsyncRxJavaCallAdapterFactory.kt)
-   to schedule request creation, enqueueing, and subscriber notifications on
-   RxJava's I/O scheduler.
+   to schedule request creation and enqueueing on RxJava's I/O scheduler.
+   `ResultNotifications` reserves delivery capacity before subscribing and
+   dispatches non-overload results on a bounded pool. API calls, artifact downloads,
+   and polling waits use separate pools.
+   Preparation rejections use five shared workers with no queue. When all are
+   busy, the subscribing thread delivers the error outside the preparation lock.
+   HTTP admission rejections originate on preparation workers, so each client
+   uses a separate pool of five workers to deliver them. Once an error queues,
+   the client rejects new subscriptions before preparation. Only the five active
+   preparations and up to `maxPendingCalls` waiting preparations can contribute
+   further errors to that queue.
    [`AsyncCallQueue`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/AsyncCallQueue.kt)
    holds pending API calls until the OkHttp dispatcher has capacity for the
    request's host and across all hosts.

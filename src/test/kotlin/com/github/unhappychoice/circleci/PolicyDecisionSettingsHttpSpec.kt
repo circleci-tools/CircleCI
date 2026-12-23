@@ -12,34 +12,40 @@ import retrofit2.HttpException
 object PolicyDecisionSettingsHttpSpec : Spek({
     val path = "/api/v2/owner/owner-id/context/config/decision/settings"
 
-    test("getDecisionSettings reads the enabled flag for the requested owner and context") {
-        MockWebServer().use { server ->
-            server.start()
-            server.enqueue(MockResponse(body = """{"enabled":true}"""))
-            val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
+    listOf(
+        "{}" to null,
+        """{"enabled":false}""" to false,
+        """{"enabled":true}""" to true
+    ).forEach { (body, enabled) ->
+        test("getDecisionSettings returns enabled=$enabled for $body") {
+            MockWebServer().use { server ->
+                server.start()
+                server.enqueue(MockResponse(body = body))
+                val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
 
-            client.getDecisionSettings("owner-id", "config").test().assertResult(DecisionSettings(true))
+                client.getDecisionSettings("owner-id", "config").test().assertResult(DecisionSettings(enabled))
 
-            val request = server.takeRequest()
-            assertEquals("GET", request.method)
-            assertEquals(path, request.target)
+                val request = server.takeRequest()
+                assertEquals("GET", request.method)
+                assertEquals(path, request.target)
+            }
         }
-    }
 
-    test("setDecisionSettings sends an explicit false to disable policy decisions") {
-        MockWebServer().use { server ->
-            server.start()
-            server.enqueue(MockResponse(body = """{"enabled":false}"""))
-            val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
+        test("setDecisionSettings sends false and returns enabled=$enabled for $body") {
+            MockWebServer().use { server ->
+                server.start()
+                server.enqueue(MockResponse(body = body))
+                val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
 
-            client.setDecisionSettings("owner-id", "config", PatchDecisionSettingsRequest(false))
-                .test().assertResult(DecisionSettings(false))
+                client.setDecisionSettings("owner-id", "config", PatchDecisionSettingsRequest(false))
+                    .test().assertResult(DecisionSettings(enabled))
 
-            val request = server.takeRequest()
-            assertEquals("PATCH", request.method)
-            assertEquals(path, request.target)
-            val expectedBody = JsonParser.parseString("""{"enabled":false}""")
-            assertEquals(expectedBody, JsonParser.parseString(requireNotNull(request.body).utf8()))
+                val request = server.takeRequest()
+                assertEquals("PATCH", request.method)
+                assertEquals(path, request.target)
+                val expectedBody = JsonParser.parseString("""{"enabled":false}""")
+                assertEquals(expectedBody, JsonParser.parseString(requireNotNull(request.body).utf8()))
+            }
         }
     }
 

@@ -8,9 +8,11 @@ import com.google.gson.JsonParser
 import io.reactivex.rxjava3.core.Observable
 import io.reactivex.rxjava3.observers.TestObserver
 import java.io.IOException
+import java.io.InterruptedIOException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit.MILLISECONDS
 import java.util.concurrent.TimeUnit.SECONDS
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -21,6 +23,7 @@ import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
+import okhttp3.Call
 import okhttp3.Headers.Companion.headersOf
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -31,6 +34,7 @@ import okhttp3.tls.HeldCertificate
 import okio.BufferedSink
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.spekframework.spek2.Spek
@@ -138,6 +142,31 @@ object AsyncRequestEncodingSpec : Spek({
         }
     }
 
+    test("the async V2 transport stops before the next interceptor when encoding cancels the call") {
+        lateinit var call: Call
+        val body = object : RequestBody() {
+            override fun contentType() = "application/json".toMediaType()
+
+            override fun writeTo(sink: BufferedSink) {
+                sink.writeUtf8("{}")
+                call.cancel()
+            }
+        }
+        val transport = OkHttpClient.Builder()
+            .addInterceptor { error("A canceled call must not proceed after encoding") }
+            .build()
+        MockWebServer().use { server ->
+            server.start()
+            val api = CircleCIAPIClient.async("test-token", server.url("/api/").toString(), transport)
+            val request = Request.Builder().url(server.url("/api/v2/pipeline/continue")).post(body).build()
+            call = api.okHttpV2.newCall(request)
+
+            val error = assertThrows(IOException::class.java) { call.execute().close() }
+            assertEquals("Canceled", error.message)
+            assertEquals(0, server.requestCount)
+        }
+    }
+
     test("a V2 JSON encoding failure reaches the subscriber as an IOException") {
         val failure = IllegalStateException("Cannot read pipeline parameters")
         val parameters = object : Map<String, Any> by mapOf("deploy" to true) {
@@ -203,6 +232,33 @@ object AsyncRequestEncodingSpec : Spek({
                     held.dispose()
                 }
             }
+        }
+    }
+
+    test("a stalled JSON encoder times out and releases the host slot before encoding resumes") {
+        val transport = OkHttpClient.Builder()
+            .dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 1 })
+            .callTimeout(500, MILLISECONDS)
+            .build()
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse(body = """{"message":"Pipeline continued"}"""))
+            val client = CircleCIAPIClient.async("test-token", server.url("/api/").toString(), transport).clientV2()
+            val encoding = PausedEncoding()
+            val subscriber = client.continuePipeline(encoding.request).test()
+            try {
+                encoding.awaitStart()
+                val next = client.continuePipeline(PausedEncoding().apply { release() }.request).test()
+                assertTrue(subscriber.await(3, SECONDS))
+                subscriber.assertFailure(InterruptedIOException::class.java)
+                next.awaitDone(5, SECONDS).assertResult(MessageResponse("Pipeline continued"))
+                assertContinuationRequest(server)
+            } finally {
+                encoding.release()
+            }
+            encoding.awaitResume()
+            assertNull(server.takeRequest(250, MILLISECONDS))
+            subscriber.assertFailure(InterruptedIOException::class.java)
         }
     }
 
@@ -291,11 +347,13 @@ object AsyncRequestEncodingSpec : Spek({
 private class PausedEncoding {
     private val started = CountDownLatch(1)
     private val released = CompletableFuture<Unit>()
+    private val resumed = CountDownLatch(1)
     val parameters: Map<String, Any> = object : Map<String, Any> by mapOf("deploy" to true) {
         override val entries: Set<Map.Entry<String, Any>>
             get() {
                 started.countDown()
                 released.join()
+                resumed.countDown()
                 return mapOf("deploy" to true).entries
             }
     }
@@ -304,6 +362,8 @@ private class PausedEncoding {
     val hasStarted: Boolean get() = started.count == 0L
 
     fun awaitStart() = assertTrue(started.await(5, SECONDS), "Gson should start encoding the parameters")
+
+    fun awaitResume() = assertTrue(resumed.await(5, SECONDS), "Gson should resume encoding the parameters")
 
     fun release() {
         released.complete(Unit)

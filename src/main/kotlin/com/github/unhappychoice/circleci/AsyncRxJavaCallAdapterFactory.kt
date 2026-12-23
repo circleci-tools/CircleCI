@@ -4,15 +4,15 @@ import io.reactivex.rxjava3.core.Completable
 import io.reactivex.rxjava3.core.CompletableObserver
 import io.reactivex.rxjava3.core.Observable
 import io.reactivex.rxjava3.core.Observer
-import io.reactivex.rxjava3.schedulers.Schedulers
 import retrofit2.Call
 import retrofit2.CallAdapter
 import retrofit2.Retrofit
 import retrofit2.adapter.rxjava3.RxJava3CallAdapterFactory
 import java.lang.reflect.Type
 
-internal class AsyncRxJavaCallAdapterFactory : CallAdapter.Factory() {
+internal class AsyncRxJavaCallAdapterFactory(maxPendingCalls: Int) : CallAdapter.Factory() {
   private val delegate = RxJava3CallAdapterFactory.create()
+  private val preparation = AsyncRequestPreparation(maxPendingCalls)
 
   override fun get(returnType: Type, annotations: Array<Annotation>, retrofit: Retrofit): CallAdapter<*, *>? =
     delegate.get(returnType, annotations, retrofit)?.let(::scheduleCall)
@@ -22,21 +22,15 @@ internal class AsyncRxJavaCallAdapterFactory : CallAdapter.Factory() {
       override fun responseType(): Type = adapter.responseType()
 
       override fun adapt(call: Call<T>): Any {
-        val scheduler = Schedulers.io()
-        // Retrofit cancellation can wait for request body encoding to release the call lock.
         return when (val source = adapter.adapt(call)) {
           is Observable<*> -> AsyncObservable(Observable.defer {
             val pollingStopped = pollStopCondition.get()
             val request = if (pollingStopped == null) source else Observable.unsafeCreate { observer ->
               withPollStopCondition(pollingStopped) { source.subscribe(observer) }
             }
-            // Retrofit emits at most one value. Schedule the result only once it is ready.
-            request.unsubscribeOn(scheduler).subscribeOn(scheduler)
-              .singleElement().observeOn(scheduler).toObservable()
+            preparation.prepare(request)
           })
-          is Completable -> AsyncCompletable(
-            source.unsubscribeOn(scheduler).subscribeOn(scheduler).observeOn(scheduler),
-          )
+          is Completable -> AsyncCompletable(preparation.prepare(source))
           else -> error("Unsupported async RxJava return type")
         }
       }

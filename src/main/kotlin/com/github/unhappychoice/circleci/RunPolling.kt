@@ -12,10 +12,16 @@ import kotlin.time.Duration
 /**
  * Polls [CircleCIAPIClientV3.getRun] on subscription until the phase is `ended`.
  * The first poll is scheduled on subscription, with [pollInterval] between subsequent polls.
+ * Synchronous run and workflow polls share eight workers and 256 pending slots across clients.
+ * A full queue emits a [java.util.concurrent.RejectedExecutionException]. Under saturation,
+ * the subscribing thread may run poll admission and deliver the rejection inline.
+ * If all 528 shared poll notification slots are reserved, a new wait emits the same error
+ * on the subscribing thread before the first poll.
  * Both durations must be positive and finite. [timeout] includes queueing and requests.
  * A timeout emits a [java.util.concurrent.TimeoutException]. Request errors, including HTTP 429,
  * are forwarded immediately if they arrive before the deadline. Disposing stops polling.
- * A response with a missing, null, or blank phase emits an [IllegalStateException].
+ * Each response must have a non-blank ID matching the requested ID or the wait emits an [IllegalStateException].
+ * Missing or null data or attributes, or a missing, null, or blank phase, emit an [IllegalStateException].
  * Later reruns may change the observed outcome.
  * The terminal notification (success, error, or timeout) is delivered off the request scheduler,
  * so a blocking subscriber callback cannot hold a poll worker after its request has completed.
@@ -23,8 +29,8 @@ import kotlin.time.Duration
 fun CircleCIAPIClientV3.waitForRun(id: String, pollInterval: Duration, timeout: Duration): Single<RunResponse> =
     waitForRun(
         id, pollInterval, timeout,
-        Schedulers.io(),
-        pollTimerScheduler, timeoutScheduler = Schedulers.io(), notifyScheduler = Schedulers.io(),
+        pollAdmissionScheduler,
+        pollTimerScheduler, timeoutScheduler = Schedulers.io(), notifyScheduler = null,
         nanoTime = System::nanoTime
     )
 
@@ -35,14 +41,17 @@ internal fun CircleCIAPIClientV3.waitForRun(
     requestScheduler: Scheduler,
     timerScheduler: Scheduler,
     timeoutScheduler: Scheduler = requestScheduler,
-    notifyScheduler: Scheduler = requestScheduler,
+    notifyScheduler: Scheduler? = requestScheduler,
     nanoTime: () -> Long = { timerScheduler.now(NANOSECONDS) }
 ): Single<RunResponse> = pollUntilTerminal(
     pollInterval, timeout, requestScheduler, timerScheduler, timeoutScheduler, notifyScheduler, nanoTime,
     timeoutError = { TimeoutException("Run $id did not end within $timeout") },
     request = { pollingStopped -> RunPollContext.wrap(id, pollingStopped, ::getRun) }
 ) { response ->
-    val phase: String? = response.data.attributes.phase
+    // Gson can leave non-null properties null when fields are absent or explicitly null.
+    val data: RunResponse.Data? = response.data
+    checkPollingId("Run", id, data?.id)
+    val phase = data?.attributes?.phase
     check(!phase.isNullOrBlank()) { "Run $id response must contain a non-blank phase" }
     phase == "ended"
 }
@@ -61,8 +70,6 @@ internal class AsyncV3Client(private val delegate: CircleCIAPIClientV3) : Circle
 internal class SynchronousV3Client(private val delegate: CircleCIAPIClientV3) : CircleCIAPIClientV3 by delegate {
     override fun getRun(id: String): Observable<RunResponse> = Observable.defer {
         val pollingStopped = RunPollContext.stopConditionFor(id) ?: return@defer delegate.getRun(id)
-        Observable.defer {
-            if (pollingStopped()) Observable.never() else delegate.getRun(id)
-        }.subscribeOn(synchronousPollScheduler)
+        synchronousPoll(pollingStopped) { delegate.getRun(id) }
     }
 }

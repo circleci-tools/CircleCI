@@ -196,14 +196,11 @@ object CircleCIAPIClientV2Spec : Spek({
                 val response = subscriber.values().first()
                 assertNotNull(response.orgId)
                 assertNotNull(response.projectId)
-                assertNotNull(response.projectData)
-                expectNotNull(response.projectData)
-                assertTrue(response.projectWorkflowData.isNotEmpty())
-                expectNotNull(response.projectWorkflowData.first())
-                assertTrue(response.projectWorkflowBranchData.isNotEmpty())
-                expectNotNull(response.projectWorkflowBranchData.first())
-                assertTrue(response.allBranches.isNotEmpty())
-                assertTrue(response.allWorkflows.isNotEmpty())
+                expectNotNull(requireNotNull(response.projectData))
+                expectNotNull(requireNotNull(response.projectWorkflowData).first())
+                expectNotNull(requireNotNull(response.projectWorkflowBranchData).first())
+                assertFalse(response.allBranches.isNullOrEmpty())
+                assertFalse(response.allWorkflows.isNullOrEmpty())
             }
 
             test("#getProjectWorkflowJobMetrics() should return response") {
@@ -214,6 +211,19 @@ object CircleCIAPIClientV2Spec : Spek({
                 assertTrue(response.items.isNotEmpty())
                 assertNotNull(response.nextPageToken)
                 expectNotNull(response.items.first())
+            }
+
+            test("a custom client delegates a null job name to the original metrics method") {
+                val metrics = client.getProjectWorkflowJobMetrics(projectSlug, "workflow").blockingSingle()
+
+                client.getProjectWorkflowJobMetrics(projectSlug, "workflow", jobName = null).test()
+                    .assertResult(metrics)
+            }
+
+            test("a custom client emits an unsupported error for a job name filter") {
+                client.getProjectWorkflowJobMetrics(projectSlug, "workflow", jobName = "lint").test()
+                    .assertFailure(UnsupportedOperationException::class.java)
+                    .assertError { it.message == "This client does not support filtering job metrics by job name" }
             }
 
             test("#getProjectWorkflowMetrics() should return response") {
@@ -465,7 +475,7 @@ object CircleCIAPIClientV2Spec : Spek({
         // Usage endpoints (2)
         group("Usage") {
             test("#createUsageExport() should return response") {
-                val request = CreateUsageExportRequest("start", "end")
+                val request = CreateUsageExportRequest("2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z")
                 val subscriber = client.createUsageExport("org-id", request).test()
                 assertTrue(subscriber.isFinished())
 
@@ -495,7 +505,7 @@ object CircleCIAPIClientV2Spec : Spek({
                 assertTrue(subscriber.isFinished())
 
                 val response = subscriber.values().first()
-                assertEquals("PASS", response.single().decision.status)
+                assertEquals("PASS", response.single().decision?.status)
             }
 
             test("#makeDecision() should return response") {
@@ -530,7 +540,7 @@ object CircleCIAPIClientV2Spec : Spek({
                 val log = subscriber.values().first()
                 assertNotNull(log.id)
                 assertNotNull(log.createdAt)
-                assertEquals("PASS", log.decision.status)
+                assertEquals("PASS", log.decision?.status)
                 assertNotNull(log.metadata)
                 assertNotNull(log.policies)
                 assertNotNull(log.timeTakenMs)
@@ -759,6 +769,24 @@ object CircleCIAPIClientV2Spec : Spek({
                 assertTrue(response.items!!.isNotEmpty())
                 assertNotNull(response.nextPageToken)
                 expectNotNull(response.items.first())
+            }
+
+            test("a first-page-only client preserves the digest and results for null project tokens") {
+                val keys = client.getProjectCheckoutKeys(projectSlug, "sha256").blockingSingle()
+                val variables = client.getProjectEnvironmentVariables(projectSlug).blockingSingle()
+
+                client.getProjectCheckoutKeys(projectSlug, "sha256", null).test().assertResult(keys)
+                client.getProjectEnvironmentVariables(projectSlug, null).test().assertResult(variables)
+            }
+
+            test("a first-page-only client rejects project continuation tokens") {
+                val keys = client.getProjectCheckoutKeys(projectSlug, "sha256").blockingSingle()
+                val variables = client.getProjectEnvironmentVariables(projectSlug).blockingSingle()
+
+                client.getProjectCheckoutKeys(projectSlug, "sha256", keys.nextPageToken).test()
+                    .assertFailure(UnsupportedOperationException::class.java)
+                client.getProjectEnvironmentVariables(projectSlug, variables.nextPageToken).test()
+                    .assertFailure(UnsupportedOperationException::class.java)
             }
 
             test("#createProjectCheckoutKey() should return response") {
@@ -1281,7 +1309,7 @@ private fun expectNotNull(actor: Actor) {
 private fun expectNotNull(trigger: Trigger) {
     assertNotNull(trigger.id)
     assertNotNull(trigger.eventName)
-    assertNotNull(trigger.eventSource.provider)
+    assertNotNull(trigger.eventSource?.provider)
 }
 
 // Webhook types

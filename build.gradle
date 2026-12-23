@@ -136,17 +136,27 @@ test {
     }
 }
 
+def streamingResponseTest = tasks.register('streamingResponseTest', JavaExec) {
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.unhappychoice.circleci.StreamingResponseTestKt'
+    maxHeapSize = '32m'
+}
+
+check.dependsOn streamingResponseTest
+
 jacoco {
     toolVersion = '0.8.16'
 }
 
+// These interfaces' DefaultImpls classes contain compiler-generated compatibility forwarders.
+def jacocoClasses = sourceSets.main.output.classesDirs.asFileTree.matching {
+    exclude 'com/github/unhappychoice/circleci/CircleCIAPIClientV2$DefaultImpls.class'
+    exclude 'com/github/unhappychoice/circleci/CircleCIAPIClientV3$DefaultImpls.class'
+}
+
 jacocoTestReport {
     dependsOn test
-    // These interfaces' DefaultImpls classes contain compiler-generated compatibility forwarders.
-    classDirectories.setFrom(sourceSets.main.output.classesDirs.asFileTree.matching {
-        exclude 'com/github/unhappychoice/circleci/CircleCIAPIClientV2$DefaultImpls.class'
-        exclude 'com/github/unhappychoice/circleci/CircleCIAPIClientV3$DefaultImpls.class'
-    })
+    classDirectories.setFrom(jacocoClasses)
     reports {
         xml {
             required = true
@@ -159,11 +169,7 @@ jacocoTestReport {
 
 jacocoTestCoverageVerification {
     dependsOn test
-    // Keep the same exclusions as jacocoTestReport so the verified coverage matches the reported coverage.
-    classDirectories.setFrom(sourceSets.main.output.classesDirs.asFileTree.matching {
-        exclude 'com/github/unhappychoice/circleci/CircleCIAPIClientV2$DefaultImpls.class'
-        exclude 'com/github/unhappychoice/circleci/CircleCIAPIClientV3$DefaultImpls.class'
-    })
+    classDirectories.setFrom(jacocoClasses)
     violationRules {
         rule {
             limit {

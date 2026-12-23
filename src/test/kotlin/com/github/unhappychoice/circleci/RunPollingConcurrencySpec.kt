@@ -3,6 +3,7 @@ package com.github.unhappychoice.circleci
 import com.github.unhappychoice.circleci.v3.response.RunResponse
 import io.reactivex.rxjava3.core.Observable
 import io.reactivex.rxjava3.core.Scheduler
+import io.reactivex.rxjava3.disposables.CompositeDisposable
 import io.reactivex.rxjava3.plugins.RxJavaPlugins
 import io.reactivex.rxjava3.schedulers.Schedulers
 import io.reactivex.rxjava3.schedulers.TestScheduler
@@ -16,6 +17,7 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.spekframework.spek2.Spek
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit.MILLISECONDS
 import java.util.concurrent.TimeUnit.SECONDS
 import java.util.concurrent.TimeoutException
@@ -75,6 +77,14 @@ object RunPollingConcurrencySpec : Spek({
         }
     }
 
+    test("forwarding outside a poll keeps the requested I/O scheduler") {
+        forwardRunPoll("snapshot", Schedulers.io()) {
+            assertTrue(Thread.currentThread().name.startsWith("RxCachedThreadScheduler-"))
+            assertNull(RunPollContext.stopConditionFor("snapshot"))
+            Observable.empty()
+        }.test().awaitDone(5, SECONDS).assertResult()
+    }
+
     test("forwarding can resolve a poll by ID identity after a scheduler switch") {
         val id = "run-id"
         val subscriptions = TestScheduler()
@@ -106,7 +116,7 @@ object RunPollingConcurrencySpec : Spek({
                 server.dispatcher = object : Dispatcher() {
                     override fun dispatch(request: RecordedRequest): MockResponse {
                         repeatedPolls.getValue(request.target).countDown()
-                        return queuedRun()
+                        return queuedRun(request.target.substringAfterLast('/'))
                     }
                 }
                 server.start()
@@ -137,7 +147,7 @@ object RunPollingConcurrencySpec : Spek({
                             heldTargets.first() -> releaseFirst.await(15, SECONDS)
                             in heldTargets -> releaseOthers.await(15, SECONDS)
                         }
-                        return endedRun()
+                        return endedRun(request.target.substringAfterLast('/'))
                     }
                 }
                 server.start()
@@ -210,6 +220,85 @@ object RunPollingConcurrencySpec : Spek({
         }
     }
 
+    test("run and workflow polls share a bounded queue and release cancelled and expired slots") {
+        val releaseFirst = CountDownLatch(1)
+        val releaseOthers = CountDownLatch(1)
+        MockWebServer().use { server ->
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    when {
+                        request.target == "/api/v3/runs/held-0" -> releaseFirst.await(15, SECONDS)
+                        request.target.startsWith("/api/v3/runs/held-") -> releaseOthers.await(15, SECONDS)
+                        request.target.startsWith("/api/v2/workflow/") ->
+                            return MockResponse(body = """{"id":"next","status":"success"}""")
+                    }
+                    return endedRun(request.target.substringAfterLast('/'))
+                }
+            }
+            server.start()
+            val baseUrl = server.url("/api/").toString()
+            val runs = CircleCIAPIClient("test-token", baseUrl).clientV3()
+            val workflows = CircleCIAPIClient("test-token", baseUrl).clientV2()
+            val held = List(SYNCHRONOUS_POLL_LIMIT) { runs.waitForRun("held-$it", 1.minutes, 1.minutes).test() }
+            val timers = TestScheduler()
+            val requests = Schedulers.trampoline()
+            val queued = CompositeDisposable()
+            val disposal = TestScheduler()
+            fun runPoll(id: String) = runs.waitForRun(id, 1.minutes, 1.minutes, requests, timers).test().also(queued::add)
+            fun workflow(id: String) = workflows.waitForWorkflow(id, 1.minutes, 1.minutes, requests, timers).test().also(queued::add)
+            try {
+                repeat(held.size) { assertTrue(server.takeRequest(5, SECONDS) != null) }
+                val disposed = runs.waitForRun("disposed", 1.minutes, 1.minutes, requests, timers, disposal).test()
+                queued.add(disposed)
+                val expired = workflows.waitForWorkflow("expired", 1.minutes, 1.seconds, requests, timers).test()
+                queued.add(expired)
+                val pending = List(PENDING_POLL_LIMIT - 2) { if (it % 2 == 0) runPoll("run-$it") else workflow("wf-$it") }
+                pending.forEach { it.assertEmpty() }
+                assertAdmissionWorkerRetries(runs.waitForRun("retry", 1.minutes, 1.minutes))
+                assertBlockingRetries(runs.waitForRun("retry", 1.minutes, 1.minutes))
+                assertBlockingRetries(workflows.waitForWorkflow("retry", 1.minutes, 1.minutes))
+                assertBoundedRejections(polling = true) {
+                    if (it % 2 == 0) runs.waitForRun("burst-$it", 1.minutes, 1.minutes)
+                    else workflows.waitForWorkflow("burst-$it", 1.minutes, 1.minutes)
+                }
+                val forwarded = object : CircleCIAPIClientV3 by runs {
+                    override fun getRun(id: String) =
+                        forwardRunPoll(id, Schedulers.io()) { runs.getRun(String(id.toCharArray())) }
+                }
+                assertBlockingRetries(forwarded.waitForRun("retry", 1.minutes, 1.minutes))
+                assertBoundedRejections(polling = true, forwarded = true) {
+                    forwarded.waitForRun("forwarded-$it", 1.minutes, 1.minutes)
+                }
+                runPoll("excess").awaitDone(5, SECONDS).assertFailure(RejectedExecutionException::class.java)
+                workflow("excess").awaitDone(5, SECONDS).assertFailure(RejectedExecutionException::class.java)
+                CircleCIAPIClient.async("test-token", baseUrl).clientV3().waitForRun("async", 1.minutes, 5.seconds)
+                    .test().awaitDone(5, SECONDS).assertComplete()
+                assertEquals("/api/v3/runs/async", server.takeRequest(5, SECONDS)?.target)
+
+                disposed.dispose()
+                val next = workflow("next").assertEmpty()
+                runPoll("still-full").awaitDone(5, SECONDS).assertFailure(RejectedExecutionException::class.java)
+                timers.advanceTimeBy(1, SECONDS)
+                expired.assertFailure(TimeoutException::class.java)
+                val replacement = runPoll("replacement").assertEmpty()
+                workflow("full-again").awaitDone(5, SECONDS).assertFailure(RejectedExecutionException::class.java)
+
+                pending.forEach { it.dispose() }
+                replacement.dispose()
+                releaseFirst.countDown()
+                next.awaitDone(5, SECONDS).assertComplete()
+                assertEquals("/api/v2/workflow/next", server.takeRequest(5, SECONDS)?.target)
+                assertNull(server.takeRequest(200, MILLISECONDS))
+            } finally {
+                queued.dispose()
+                disposal.triggerActions()
+                releaseFirst.countDown()
+                releaseOthers.countDown()
+                held.forEach { it.awaitDone(5, SECONDS).dispose() }
+            }
+        }
+    }
+
     test("an independent getRun with an equal ID stays synchronous while all poll slots are occupied") {
         val releasePolls = CountDownLatch(1)
         val heldTargets = (0 until SYNCHRONOUS_POLL_LIMIT).map { "/api/v3/runs/held-$it" }
@@ -217,7 +306,7 @@ object RunPollingConcurrencySpec : Spek({
             server.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
                     if (request.target in heldTargets) releasePolls.await(15, SECONDS)
-                    return endedRun()
+                    return endedRun(request.target.substringAfterLast('/'))
                 }
             }
             server.start()
@@ -262,12 +351,23 @@ object RunPollingConcurrencySpec : Spek({
         }
     }
 
+    test("poll notifications reserve bounded capacity before polling") {
+        MockWebServer().use { server ->
+            repeat(32) { server.enqueue(endedRun()) }
+            server.start()
+            val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV3()
+            assertBoundedNotifications(pollNotifications, server, 32) {
+                client.waitForRun("run-id", 1.minutes, 1.minutes).map { "ok" }.toObservable()
+            }
+        }
+    }
+
     test("a blocked success callback leaves a poll worker free for another wait") {
         val calledBack = CountDownLatch(SYNCHRONOUS_POLL_LIMIT)
         val releaseCallback = CountDownLatch(1)
         MockWebServer().use { server ->
             server.dispatcher = object : Dispatcher() {
-                override fun dispatch(request: RecordedRequest) = endedRun()
+                override fun dispatch(request: RecordedRequest) = endedRun(request.target.substringAfterLast('/'))
             }
             server.start()
             val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV3()
@@ -303,7 +403,7 @@ object RunPollingConcurrencySpec : Spek({
         MockWebServer().use { server ->
             server.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest) =
-                    if (request.target == "/api/v3/runs/other") endedRun() else MockResponse(code = 500)
+                    if (request.target == "/api/v3/runs/other") endedRun(request.target.substringAfterLast('/')) else MockResponse(code = 500)
             }
             server.start()
             val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV3()
@@ -403,9 +503,9 @@ object RunPollingConcurrencySpec : Spek({
     test("a blocked synchronous repeat request leaves another wait's deadline free to fire") {
         MockWebServer().use { server ->
             server.start()
-            server.enqueue(queuedRun())
+            server.enqueue(queuedRun("slow"))
             server.enqueue(MockResponse.Builder().onResponseStart(SocketEffect.Stall).build())
-            server.enqueue(queuedRun())
+            server.enqueue(queuedRun("other"))
             val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV3()
             val slow = client.waitForRun("slow", 10.milliseconds, 1.minutes).test()
 
@@ -441,6 +541,6 @@ private fun switchSubscriptionThread(delegate: CircleCIAPIClientV3, scheduler: S
             Observable.defer { delegate.getRun(id) }.subscribeOn(scheduler)
     }
 
-private fun queuedRun() = MockResponse(body = """{"data":{"id":"run-id","attributes":{"phase":"queued"}}}""")
+private fun queuedRun(id: String = "run-id") = MockResponse(body = """{"data":{"id":"$id","attributes":{"phase":"queued"}}}""")
 
-private fun endedRun() = MockResponse(body = """{"data":{"id":"run-id","attributes":{"phase":"ended"}}}""")
+private fun endedRun(id: String = "run-id") = MockResponse(body = """{"data":{"id":"$id","attributes":{"phase":"ended"}}}""")

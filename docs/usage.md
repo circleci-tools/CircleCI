@@ -21,6 +21,31 @@ for the specified instance.
 Request bodies live under `v1/request`, `v2/request`, and `v3/request`; responses live
 under the matching `v1/response`, `v2/response`, and `v3/response` packages.
 
+### Client configuration on master
+
+Pass configuration directly to the constructor or factory. The application
+reads `CIRCLECI_TOKEN` and `CIRCLECI_SERVER_URL` in the README examples.
+The library does not read them automatically.
+
+- `token` (`String`, required) — use a personal API token for the target Cloud
+  or Server instance.
+- `instanceUrl` (`String`, required for Server) — pass an HTTPS origin such as
+  `https://ci.example.com:8443`. The Server factories append the API path
+  and return a V2 client directly. On Cloud, call `clientV2()` to get that client.
+- `maxPendingCalls` (`Int`, default `256`) — available on `async` and
+  `serverAsync` only. The limit applies separately to subscriptions waiting
+  for request preparation and prepared calls waiting to start HTTP requests.
+  Set it to zero to disable waiting at both stages. Negative values are invalid.
+  See [AsyncCallOverloadException](troubleshooting.md#why-do-i-get-asynccalloverloadexception).
+- `artifactDownloadTimeout` (`java.time.Duration`, default five minutes) —
+  applies to [artifact downloads](#downloading-artifacts), including redirects
+  and body reads. Each API request keeps its own 30-second timeout.
+  See [valid timeout values](troubleshooting.md#why-does-the-client-reject-my-artifact-download-timeout).
+- `privateArtifactOrigins` (`Set<String>`, default empty) — HTTPS origins
+  allowed to resolve to private addresses during artifact downloads. Each
+  destination must match by scheme, host, and port. The Server instance
+  itself is already allowed. Adding an origin does not grant it the API token.
+
 ## V2 (`clientV2()`)
 
 `CircleCIAPIClientV2.kt` groups its methods with comments by resource. Each group maps to
@@ -53,6 +78,25 @@ overload with `pageToken = null` to fetch the first page. Pass the response's
 `nextPageToken` to that overload to fetch the next page when a token is present.
 For `getOrganizationGroups(orgId, pageToken, limit)`, the annotated declaration
 is on `CircleCIAPIClientV2Service` itself.
+
+### Waiting for a V2 workflow on master
+
+Use `getWorkflowById(workflowId)` for a single snapshot. To wait for a workflow
+to finish on Cloud or Server, import `com.github.unhappychoice.circleci.waitForWorkflow`
+and call `client.waitForWorkflow(workflowId, pollInterval, timeout)` on the V2 client.
+Both durations must be positive, finite `kotlin.time.Duration` values.
+
+The returned `Single<Workflow>` emits the first snapshot with status `success`,
+`failed`, `canceled`, `error`, `unauthorized`, or `not_run`. Check
+`workflow.status == "success"` before starting a dependent step. Other nonblank
+statuses, including `failing` and `on_hold`, keep the wait active. A missing,
+null, or blank status causes an `IllegalStateException`.
+
+Subscribing schedules the first lookup immediately. Each subsequent lookup
+starts after the previous request completes and `pollInterval` elapses.
+The overall `timeout` includes queueing and HTTP requests. Expiry signals a
+`TimeoutException`. Request errors end the wait without a retry. Disposing
+the subscription stops polling without canceling the workflow.
 
 ### V2 pipeline numbers on master
 
@@ -166,10 +210,31 @@ service that deduplicates retries.
 `listOrganizationProjects` and `listFollowedProjects` to discover projects,
 `triggerRun` to start a run, and `getRun` to read its status. Use
 `listProjectRuns` for a project's runs or `listMyRuns` for the authenticated
-user's runs. The
-[`waitForRun`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/RunPolling.kt)
-extension polls `getRun` until a run ends; see the README's "CircleCI Cloud API v3"
-section for its polling and concurrency behavior.
+user's runs.
+
+### Waiting for a V3 run on master
+
+Import [`com.github.unhappychoice.circleci.waitForRun`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/RunPolling.kt)
+and call `v3.waitForRun(id, pollInterval, timeout)` with the run ID from
+`triggerRun` (`created.data.id`). Both durations must be positive, finite
+`kotlin.time.Duration` values.
+
+The returned `Single<RunResponse>` emits the first response whose
+`data.attributes.phase` is `ended`. An earlier response can already have a
+`currentOutcome` that changes before the run ends. Check
+`response.data.attributes.currentOutcome == "succeeded"` on the emitted
+response before starting a dependent step. A missing, null, or blank phase
+causes an `IllegalStateException`.
+
+Subscribing schedules the first `getRun` immediately. Each subsequent poll
+starts `pollInterval` after the previous request completes. The overall
+`timeout` includes queueing and HTTP requests. Expiry signals a
+`TimeoutException`. Disposing the subscription stops polling without
+canceling the run.
+
+Request errors, including HTTP 404 and 429, end the wait without a retry.
+See the [README example](https://github.com/circleci-tools/CircleCI/blob/master/README.md#circleci-cloud-api-v3)
+for how to retry an initial 404 while a newly triggered run becomes visible.
 
 ### Discover projects and list their runs
 
@@ -302,10 +367,10 @@ at the call site.
 ## Downloading artifacts
 
 On master, list artifact metadata with the V2 client, then pass an `Artifact`
-to [`CircleCIAPIClient.downloadArtifact`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/CircleCIAPIClient.kt)
-for CircleCI Cloud. For CircleCI Server, use the
-[`CircleCIServerClient`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/CircleCIServerClient.kt)
-returned by `server()` or `serverAsync()` for both listing and downloading.
+to [`CircleCIArtifactClient.downloadArtifact`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/CircleCIArtifactClient.kt).
+Use the `CircleCIAPIClient` facade for Cloud downloads. On Server, the
+`CircleCIServerClient` returned by `server()` or `serverAsync()` supports both
+listing and downloading.
 
 `downloadArtifact` returns a `Single` that emits the callback's result. Read or
 copy the stream inside the callback because the client closes it when the

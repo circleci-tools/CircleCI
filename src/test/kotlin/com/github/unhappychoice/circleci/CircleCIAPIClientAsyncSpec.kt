@@ -275,6 +275,50 @@ object CircleCIAPIClientAsyncSpec : Spek({
     }
   }
 
+  test("blocked HTTP overload callbacks leave the dispatcher and preparation scheduler free") {
+    withSerialIo { io ->
+      MockWebServer().use { server ->
+        server.start()
+        val transport = OkHttpClient.Builder()
+          .dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 1 })
+          .build()
+        val client = CircleCIAPIClient.async(
+          "test-token", server.url("/api/").toString(), transport, maxPendingCalls = 0,
+        ).clientV2()
+        val release = CountDownLatch(1)
+        val started = CountDownLatch(5)
+        val active = client.getMe().test()
+        try {
+          assertEquals("/api/v2/me", server.takeRequest(5, SECONDS)?.target)
+          val blocked = List(5) {
+            client.getMe().doOnError {
+              started.countDown()
+              check(release.await(15, SECONDS))
+            }.test()
+          }
+          assertTrue(started.await(5, SECONDS))
+          val queued = client.getMe().test()
+          awaitIo(io)
+          queued.assertEmpty()
+          client.getMe().test().awaitDone(5, SECONDS).assertFailure(AsyncCallOverloadException::class.java)
+          server.enqueue(MockResponse(body = USER_JSON))
+          active.awaitDone(5, SECONDS).assertComplete().assertNoErrors()
+          assertEquals(1, server.requestCount)
+
+          release.countDown()
+          (blocked + queued).forEach {
+            it.awaitDone(5, SECONDS).assertFailure(AsyncCallOverloadException::class.java)
+          }
+        } finally {
+          release.countDown()
+          active.dispose()
+          server.enqueue(MockResponse(code = 500))
+          awaitIo(io)
+        }
+      }
+    }
+  }
+
   test("calls awaiting HTTP admission do not reserve notification workers") {
     withSerialIo { io ->
       val dedicatedWorkers = AtomicInteger()
@@ -544,6 +588,20 @@ object CircleCIAPIClientAsyncSpec : Spek({
           subscriptions.dispose()
           cancellation.triggerActions()
         }
+      }
+    }
+  }
+
+  test("successful responses drain in order after the bounded notification queue fills") {
+    MockWebServer().use { server ->
+      server.start()
+      repeat(100) { server.enqueue(MockResponse(body = USER_JSON)) }
+      val api = CircleCIAPIClient.async("test-token", server.url("/api/").toString()).clientV2()
+      assertBoundedNotifications(apiNotifications, server, 100) {
+        val events = mutableListOf<String>()
+        api.getMe().doOnNext { events.add("next") }
+          .doOnComplete { assertEquals(listOf("next"), events) }
+          .map { "ok" }
       }
     }
   }

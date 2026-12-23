@@ -1,37 +1,29 @@
 package com.github.unhappychoice.circleci.v2.response
 
-import com.google.gson.JsonDeserializationContext
-import com.google.gson.JsonDeserializer
-import com.google.gson.JsonElement
 import com.google.gson.JsonParseException
 import com.google.gson.annotations.JsonAdapter
-import java.lang.reflect.Type
+import com.google.gson.stream.JsonReader
+import com.google.gson.stream.JsonWriter
 
-@JsonAdapter(ContextEnvironmentVariableUpdateResultDeserializer::class)
+@JsonAdapter(ResultAdapterFactory::class)
 sealed class ContextEnvironmentVariableUpdateResult {
     data class Metadata(val environmentVariable: EnvironmentVariable) : ContextEnvironmentVariableUpdateResult()
 
     data class Acknowledgment(val message: String) : ContextEnvironmentVariableUpdateResult()
 }
 
-internal class ContextEnvironmentVariableUpdateResultDeserializer :
-    JsonDeserializer<ContextEnvironmentVariableUpdateResult> {
-    override fun deserialize(
-        json: JsonElement,
-        type: Type,
-        context: JsonDeserializationContext
-    ): ContextEnvironmentVariableUpdateResult {
-        val body = json.takeIf { it.isJsonObject }?.asJsonObject
-            ?: throw JsonParseException("Expected a context environment variable update object")
-        if (listOf("variable", "created_at", "updated_at", "context_id").all { body.get(it).isStringValue() }) {
-            return ContextEnvironmentVariableUpdateResult.Metadata(
-                context.deserialize(body, EnvironmentVariable::class.java)
-            )
-        }
-        val message = body.get("message")
-        if (message.isStringValue()) return ContextEnvironmentVariableUpdateResult.Acknowledgment(message.asString)
-        throw JsonParseException("Expected context environment variable metadata or an acknowledgment message")
-    }
+internal fun JsonReader.readContextUpdate(): ContextEnvironmentVariableUpdateResult {
+    var message: String? = null
+    val metadata = readEnvironmentVariableMetadata { message = it }
+    if (metadata != null) return ContextEnvironmentVariableUpdateResult.Metadata(metadata)
+    return message?.let { ContextEnvironmentVariableUpdateResult.Acknowledgment(it) }
+        ?: throw JsonParseException("Expected context environment variable metadata or an acknowledgment message")
+}
 
-    private fun JsonElement?.isStringValue(): Boolean = this?.isJsonPrimitive == true && asJsonPrimitive.isString
+internal fun JsonWriter.writeContextUpdate(result: ContextEnvironmentVariableUpdateResult) {
+    when (result) {
+        is ContextEnvironmentVariableUpdateResult.Metadata -> writeEnvironmentVariable(result.environmentVariable)
+        is ContextEnvironmentVariableUpdateResult.Acknowledgment ->
+            beginObject().name("message").value(result.message).endObject()
+    }
 }

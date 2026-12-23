@@ -7,6 +7,8 @@ import io.reactivex.rxjava3.core.Single
 import io.reactivex.rxjava3.schedulers.Schedulers
 import okhttp3.Request
 import retrofit2.Invocation
+import java.util.Collections
+import java.util.IdentityHashMap
 import java.util.concurrent.TimeUnit.NANOSECONDS
 import java.util.concurrent.TimeoutException
 import kotlin.time.Duration
@@ -14,16 +16,21 @@ import kotlin.time.Duration
 /**
  * Polls [CircleCIAPIClientV2.getWorkflowById] on subscription and returns the first terminal snapshot.
  * The first poll is scheduled immediately and subsequent polls wait [pollInterval] after completion.
+ * Synchronous run and workflow polls share eight workers and 256 pending slots across clients.
+ * A full queue emits a [java.util.concurrent.RejectedExecutionException]. Under saturation,
+ * the subscribing thread may run poll admission and deliver the rejection inline.
+ * If all 528 shared poll notification slots are reserved, a new wait emits the same error
+ * on the subscribing thread before the first poll.
  * Both durations must be positive and finite. [timeout] includes queueing and requests.
- * Synchronous workflow and run polls share up to eight request workers across clients.
  * Unknown nonblank statuses continue polling until a known terminal status or the deadline.
+ * Each response must have a non-blank ID matching the requested ID or the wait emits an [IllegalStateException].
  * A response with a missing, null, or blank status emits an [IllegalStateException].
  * A timeout emits a [TimeoutException]. Request errors are forwarded and disposing stops polling.
  */
 fun CircleCIAPIClientV2.waitForWorkflow(workflowId: String, pollInterval: Duration, timeout: Duration): Single<Workflow> =
     waitForWorkflow(
         workflowId, pollInterval, timeout,
-        Schedulers.io(), pollTimerScheduler, timeoutScheduler = Schedulers.io(), notifyScheduler = Schedulers.io(),
+        pollAdmissionScheduler, pollTimerScheduler, timeoutScheduler = Schedulers.io(), notifyScheduler = null,
         nanoTime = System::nanoTime
     )
 
@@ -34,13 +41,14 @@ internal fun CircleCIAPIClientV2.waitForWorkflow(
     requestScheduler: Scheduler,
     timerScheduler: Scheduler,
     timeoutScheduler: Scheduler = requestScheduler,
-    notifyScheduler: Scheduler = requestScheduler,
+    notifyScheduler: Scheduler? = requestScheduler,
     nanoTime: () -> Long = { timerScheduler.now(NANOSECONDS) }
 ): Single<Workflow> = pollUntilTerminal(
     pollInterval, timeout, requestScheduler, timerScheduler, timeoutScheduler, notifyScheduler, nanoTime,
     timeoutError = { TimeoutException("Workflow $workflowId did not finish within $timeout") },
     request = { pollingStopped -> workflowLookup(workflowId, pollingStopped) }
 ) { workflow ->
+    checkPollingId("Workflow", workflowId, workflow.id)
     val status: String? = workflow.status
     check(!status.isNullOrBlank()) { "Workflow $workflowId response must contain a non-blank status" }
     status in terminalWorkflowStatuses
@@ -48,31 +56,34 @@ internal fun CircleCIAPIClientV2.waitForWorkflow(
 
 private fun CircleCIAPIClientV2.workflowLookup(workflowId: String, pollingStopped: () -> Boolean): Observable<Workflow> =
     Observable.defer {
-        val lookup = getWorkflowById(workflowId)
-        val stopCondition = PollStopCondition(pollingStopped, workflowId)
-        Observable.unsafeCreate { observer ->
+        // A distinct ID instance identifies this poll across scheduler switches, even for equal IDs.
+        val pollId = String(workflowId.toCharArray())
+        val lookup = getWorkflowById(pollId)
+        val stopCondition = PollStopCondition(pollingStopped, pollId)
+        workflowPolls[pollId] = pollingStopped
+        Observable.unsafeCreate<Workflow> { observer ->
             withPollStopCondition(stopCondition) {
                 lookup.subscribe(observer)
             }
-        }
+        }.doFinally { workflowPolls.remove(pollId) }
     }
 
 internal class SynchronousV2Client(private val delegate: CircleCIAPIClientV2) : CircleCIAPIClientV2 by delegate {
     override fun getWorkflowById(workflowId: String): Observable<Workflow> = Observable.defer {
         val pollingStopped = pollStopCondition.get()?.takeIf { it.workflowId == workflowId }?.isStopped
+            ?: workflowPolls[workflowId]
             ?: return@defer delegate.getWorkflowById(workflowId)
-        Observable.defer {
-            if (pollingStopped()) Observable.never() else delegate.getWorkflowById(workflowId)
-        }.subscribeOn(synchronousPollScheduler)
+        synchronousPoll(pollingStopped) { delegate.getWorkflowById(workflowId) }
     }
 }
 
 internal fun PollStopCondition.matches(request: Request): Boolean {
     if (workflowId == null) return true
     val invocation = request.tag(Invocation::class.java) ?: return false
-    return invocation.method() == workflowLookupMethod && invocation.arguments().singleOrNull() == workflowId
+    return invocation.method().isAnnotationPresent(WorkflowLookup::class.java) &&
+        invocation.arguments().singleOrNull() == workflowId
 }
 
-private val terminalWorkflowStatuses = setOf("success", "failed", "canceled", "error", "unauthorized", "not_run")
+private val workflowPolls = Collections.synchronizedMap(IdentityHashMap<String, () -> Boolean>())
 
-private val workflowLookupMethod = CircleCIAPIClientV2::class.java.getMethod("getWorkflowById", String::class.java)
+private val terminalWorkflowStatuses = setOf("success", "failed", "canceled", "error", "unauthorized", "not_run")

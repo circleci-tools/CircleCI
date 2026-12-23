@@ -74,12 +74,29 @@ With `CircleCIAPIClient.async(token)`, `subscribe()` returns without waiting for
 Keep the application running until the success or error callback executes.
 Use `CircleCIAPIClient(token)` for synchronous subscriptions.
 
-Each async client queues up to 256 pending HTTP calls across all hosts. Set
-`maxPendingCalls` on `async` or `serverAsync` to change this limit, for example
-`CircleCIAPIClient.async(token, maxPendingCalls = 64)`. A limit of zero accepts
-only calls that can start immediately. When a call would exceed the pending limit,
-the subscription receives an `AsyncCallOverloadException`. Disposing a queued
-subscription frees its pending slot.
+Each async client prepares up to five requests concurrently across all API versions.
+By default, up to 256 subscriptions can wait for preparation and a separate 256
+prepared calls can wait for HTTP admission across all hosts. Set `maxPendingCalls`
+on `async` or `serverAsync` to change both queue limits, for example
+`CircleCIAPIClient.async(token, maxPendingCalls = 64)`. A limit of zero disables
+waiting at either stage. If either queue is full and the call cannot start
+immediately, the subscription receives an `AsyncCallOverloadException`.
+Disposing a queued subscription frees its pending slot.
+
+Keep overload error handlers short. If all five shared rejection workers are
+busy, a rejected subscription can run its error handler on the subscribing
+thread before `subscribe()` returns. The client also rejects new subscriptions
+while HTTP admission errors are waiting for delivery.
+
+Async API calls, artifact downloads, and polling waits each have a separate
+notification pool shared across clients. Each pool runs up to 16 callbacks
+concurrently and reserves space for up to 528 subscriptions, including work
+in progress. With all workers blocked, up to 512 more results can wait.
+When no reservation is available, a new subscription receives a
+`RejectedExecutionException` on the subscribing thread before work starts.
+Disposing a waiting subscription frees its reservation. A running callback
+holds its reservation until it returns. Avoid blocking a callback on another
+result from the same pool, since all workers could be waiting for each other.
 
 ### CircleCI Cloud API v3
 
@@ -176,14 +193,27 @@ waits for the configured interval after each response. It returns the first
 response whose phase is `ended`, even if an earlier response had a
 `currentOutcome`. A later rerun can change the observed outcome.
 
-Synchronous clients share a limit of eight concurrent `waitForRun` requests.
-Polls queue when all eight slots are busy. The timeout covers the full wait,
+Synchronous clients share eight workers and 256 pending slots across
+`waitForRun` and `waitForWorkflow`. When the queue is full, the `Single` emits
+a `RejectedExecutionException` without sending the request. Disposing a queued
+wait or reaching its deadline frees its slot. The timeout covers the full wait,
 including time spent queued, awaiting approval, or fetching status. It emits a
 `TimeoutException` when the deadline
 expires. Request errors, including HTTP 429, terminate the wait immediately if
 they arrive before the deadline.
 Dispose the subscription to stop polling. The CircleCI run itself continues
 independently.
+
+Poll admission and queue rejection delivery each use four workers and 128
+pending slots. The rejection workers are shared with artifact downloads.
+When either pool fills, the submitting thread can run that stage inline, so a
+blocking error handler can delay subscription. The poll timer retries busy
+admission without running callbacks. Download and HTTP poll workers wait for
+queue space instead of running rejection callbacks. A poll admission worker
+runs nested admission inline so it can retry from a blocking error handler.
+If a rejection worker subscribes to another poll and the poll queue is full,
+the thread that detects the rejection delivers it inline so a blocking retry
+can finish.
 
 When a custom V3 client decorator defers its delegate call to another scheduler
 and reconstructs the run ID, use `forwardRunPoll` to carry the current poll's
@@ -201,6 +231,11 @@ fun decorate(delegate: CircleCIAPIClientV3): CircleCIAPIClientV3 =
             forwardRunPoll(id, Schedulers.io()) { delegate.getRun(String(id.toCharArray())) }
     }
 ```
+
+During polling, `forwardRunPoll` limits concurrent subscriptions on
+`Schedulers.io()` to four. Additional subscriptions use the bounded poll
+admission pool and can run inline when it fills. The limit applies until
+subscription returns, including any inline rejection callback.
 
 Read the owning project UUID from `created.data.references?.project?.id` in the
 creation response. List recent runs for a project using its UUID, or call
@@ -227,8 +262,14 @@ val nextPage = firstPage.page.next?.let { cursor ->
 
 ### Download a V2 job artifact
 
-List the job's artifacts, select the path you want, and copy its stream to a local file.
-The listing follows continuation tokens and stops when the path matches.
+Use a [build from master](#build-from-source) for this example. Version `2.1.2`
+can list artifact metadata with `getJobArtifacts(projectSlug, jobNumber)`, but
+does not include `jobArtifacts` or `downloadArtifact`.
+
+The [`jobArtifacts` extension](docs/usage.md#streaming-v2-job-results) returns a
+`Flowable<Artifact>` that follows continuation tokens. Here, `firstElement()`
+stops the listing at the first matching path, then `downloadArtifact` streams
+the file to disk.
 
 ```kotlin
 import com.github.unhappychoice.circleci.CircleCIAPIClient
@@ -255,7 +296,7 @@ api.downloadArtifact(artifact) { input ->
 The download fails if `junit.xml` already exists, including when it is a symbolic link.
 
 For suspend code, see [Awaiting Single results](#awaiting-single-results) for the
-dependency, import, and download examples for Cloud and Server.
+dependency, import, and shared download example for Cloud and Server.
 
 The download starts on subscription and runs the callback on workers shared by all
 `downloadArtifact` calls, limited to eight concurrent downloads. The shared queue holds
@@ -264,9 +305,12 @@ up to 256 pending top-level downloads. A subscription to a full queue receives a
 download worker runs inline and uses an additional slot. If all eight slots are in
 use, the nested download fails without waiting for a slot.
 Read or copy the stream within the callback. The client closes the response when
-the callback exits, including on failure. The RxJava I/O scheduler delivers the
-result or error, including a `RejectedExecutionException` when all slots are busy
-and a nested download cannot start.
+the callback exits, including on failure. The artifact notification pool delivers download
+results and errors, including nested slot failures. Full-queue errors use the
+shared rejection workers described above and can run on the subscribing
+thread when all four workers and 128 pending slots are busy. If a rejection
+worker retries a download and the download queue is still full, that worker
+delivers the new rejection inline so a blocking retry can finish.
 Disposing a queued download removes it from the queue without starting it. Disposing an
 active download cancels the HTTP call and interrupts pending network reads.
 
@@ -347,9 +391,11 @@ dependencies {
 }
 ```
 
+The same helper accepts a Cloud `CircleCIAPIClient` or a `CircleCIServerClient`
+returned by `server` or `serverAsync`. Both implement `CircleCIArtifactClient`.
+
 ```kotlin
-import com.github.unhappychoice.circleci.CircleCIAPIClient
-import com.github.unhappychoice.circleci.CircleCIServerClient
+import com.github.unhappychoice.circleci.CircleCIArtifactClient
 import com.github.unhappychoice.circleci.v2.response.Artifact
 import java.nio.file.Files
 import java.nio.file.Path
@@ -357,14 +403,7 @@ import java.nio.file.StandardOpenOption.CREATE_NEW
 import java.nio.file.StandardOpenOption.WRITE
 import kotlinx.coroutines.rx3.await
 
-suspend fun downloadCloudArtifact(client: CircleCIAPIClient, artifact: Artifact, destination: Path): Long =
-    client.downloadArtifact(artifact) { input ->
-        Files.newOutputStream(destination, CREATE_NEW, WRITE).use { output ->
-            input.copyTo(output)
-        }
-    }.await()
-
-suspend fun downloadServerArtifact(client: CircleCIServerClient, artifact: Artifact, destination: Path): Long =
+suspend fun downloadArtifact(client: CircleCIArtifactClient, artifact: Artifact, destination: Path): Long =
     client.downloadArtifact(artifact) { input ->
         Files.newOutputStream(destination, CREATE_NEW, WRITE).use { output ->
             input.copyTo(output)
@@ -372,7 +411,7 @@ suspend fun downloadServerArtifact(client: CircleCIServerClient, artifact: Artif
     }.await()
 ```
 
-Both downloads fail if the destination already exists, including when it is a symbolic link.
+The download fails if the destination already exists, including when it is a symbolic link.
 
 ```kotlin
 import com.github.unhappychoice.circleci.CircleCIAPIClientV3
@@ -448,10 +487,18 @@ Both metadata timestamps are `OffsetDateTime` values.
 
 ### V2 context restrictions
 
-`getContextRestrictions` returns a `ContextProjectRestrictionsList` whose `items` are now
-`List<ContextRestriction>`. Replace map casts and key lookups with the `id`, `contextId`,
-`restrictionType`, `restrictionValue`, and nullable `name` properties. For project restrictions,
-read the project ID from `restrictionValue`. Use `nextPageToken` to retrieve the next page.
+`getContextRestrictions` returns a `ContextProjectRestrictionsList`. Its `items` list is
+empty when the response omits it. Replace map casts and key lookups with the nullable
+`ContextRestriction` properties `id`, `contextId`, `restrictionType`, `restrictionValue`,
+and `name`. Use `nextPageToken` to retrieve the next page.
+
+The following example collects project IDs from project restrictions that include a value.
+
+```kotlin
+val projectIds = result.items
+    .filter { it.restrictionType == "project" }
+    .mapNotNull { it.restrictionValue }
+```
 
 ## CircleCI Server on master
 

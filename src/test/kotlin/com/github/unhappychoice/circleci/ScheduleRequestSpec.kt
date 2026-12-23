@@ -5,8 +5,10 @@ import com.github.unhappychoice.circleci.v2.request.CreateScheduleTimetable
 import com.github.unhappychoice.circleci.v2.request.ScheduleAttributionActor
 import com.github.unhappychoice.circleci.v2.request.UpdateScheduleParameters
 import com.github.unhappychoice.circleci.v2.request.UpdateScheduleTimetable
+import com.github.unhappychoice.circleci.v2.response.Schedule
 import com.google.gson.Gson
 import com.google.gson.JsonParser
+import com.google.gson.JsonSyntaxException
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
@@ -19,7 +21,7 @@ import org.junit.jupiter.api.Assertions.assertThrows
 import org.spekframework.spek2.Spek
 
 object ScheduleRequestSpec : Spek({
-    val parametersJson = """{"deploy_token":"dummy-secret","replicas":2,"marker":9007199254740993,"threshold":0.1234567890123456789}"""
+    val parametersJson = """{"branch":"main","deploy_token":"dummy-secret","replicas":2,"marker":9007199254740993}"""
     lateinit var request: Request
     val httpClient = OkHttpClient.Builder().addInterceptor { chain ->
         request = chain.request()
@@ -42,7 +44,7 @@ object ScheduleRequestSpec : Spek({
         val int = Int::class.javaPrimitiveType
         val marker = Class.forName("kotlin.jvm.internal.DefaultConstructorMarker")
         val timetable = UpdateScheduleTimetable(hoursOfDay = listOf(8))
-        val parameters = mapOf("deploy" to true)
+        val parameters = mapOf("branch" to "main", "deploy" to true)
         val actor = ScheduleAttributionActor.SYSTEM
         val arguments = arrayOf("Nightly", null, parameters, timetable, actor)
         val expected = UpdateScheduleParameters("Nightly", null, parameters, timetable, actor)
@@ -95,13 +97,64 @@ object ScheduleRequestSpec : Spek({
     }
 
     test("Gson reads schedule update fields and ignores the local clear flag") {
-        val json = """{"description":"Nightly build","timetable":{"hours-of-day":[8]},"clearDescription":true}"""
+        val json = """
+            {"description":"Nightly build","timetable":{"hours-of-day":[8]},"attribution-actor":"system","clearDescription":true}
+        """.trimIndent()
         val expected = UpdateScheduleParameters(
             description = "Nightly build",
-            timetable = UpdateScheduleTimetable(hoursOfDay = listOf(8))
+            timetable = UpdateScheduleTimetable(hoursOfDay = listOf(8)),
+            attributionActor = ScheduleAttributionActor.SYSTEM
         )
 
         assertEquals(expected, Gson().fromJson(json, UpdateScheduleParameters::class.java))
+    }
+
+    test("Gson rejects duplicate schedule parameters without exposing the key") {
+        val gson = Gson()
+        listOf(
+            """{"parameters":{"branch":"main","secret":1,"secret":null}}""",
+            """{"description":null,"parameters":{"branch":"main","deploy":{"secret":1,"secret":2}}}""",
+            """{"description":"Nightly","parameters":{"branch":"main","deploy":[{"secret":1,"secret":2}]}}"""
+        ).forEach { json ->
+            val error = assertThrows(JsonSyntaxException::class.java) {
+                gson.fromJson(json, UpdateScheduleParameters::class.java)
+            }
+            assertEquals("duplicate key", error.message)
+        }
+    }
+
+    test("Gson allows replacing an initial null schedule parameter with a large integer") {
+        val gson = Gson()
+        val json = """{"description":"Nightly","parameters":{"branch":"main","id":null,"id":9007199254740993}}"""
+        val decoded = gson.fromJson(json, UpdateScheduleParameters::class.java)
+
+        assertEquals(
+            """{"description":"Nightly","parameters":{"branch":"main","id":9007199254740993}}""",
+            gson.toJson(decoded)
+        )
+    }
+
+    test("updateSchedule preserves decoded numbers with omitted and null descriptions") {
+        listOf(
+            """{"parameters":$parametersJson}""",
+            """{"parameters":$parametersJson,"description":null}"""
+        ).forEach { json ->
+            val parameters = Gson().fromJson(json, UpdateScheduleParameters::class.java)
+            client.updateSchedule("schedule-id", parameters).blockingFirst()
+
+            assertEquals("PATCH", request.method)
+            assertEquals(json, requestBody(request))
+        }
+    }
+
+    test("fractional schedule response parameters retain precision but cannot be sent in an update") {
+        val json = """{"parameters":{"branch":"main","threshold":0.1234567890123456789}}"""
+        val schedule = Gson().fromJson(json, Schedule::class.java)
+
+        assertEquals("0.1234567890123456789", schedule.parameters.getValue("threshold").toString())
+        assertThrows(IllegalArgumentException::class.java) {
+            UpdateScheduleParameters(parameters = schedule.parameters)
+        }
     }
 
     test("updateSchedule preserves numeric parameters returned by getScheduleById") {
@@ -111,9 +164,7 @@ object ScheduleRequestSpec : Spek({
         client.updateSchedule(schedule.id, parameters).blockingFirst()
 
         assertEquals("PATCH", request.method)
-        val buffer = Buffer()
-        requireNotNull(request.body).writeTo(buffer)
-        assertEquals("""{"parameters":$parametersJson}""", buffer.readUtf8())
+        assertEquals("""{"parameters":$parametersJson}""", requestBody(request))
     }
 
     test("createSchedule sends the weekly timetable, attribution actor, and pipeline parameters") {
@@ -121,7 +172,7 @@ object ScheduleRequestSpec : Spek({
             name = "Nightly",
             timetable = CreateScheduleTimetable(1, listOf(2), daysOfWeek = listOf("MON", "FRI")),
             attributionActor = ScheduleAttributionActor.SYSTEM,
-            parameters = mapOf("deploy_token" to "dummy-secret", "deploy_prod" to true)
+            parameters = mapOf("tag" to "v1.0", "deploy_token" to "dummy-secret", "deploy_prod" to true)
         )
         assertFalse(parameters.toString().contains("dummy-secret"))
         client.createSchedule("gh/example/project", parameters).blockingFirst()
@@ -134,7 +185,7 @@ object ScheduleRequestSpec : Spek({
                 "name": "Nightly",
                 "timetable": {"per-hour": 1, "hours-of-day": [2], "days-of-week": ["MON", "FRI"]},
                 "attribution-actor": "system",
-                "parameters": {"deploy_token": "dummy-secret", "deploy_prod": true}
+                "parameters": {"tag": "v1.0", "deploy_token": "dummy-secret", "deploy_prod": true}
             }
             """
         )
@@ -161,6 +212,30 @@ object ScheduleRequestSpec : Spek({
             }
             """
         )
+    }
+
+    test("rejects schedule creation without a branch or tag at construction") {
+        val timetable = CreateScheduleTimetable(1, listOf(9), daysOfWeek = listOf("MON"))
+        listOf(emptyMap(), mapOf("deploy" to true)).forEach { parameters ->
+            assertThrows(IllegalArgumentException::class.java) {
+                CreateScheduleParameters("Nightly", timetable, ScheduleAttributionActor.SYSTEM, parameters)
+            }
+        }
+    }
+
+    test("rejects supplied schedule update parameters without a branch or tag at construction") {
+        listOf(emptyMap(), mapOf("deploy" to true)).forEach { parameters ->
+            assertThrows(IllegalArgumentException::class.java) {
+                UpdateScheduleParameters(parameters = parameters)
+            }
+        }
+    }
+
+    test("updateSchedule sends a tag without a branch") {
+        val parameters = UpdateScheduleParameters(parameters = mapOf("tag" to "v1.0"))
+        client.updateSchedule("schedule-id", parameters).blockingFirst()
+
+        assertRequestBody(request, """{"parameters":{"tag":"v1.0"}}""")
     }
 
     test("rejects a create timetable without a day selector at construction") {
@@ -207,7 +282,11 @@ object ScheduleRequestSpec : Spek({
 })
 
 private fun assertRequestBody(request: Request, expectedJson: String) {
+    assertEquals(JsonParser.parseString(expectedJson), JsonParser.parseString(requestBody(request)))
+}
+
+private fun requestBody(request: Request): String {
     val buffer = Buffer()
     requireNotNull(request.body).writeTo(buffer)
-    assertEquals(JsonParser.parseString(expectedJson), JsonParser.parseString(buffer.readUtf8()))
+    return buffer.readUtf8()
 }

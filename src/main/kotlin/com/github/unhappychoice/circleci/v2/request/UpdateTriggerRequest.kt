@@ -2,6 +2,7 @@ package com.github.unhappychoice.circleci.v2.request
 
 import com.github.unhappychoice.circleci.Redacted
 import com.github.unhappychoice.circleci.redactedToString
+import com.github.unhappychoice.circleci.v2.response.pipelineParametersAdapter
 import com.google.gson.Gson
 import com.google.gson.TypeAdapter
 import com.google.gson.TypeAdapterFactory
@@ -36,7 +37,7 @@ data class UpdateTriggerRequest(
 
 internal class TriggerParametersAdapterFactory : TypeAdapterFactory {
     override fun <T> create(gson: Gson, type: TypeToken<T>): TypeAdapter<T> {
-        val delegate = gson.getAdapter(type)
+        val delegate = gson.newBuilder().pipelineParametersAdapter(type)
         return object : TypeAdapter<T>() {
             override fun read(reader: JsonReader): T = delegate.read(reader)
 

@@ -3,10 +3,10 @@ package com.github.unhappychoice.circleci
 import io.reactivex.rxjava3.core.Observable
 import io.reactivex.rxjava3.core.Scheduler
 import io.reactivex.rxjava3.core.Single
+import io.reactivex.rxjava3.disposables.CompositeDisposable
 import io.reactivex.rxjava3.schedulers.Schedulers
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit.NANOSECONDS
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration
 
 internal fun <T : Any> pollUntilTerminal(
@@ -15,7 +15,7 @@ internal fun <T : Any> pollUntilTerminal(
     requestScheduler: Scheduler,
     timerScheduler: Scheduler,
     timeoutScheduler: Scheduler,
-    notifyScheduler: Scheduler,
+    notifyScheduler: Scheduler?,
     nanoTime: () -> Long,
     timeoutError: () -> Throwable,
     request: (() -> Boolean) -> Observable<T>,
@@ -27,12 +27,12 @@ internal fun <T : Any> pollUntilTerminal(
     val timeoutNanos = timeout.inWholeNanoseconds
     return Single.defer {
         val startedAt = nanoTime()
-        val stopped = AtomicBoolean()
         val deadlineReached = { nanoTime() - startedAt >= timeoutNanos }
-        val pollingStopped = { stopped.get() || deadlineReached() }
+        val pollingStopped = PollCancellation(deadlineReached)
         Observable.defer {
             if (pollingStopped()) Observable.never() else request(pollingStopped)
         }
+            .switchIfEmpty(Observable.error { IllegalStateException("Status lookup returned no content") })
             .subscribeOn(requestScheduler)
             .repeatWhen { completed -> completed.delay(pollInterval.inWholeNanoseconds, NANOSECONDS, timerScheduler) }
             .filter(isTerminal)
@@ -45,7 +45,7 @@ internal fun <T : Any> pollUntilTerminal(
                 response
             }
             .unsubscribeOn(timeoutScheduler)
-            .doOnDispose { stopped.set(true) }
+            .doOnDispose { pollingStopped.pending.dispose() }
             .timeout(
                 timeoutNanos,
                 NANOSECONDS,
@@ -53,8 +53,20 @@ internal fun <T : Any> pollUntilTerminal(
                 Single.error<T>(timeoutError)
                     .subscribeOn(timeoutScheduler)
             )
-            .observeOn(notifyScheduler)
+            .let { if (notifyScheduler == null) pollNotifications.deliver(it) else it.notifyResult(notifyScheduler) }
     }
+}
+
+internal fun checkPollingId(resource: String, expected: String, actual: String?) {
+    check(!actual.isNullOrBlank()) { "$resource $expected response must contain a non-blank ID" }
+    check(actual == expected) { "$resource $expected response contained a different ID: $actual" }
+}
+
+internal class PollCancellation(private val deadlineReached: () -> Boolean) : () -> Boolean {
+    // Release queued work immediately even when unsubscribeOn delays HTTP disposal.
+    val pending = CompositeDisposable()
+
+    override fun invoke() = pending.isDisposed || deadlineReached()
 }
 
 internal class PollStopCondition(
@@ -79,16 +91,7 @@ internal fun <T> withPollStopCondition(pollingStopped: PollStopCondition, action
 
 internal val pollTimerScheduler by lazy {
     val executor = ScheduledThreadPoolExecutor(1) { task ->
-        Thread(task, "CircleCI-poll-timer").apply { isDaemon = true }
-    }.apply { removeOnCancelPolicy = true }
-    Schedulers.from(executor)
-}
-
-internal const val SYNCHRONOUS_POLL_LIMIT = 8
-
-internal val synchronousPollScheduler by lazy {
-    val executor = ScheduledThreadPoolExecutor(SYNCHRONOUS_POLL_LIMIT) { task ->
-        Thread(task, "CircleCI-request-poll").apply { isDaemon = true }
+        PollTimerThread(task)
     }.apply { removeOnCancelPolicy = true }
     Schedulers.from(executor)
 }

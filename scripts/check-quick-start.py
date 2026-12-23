@@ -58,12 +58,12 @@ def compile_example(
     with TemporaryDirectory(prefix="quick-start-", dir=PROJECT_CACHE) as directory:
         project = Path(directory)
         copyfile(ROOT / "gradle.properties", project / "gradle.properties")
-        (project / "settings.gradle").write_text(SETTINGS)
+        (project / "settings.gradle").write_text(SETTINGS, encoding="utf-8")
         plugin = 'plugins { id("org.jetbrains.kotlin.jvm") }'
-        (project / build_file).write_text(f"{plugin}\n\n{build_script}")
+        (project / build_file).write_text(f"{plugin}\n\n{build_script}", encoding="utf-8")
         sources = project / "src/main/kotlin"
         sources.mkdir(parents=True)
-        (sources / "Main.kt").write_text(source)
+        (sources / "Main.kt").write_text(source, encoding="utf-8")
         subprocess.run(
             [ROOT / "gradlew", "--console=plain", *gradle_options, "compileKotlin"],
             cwd=project,

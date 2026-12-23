@@ -9,6 +9,8 @@ import io.reactivex.rxjava3.core.Observable
 import io.reactivex.rxjava3.schedulers.Schedulers
 import io.reactivex.rxjava3.schedulers.TestScheduler
 import io.reactivex.rxjava3.subjects.PublishSubject
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -22,6 +24,7 @@ import java.util.concurrent.TimeUnit.SECONDS
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 object RunPollingSpec : Spek({
@@ -207,6 +210,31 @@ object RunPollingSpec : Spek({
         assertEquals(listOf("run-id"), client.requestedIds)
     }
 
+    listOf(
+        Triple("missing data", "{}", "ID"),
+        Triple("null data", """{"data":null}""", "ID"),
+        Triple("missing attributes", """{"data":{"id":"run-id"}}""", "phase"),
+        Triple("null attributes", """{"data":{"id":"run-id","attributes":null}}""", "phase")
+    ).forEach { (name, body, field) ->
+        listOf("synchronous", "asynchronous").forEach { mode ->
+            test("$mode polling fails after one request for $name") {
+                MockWebServer().use { server ->
+                    server.enqueue(MockResponse(body = body))
+                    server.start()
+                    val baseUrl = server.url("/api/").toString()
+                    val api = if (mode == "asynchronous") CircleCIAPIClient.async("test-token", baseUrl)
+                    else CircleCIAPIClient("test-token", baseUrl)
+
+                    api.clientV3().waitForRun("run-id", 100.milliseconds, 2.seconds).test()
+                        .awaitDone(5, SECONDS).assertError {
+                            it is IllegalStateException && it.message == "Run run-id response must contain a non-blank $field"
+                        }.assertNoValues()
+                    assertEquals(1, server.requestCount)
+                }
+            }
+        }
+    }
+
     test("rejects a null phase in a run response supplied by a custom client") {
         val scheduler = TestScheduler()
         val response = runResponse("started")
@@ -230,7 +258,7 @@ object RunPollingSpec : Spek({
         val timeout = 5.seconds
         val now = AtomicLong()
         val deadlineChecked = CountDownLatch(1)
-        val ended = runResponse("ended")
+        val ended = runResponse("ended", id = "nested")
         val delegate = RunPollingClient(Observable.just(ended))
         val synchronous = SynchronousV3Client(delegate)
         val decorated = object : CircleCIAPIClientV3 by synchronous {
@@ -283,5 +311,5 @@ private class RunPollingClient(vararg responses: Observable<RunResponse>) : Circ
     }
 }
 
-private fun runResponse(phase: String, outcome: String? = null) =
-    RunResponse(RunResponse.Data("run-id", RunResponse.Attributes(phase, outcome, createdAt = "2026-11-30T00:00:00Z", number = 1L)))
+private fun runResponse(phase: String, outcome: String? = null, id: String = "run-id") =
+    RunResponse(RunResponse.Data(id, RunResponse.Attributes(phase, outcome, createdAt = "2026-11-30T00:00:00Z", number = 1L)))
