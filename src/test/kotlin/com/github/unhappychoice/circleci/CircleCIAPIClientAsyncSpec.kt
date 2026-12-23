@@ -275,7 +275,7 @@ object CircleCIAPIClientAsyncSpec : Spek({
     }
   }
 
-  test("blocked HTTP overload callbacks leave the dispatcher and preparation scheduler free") {
+  test("disposing the last queued HTTP overload allows requests while all overload workers are blocked") {
     withSerialIo { io ->
       MockWebServer().use { server ->
         server.start()
@@ -287,6 +287,8 @@ object CircleCIAPIClientAsyncSpec : Spek({
         ).clientV2()
         val release = CountDownLatch(1)
         val started = CountDownLatch(5)
+        val idle = CountDownLatch(1)
+        transport.dispatcher.idleCallback = Runnable { idle.countDown() }
         val active = client.getMe().test()
         try {
           assertEquals("/api/v2/me", server.takeRequest(5, SECONDS)?.target)
@@ -300,15 +302,26 @@ object CircleCIAPIClientAsyncSpec : Spek({
           val queued = client.getMe().test()
           awaitIo(io)
           queued.assertEmpty()
-          client.getMe().test().awaitDone(5, SECONDS).assertFailure(AsyncCallOverloadException::class.java)
           server.enqueue(MockResponse(body = USER_JSON))
           active.awaitDone(5, SECONDS).assertComplete().assertNoErrors()
+          assertTrue(idle.await(5, SECONDS))
+
+          client.getMe().test().awaitDone(5, SECONDS).assertFailure(AsyncCallOverloadException::class.java)
           assertEquals(1, server.requestCount)
+          queued.dispose()
+          val fresh = client.getMe().test()
+          assertEquals("/api/v2/me", server.takeRequest(5, SECONDS)?.target)
+          val live = client.getMe().test()
+          awaitIo(io)
+          live.assertEmpty()
+          server.enqueue(MockResponse(body = USER_JSON))
+          fresh.awaitDone(5, SECONDS).assertResult(User("user-id", "octocat", "Octocat"))
 
           release.countDown()
-          (blocked + queued).forEach {
+          (blocked + live).forEach {
             it.awaitDone(5, SECONDS).assertFailure(AsyncCallOverloadException::class.java)
           }
+          queued.assertEmpty()
         } finally {
           release.countDown()
           active.dispose()
