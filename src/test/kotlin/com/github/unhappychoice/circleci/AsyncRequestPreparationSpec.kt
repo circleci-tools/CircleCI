@@ -44,6 +44,43 @@ object AsyncRequestPreparationSpec : Spek({
     }
   }
 
+  test("five HTTP overload handlers can block on retries and the client recovers") {
+    MockWebServer().use { server ->
+      server.start()
+      val client = CircleCIAPIClient.async("token", server.url("/api/").toString(), maxPendingCalls = 0).clientV2()
+      val active = List(5) { client.getMe().test() }
+      val handlers = CountDownLatch(5)
+      val names = GatedNames()
+      val response = MockResponse(body = """{"id":"user-id","login":"octocat","name":"Octocat"}""")
+      try {
+        repeat(5) { assertEquals("/api/v2/me", server.takeRequest(5, SECONDS)?.target) }
+        val rejected = List(5) {
+          client.getMe().doOnError {
+            handlers.countDown()
+            check(handlers.await(5, SECONDS))
+            client.getOrgSummaryData("org", projectNames = names).test()
+              .awaitDone(5, SECONDS).assertFailure(AsyncCallOverloadException::class.java)
+          }.test()
+        }
+        assertTrue(names.started.await(5, SECONDS))
+        names.release.countDown()
+        rejected.forEach {
+          it.awaitDone(6, SECONDS).assertFailure(AsyncCallOverloadException::class.java)
+        }
+        assertEquals(5, server.requestCount)
+
+        repeat(6) { server.enqueue(response) }
+        active.forEach { it.awaitDone(5, SECONDS).assertComplete().assertNoErrors() }
+        client.getMe().test().awaitDone(5, SECONDS).assertValue { it.login == "octocat" }.assertComplete()
+        assertEquals(6, server.requestCount)
+      } finally {
+        names.release.countDown()
+        active.forEach { it.dispose() }
+        repeat(5) { server.enqueue(MockResponse(code = 500)) }
+      }
+    }
+  }
+
   test("a full notification pool rejects a Completable before preparation starts") {
     val preparation = AsyncRequestPreparation(maxPendingCalls = 0)
     val subscriptions = CompositeDisposable()
