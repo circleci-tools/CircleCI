@@ -85,7 +85,7 @@ object CircleCIAPIClientV3HttpSpec : Spek({
                 val created = client.triggerRun(TriggerRunRequest(pipelineId)).blockingSingle()
 
                 val firstStatus = awaitRunVisibility(client, created.data.id, retryDelay = Duration.ZERO)
-                val result = awaitRunCompletion(client, firstStatus, pollInterval = 100.milliseconds, timeout = 5.seconds)
+                val result = awaitRunCompletion(client, created.data.id, firstStatus, pollInterval = 100.milliseconds, timeout = 5.seconds)
 
                 assertSame(firstStatus, result)
                 assertEquals("succeeded", result.data.attributes.currentOutcome)
@@ -94,6 +94,33 @@ object CircleCIAPIClientV3HttpSpec : Spek({
                     assertRequest(server.takeRequest(5, SECONDS)!!, "GET", "/api/v3/runs/$runId")
                 }
                 assertEquals(initialNotFound + 2, server.requestCount)
+            }
+        }
+    }
+
+    mapOf(
+        "mismatched" to """"id":"other-run",""",
+        "missing" to "",
+        "blank" to """"id":"   ",""",
+    ).forEach { (description, idField) ->
+        listOf("ended", "queued").forEach { phase ->
+            test("the README trigger flow rejects a $description ID on the first $phase response without polling") {
+                MockWebServer().use { server ->
+                    server.start()
+                    server.enqueue(createdRun())
+                    server.enqueue(MockResponse(
+                        body = """{"data":{$idField"attributes":{"phase":"$phase","current_outcome":"succeeded"}}}"""
+                    ))
+                    server.enqueue(MockResponse(code = 500))
+                    val client = server.client()
+                    val created = client.triggerRun(TriggerRunRequest(pipelineId)).blockingSingle()
+
+                    assertThrows(IllegalStateException::class.java) {
+                        val firstStatus = awaitRunVisibility(client, created.data.id, retryDelay = Duration.ZERO)
+                        awaitRunCompletion(client, created.data.id, firstStatus, 10.milliseconds, 5.seconds)
+                    }
+                    assertEquals(2, server.requestCount)
+                }
             }
         }
     }
@@ -116,7 +143,7 @@ object CircleCIAPIClientV3HttpSpec : Spek({
                 }
             }
 
-            val result = awaitRunCompletion(timedClient, firstStatus, pollInterval, timeout = 5.seconds)
+            val result = awaitRunCompletion(timedClient, created.data.id, firstStatus, pollInterval, timeout = 5.seconds)
 
             assertEquals("ended", result.data.attributes.phase)
             assertEquals("succeeded", result.data.attributes.currentOutcome)
@@ -808,12 +835,16 @@ private fun awaitRunVisibility(
 
 private fun awaitRunCompletion(
     client: CircleCIAPIClientV3,
+    runId: String,
     firstStatus: RunResponse,
     pollInterval: Duration,
     timeout: Duration,
 ): RunResponse {
+    val actualId: String? = firstStatus.data.id
+    check(!actualId.isNullOrBlank()) { "Run $runId response must contain a non-blank ID" }
+    check(actualId == runId) { "Run $runId response contained a different ID: $actualId" }
     if (firstStatus.data.attributes.phase == "ended") return firstStatus
-    return client.waitForRun(firstStatus.data.id, pollInterval, timeout)
+    return client.waitForRun(runId, pollInterval, timeout)
         .delaySubscription(pollInterval.inWholeNanoseconds, NANOSECONDS)
         .blockingGet()
 }
