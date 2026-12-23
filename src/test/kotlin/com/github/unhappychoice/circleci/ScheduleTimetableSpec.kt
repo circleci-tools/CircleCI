@@ -2,6 +2,7 @@ package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v2.request.CreateScheduleTimetable
 import com.github.unhappychoice.circleci.v2.request.UpdateScheduleTimetable
+import com.github.unhappychoice.circleci.v2.response.Timetable
 import com.google.gson.Gson
 import com.google.gson.JsonParser
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -11,6 +12,19 @@ import org.spekframework.spek2.Spek
 object ScheduleTimetableSpec : Spek({
     val weekly = CreateScheduleTimetable(1, listOf(9), daysOfWeek = listOf("MON"))
     val gson = Gson()
+
+    test("preserves the legacy timetable JSON fields including per_hour") {
+        val json = JsonParser.parseString("""
+            {
+              "id": "timetable-id", "attribution": "system",
+              "days": ["MON", "FRI"], "hours": [8, 16], "minutes": [0, 30], "per_hour": 2
+            }
+        """.trimIndent())
+        val timetable = Timetable("timetable-id", "system", listOf("MON", "FRI"), listOf(8, 16), listOf(0, 30), 2)
+
+        assertEquals(timetable, gson.fromJson(json, Timetable::class.java))
+        assertEquals(json, gson.toJsonTree(timetable))
+    }
 
     listOf(0, 61).forEach { frequency ->
         test("rejects perHour $frequency on creation and update") {
