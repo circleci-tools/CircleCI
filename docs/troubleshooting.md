@@ -47,6 +47,10 @@ and any reactive integrations to the library version your application uses.
 
 ## Why does `await()` throw `RejectedExecutionException`?
 
+If the message ends with [`notification queue is full`](#why-do-i-get-notification-queue-is-full),
+the client ran out of space to deliver results. Even direct asynchronous
+calls that bypass the `await()` worker pool can hit this limit.
+
 On master, the library's `Observable.await()` and `Completable.await()`
 extensions share eight workers and a queue of 256 pending subscriptions.
 When all workers are busy and the queue is full, the pool rejects new
@@ -60,6 +64,22 @@ With `async()` or `serverAsync()`, await the API result directly to bypass
 the worker pool. For example, if `client` is an asynchronous V2 client,
 use `client.getMe().await().login`. Applying an RxJava operator first, as
 in `client.getMe().map { it.login }.await()`, uses the shared pool.
+
+## Why do I get "notification queue is full"?
+
+On master, the first word of the error message identifies which operations
+share the exhausted pool across clients. `api` covers asynchronous API calls,
+`artifact` covers artifact downloads, and `poll` covers both `waitForRun`
+and `waitForWorkflow`.
+
+Each pool reserves space for up to 528 subscriptions, including work in
+progress, and runs up to 16 callbacks at once. When all slots are taken,
+the next subscription receives a `RejectedExecutionException` before its
+work starts. Increasing `maxPendingCalls` does not change these limits.
+
+Limit concurrency and dispose of queued subscriptions you no longer
+need. Keep callbacks short and avoid blocking on another result from the
+same pool. A running callback holds its slot until it returns.
 
 ## Why do I get `AsyncCallOverloadException`?
 
