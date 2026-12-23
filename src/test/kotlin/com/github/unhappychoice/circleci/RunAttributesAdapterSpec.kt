@@ -46,6 +46,15 @@ object RunAttributesAdapterSpec : Spek({
         assertEquals(attributes, gson.fromJson(json, RunListResponse.Attributes::class.java))
     }
 
+    test("round trips a run summary with optional metadata and no references") {
+        val attributes = RunListResponse.Attributes("ended", "errored", createdAt, 2147483648L, errors, warnings)
+        val summary = RunListResponse.RunSummary("run-1", attributes, null)
+        val entry = JsonParser.parseString("""{"id":"run-1","attributes":$json}""")
+
+        assertEquals(entry, gson.toJsonTree(summary))
+        assertEquals(summary, gson.fromJson(entry, RunListResponse.RunSummary::class.java))
+    }
+
     test("serializes listing workflow summaries with their wire field names") {
         val workflows = RunListResponse.WorkflowSummary(emptyList(), emptyMap(), emptyMap(), 0, false)
         val attributes = RunListResponse.Attributes("ended", null, createdAt, 1L, workflows = workflows)

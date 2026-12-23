@@ -660,6 +660,23 @@ object CircleCIAPIClientV3HttpSpec : Spek({
         }
     }
 
+    listOf("omitted" to "", "null" to ""","attributes":null""").forEach { (scenario, attributesField) ->
+        test("both run listings reject $scenario attributes") {
+            MockWebServer().use { server ->
+                server.start()
+                val body = """{"data":[{"id":"$runId"$attributesField}],"page":{}}"""
+                val client = server.client()
+
+                listOf(client.listProjectRuns(projectId), client.listMyRuns()).forEach { response ->
+                    server.enqueue(MockResponse(body = body))
+                    response.test().assertNoValues().assertError {
+                        it is JsonSyntaxException && it.message == "Expected attributes in run listing entry"
+                    }
+                }
+            }
+        }
+    }
+
     val projectOnly = RunListResponse.References(null, RunListResponse.Project(projectId))
     val emptyEvent = projectOnly.copy(event = RunListResponse.Event(null))
     listOf(
