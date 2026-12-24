@@ -55,7 +55,7 @@ internal open class CircleCIWorker(task: Runnable, name: String) : Thread(task, 
 
 internal class PollTimerThread(task: Runnable) : CircleCIWorker(task, "CircleCI-poll-timer")
 
-private open class BoundedExecutor(threadFactory: (Runnable) -> Thread) : ThreadPoolExecutor(
+internal open class BoundedExecutor(threadFactory: (Runnable) -> Thread) : ThreadPoolExecutor(
     REJECTION_WORKERS, REJECTION_WORKERS, 0L, MILLISECONDS, ArrayBlockingQueue(REJECTION_PENDING_LIMIT),
     { task -> threadFactory(task).apply { isDaemon = true } },
     { task, pool ->

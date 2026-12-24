@@ -23,6 +23,21 @@ object QueueRejectionSpec : Spek({
         assertReleasedSlots { action -> rejection.subscribe({}, { action() }) }
     }
 
+    test("retrying a cancelled runnable leaves the admission queue empty") {
+        BoundedExecutor(::Thread).use { executor ->
+            val scheduler = Schedulers.from(executor)
+            withBlockedWorkers({ scheduler.scheduleDirect(it) }) {
+                val task = executor.submit(Runnable {})
+                assertEquals(1, executor.queue.size)
+                assertTrue(task.cancel(false))
+                assertTrue(executor.queue.isEmpty())
+
+                executor.execute(task as Runnable)
+                assertTrue(executor.queue.isEmpty())
+            }
+        }
+    }
+
     test("a rejection already delivered on a rejection worker stays on that worker") {
         val rejection = QueueRejection("Queue full")
         val threads = mutableListOf<Thread>()
