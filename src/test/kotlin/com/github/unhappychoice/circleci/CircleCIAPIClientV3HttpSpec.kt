@@ -546,6 +546,23 @@ object CircleCIAPIClientV3HttpSpec : Spek({
         }
     }
 
+    test("rejects null entries in project listings") {
+        val error = assertThrows(JsonSyntaxException::class.java) {
+            Gson().fromJson("""{"data":[null],"page":{}}""", ProjectListResponse::class.java)
+        }
+
+        assertTrue(error.message.orEmpty().contains("project ID"))
+    }
+
+    test("round trips project summaries with their original IDs") {
+        val gson = Gson()
+        val project = expectedProject(isFollowed = true)
+        val json = gson.toJsonTree(project)
+
+        assertEquals(projectId, json.asJsonObject["id"].asString)
+        assertEquals(project, gson.fromJson(json, ProjectListResponse.ProjectSummary::class.java))
+    }
+
     listOf(null, "null", "\"\"", "\"   \"", "123", "true", "{}", "[]").forEach { id ->
         test("rejects ${id ?: "missing"} project IDs in organization and followed project listings") {
             MockWebServer().use { server ->
