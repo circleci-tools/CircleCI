@@ -45,11 +45,12 @@ object AsyncRequestPreparationSpec : Spek({
   }
 
   test("a full notification pool rejects a Completable before preparation starts") {
-    val preparation = AsyncRequestPreparation(maxPendingCalls = 0)
+    val notifications = ResultNotifications("test")
+    val preparation = AsyncRequestPreparation(maxPendingCalls = 0, notifications = notifications)
     val subscriptions = CompositeDisposable()
     try {
       repeat(NOTIFICATION_CAPACITY) {
-        subscriptions.add(apiNotifications.reserve { Maybe.never<Unit>() }.test())
+        subscriptions.add(notifications.reserve { Maybe.never<Unit>() }.test().assertEmpty())
       }
       preparation.prepare(Completable.fromAction { error("Unexpected preparation") })
         .test().assertFailure(RejectedExecutionException::class.java)
