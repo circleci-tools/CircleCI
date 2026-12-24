@@ -15,7 +15,10 @@ import java.util.concurrent.SynchronousQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit.SECONDS
 
-internal class AsyncRequestPreparation(private val maxPendingCalls: Int) {
+internal class AsyncRequestPreparation(
+  private val maxPendingCalls: Int,
+  private val notifications: ResultNotifications = apiNotifications
+) {
   private val pending = linkedSetOf<FutureTask<Unit>>()
   private var active = 0
 
@@ -30,7 +33,7 @@ internal class AsyncRequestPreparation(private val maxPendingCalls: Int) {
     // Retrofit may report the interrupt before asynchronous call cancellation acquires its lock.
     val request = source.onErrorComplete { it is InterruptedException && cancellation.isDisposed }
       .unsubscribeOn(Schedulers.io())
-    apiNotifications.reserve { scheduler ->
+    notifications.reserve { scheduler ->
       ready(cancellation).andThen(scheduleResult(request.singleElement(), scheduler))
     }.toObservable().doOnDispose(cancellation::dispose)
   }
