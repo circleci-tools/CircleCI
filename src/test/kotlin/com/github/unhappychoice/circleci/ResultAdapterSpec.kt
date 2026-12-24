@@ -4,10 +4,13 @@ import com.github.unhappychoice.circleci.v2.response.ContextEnvironmentVariableU
 import com.github.unhappychoice.circleci.v2.response.EnvironmentVariable
 import com.github.unhappychoice.circleci.v2.response.PipelineRunBody
 import com.github.unhappychoice.circleci.v2.response.PipelineRunResult
+import com.github.unhappychoice.circleci.v2.response.ResultAdapterFactory
 import com.google.gson.Gson
 import com.google.gson.JsonParseException
 import com.google.gson.JsonParser
+import com.google.gson.reflect.TypeToken
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.spekframework.spek2.Spek
 import java.time.OffsetDateTime
@@ -22,6 +25,10 @@ object ResultAdapterSpec : Spek({
             assertEquals(result, gson.fromJson(json, type))
             assertEquals(result, gson.fromJson(json, result.javaClass))
         }
+    }
+
+    test("leaves the pipeline body to Gson") {
+        assertNull(ResultAdapterFactory().create(gson, TypeToken.get(PipelineRunBody::class.java)))
     }
 
     test("skips nested unknown fields and accepts an acknowledgment when updated_at is missing") {

@@ -28,12 +28,12 @@ internal class ResultAdapterFactory : TypeAdapterFactory {
     }
 
     private fun <T> TypeToken<*>.adapter(
-        decode: (JsonReader) -> T,
+        decode: (JsonReader) -> (T & Any),
         encode: (JsonWriter, T) -> Unit
     ): TypeAdapter<T> = object : TypeAdapter<T>() {
         override fun read(reader: JsonReader): T = decode(reader).also { result ->
             if (!rawType.isInstance(result)) {
-                throw JsonParseException("Expected ${rawType.simpleName} but received ${result?.javaClass?.simpleName}")
+                throw JsonParseException("Expected ${rawType.simpleName} but received ${result.javaClass.simpleName}")
             }
         }
 
