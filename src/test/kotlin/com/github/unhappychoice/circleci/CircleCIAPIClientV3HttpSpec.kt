@@ -482,8 +482,11 @@ object CircleCIAPIClientV3HttpSpec : Spek({
                     repeat(2) { server.enqueue(runPage("null", "{}", workflows = workflows.toString())) }
                     val client = server.client()
 
-                    client.listProjectRuns(projectId).test().assertFailure(JsonSyntaxException::class.java)
-                    client.listMyRuns().test().assertFailure(JsonSyntaxException::class.java)
+                    listOf(client.listProjectRuns(projectId), client.listMyRuns()).forEach { listing ->
+                        listing.test().assertNoValues().assertNotComplete().assertError { error ->
+                            error is JsonSyntaxException && error.message == "Expected $field in workflow summary"
+                        }
+                    }
                 }
             }
         }
