@@ -452,6 +452,11 @@ object CircleCIAPIClientV3HttpSpec : Spek({
 
     listOf(
         Triple("populated", workflowSummaryJson, workflowSummary),
+        Triple(
+            "empty",
+            """{"items":[],"count_by_phase":{},"count_by_outcome":{},"total_count":0,"is_truncated":false}""",
+            RunListResponse.WorkflowSummary(emptyList(), emptyMap(), emptyMap(), 0, false)
+        ),
         Triple("null", "null", null),
         Triple("omitted", null, null)
     ).forEach { (scenario, workflows, expected) ->
@@ -463,6 +468,23 @@ object CircleCIAPIClientV3HttpSpec : Spek({
 
                 assertEquals(expected, client.listProjectRuns(projectId).blockingSingle().data.first().attributes.workflows)
                 assertEquals(expected, client.listMyRuns().blockingSingle().data.first().attributes.workflows)
+            }
+        }
+    }
+
+    listOf("items", "count_by_phase", "count_by_outcome", "total_count", "is_truncated").forEach { field ->
+        listOf("omitted", "null").forEach { scenario ->
+            test("both run listings reject workflows with $scenario $field") {
+                val workflows = JsonParser.parseString(workflowSummaryJson).asJsonObject
+                if (scenario == "omitted") workflows.remove(field) else workflows.add(field, null)
+                MockWebServer().use { server ->
+                    server.start()
+                    repeat(2) { server.enqueue(runPage("null", "{}", workflows = workflows.toString())) }
+                    val client = server.client()
+
+                    client.listProjectRuns(projectId).test().assertFailure(JsonSyntaxException::class.java)
+                    client.listMyRuns().test().assertFailure(JsonSyntaxException::class.java)
+                }
             }
         }
     }
