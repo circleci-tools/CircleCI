@@ -39,6 +39,7 @@ internal class ResultNotifications(private val name: String) {
 
     class Slot(private val slots: Semaphore, private val executor: ThreadPoolExecutor) : Executor, Runnable {
         private var cancelled = false
+        private var started = false
         private var notification: Runnable? = null
 
         @Synchronized
@@ -50,7 +51,10 @@ internal class ResultNotifications(private val name: String) {
 
         override fun run() {
             try {
-                val command = synchronized(this) { if (cancelled) null else notification }
+                val command = synchronized(this) {
+                    started = true
+                    if (cancelled) null else notification
+                }
                 command?.run()
             } finally {
                 slots.release()
@@ -61,6 +65,7 @@ internal class ResultNotifications(private val name: String) {
         fun cancel() {
             if (cancelled) return
             cancelled = true
+            if (started) return
             // Once dequeued, only the worker can release the slot, even during a blocked callback.
             if (notification == null || executor.remove(this)) slots.release()
         }
