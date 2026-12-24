@@ -525,12 +525,22 @@ object CircleCIAPIClientV3HttpSpec : Spek({
         }
     }
 
+    test("rejects a null project in a project listing") {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse(body = """{"data":[null],"page":{}}"""))
+
+            server.client().listFollowedProjects().test().assertFailure(JsonSyntaxException::class.java)
+        }
+    }
+
     listOf(
-        "omitted" to """{"name":"my-project"}""",
-        "null" to """{"name":"my-project","is_followed":null}""",
-        "string" to """{"name":"my-project","is_followed":"false"}"""
+        "null attributes" to "null",
+        "omitted is_followed" to """{"name":"my-project"}""",
+        "null is_followed" to """{"name":"my-project","is_followed":null}""",
+        "string is_followed" to """{"name":"my-project","is_followed":"false"}"""
     ).forEach { (scenario, attributes) ->
-        test("both project listings reject $scenario is_followed values") {
+        test("both project listings reject $scenario") {
             MockWebServer().use { server ->
                 server.start()
                 repeat(2) { server.enqueue(projectPageWithAttributes(attributes, "{}")) }
