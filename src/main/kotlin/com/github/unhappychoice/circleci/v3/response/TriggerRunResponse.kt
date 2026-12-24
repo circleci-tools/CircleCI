@@ -4,7 +4,6 @@ import com.google.gson.JsonDeserializationContext
 import com.google.gson.JsonDeserializer
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
-import com.google.gson.JsonPrimitive
 import com.google.gson.JsonSyntaxException
 import com.google.gson.annotations.JsonAdapter
 import java.lang.reflect.Type
@@ -26,10 +25,7 @@ internal class TriggerRunResponseDeserializer : JsonDeserializer<TriggerRunRespo
         val data = (json as? JsonObject)?.get("data") as? JsonObject
             ?: throw JsonSyntaxException("Expected run data to be an object")
 
-        val id = data.get("id")
-        if (id !is JsonPrimitive || !id.isString || id.asString.isBlank()) {
-            throw JsonSyntaxException("Expected a nonblank string run ID")
-        }
+        data.requireRunId()
         return TriggerRunResponse(context.deserialize(data, TriggerRunResponse.Data::class.java))
     }
 }

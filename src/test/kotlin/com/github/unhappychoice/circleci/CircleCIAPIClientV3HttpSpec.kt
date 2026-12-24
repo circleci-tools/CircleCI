@@ -613,6 +613,32 @@ object CircleCIAPIClientV3HttpSpec : Spek({
         }
     }
 
+    listOf(
+        "missing" to "",
+        "null" to """"id":null,""",
+        "empty" to """"id":"",""",
+        "blank" to """"id":"  ",""",
+        "numeric" to """"id":123,""",
+        "boolean" to """"id":true,"""
+    ).forEach { (scenario, idField) ->
+        test("both run listings reject a $scenario ID after a valid run") {
+            MockWebServer().use { server ->
+                server.start()
+                val attributes = """{"phase":"ended","created_at":"2026-01-01T00:00:00Z","number":1}"""
+                val body = """
+                    {"data":[{"id":"$runId","attributes":$attributes},
+                    {${idField}"attributes":$attributes}],"page":{}}
+                """.trimIndent()
+                val client = server.client()
+                listOf(client.listProjectRuns(projectId), client.listMyRuns()).forEach { response ->
+                    server.enqueue(MockResponse(body = body))
+                    val error = assertThrows(JsonSyntaxException::class.java) { response.blockingSingle() }
+                    assertEquals("Expected a nonblank string run ID", error.message)
+                }
+            }
+        }
+    }
+
     test("lists project runs and follows the opaque next cursor") {
         MockWebServer().use { server ->
             server.start()
