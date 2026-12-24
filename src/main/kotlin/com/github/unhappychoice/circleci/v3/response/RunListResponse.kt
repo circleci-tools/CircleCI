@@ -3,6 +3,7 @@ package com.github.unhappychoice.circleci.v3.response
 import com.google.gson.annotations.JsonAdapter
 import com.google.gson.annotations.SerializedName
 
+@JsonAdapter(ListResponseAdapterFactory::class)
 data class RunListResponse(val data: List<RunSummary>, val page: Page) {
     data class RunSummary(val id: String, val attributes: Attributes, val references: References?) {
         val branch: String? get() = vcs?.branch

@@ -1,7 +1,9 @@
 package com.github.unhappychoice.circleci.v3.response
 
+import com.google.gson.annotations.JsonAdapter
 import com.google.gson.annotations.SerializedName
 
+@JsonAdapter(ListResponseAdapterFactory::class)
 data class ProjectListResponse(val data: List<ProjectSummary>, val page: Page) {
     data class ProjectSummary(val id: String, val attributes: Attributes, val references: References)
 
