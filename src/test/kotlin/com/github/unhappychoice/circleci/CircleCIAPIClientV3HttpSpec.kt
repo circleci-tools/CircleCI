@@ -546,16 +546,37 @@ object CircleCIAPIClientV3HttpSpec : Spek({
         }
     }
 
+    listOf(null, "null", "\"\"", "\"   \"", "123", "true", "{}", "[]").forEach { id ->
+        test("rejects ${id ?: "missing"} project IDs in organization and followed project listings") {
+            MockWebServer().use { server ->
+                server.start()
+                repeat(2) { server.enqueue(projectPage(isFollowed = true, page = "{}", id = id)) }
+                val client = server.client()
+
+                listOf(client.listOrganizationProjects(organizationId), client.listFollowedProjects()).forEach { listing ->
+                    listing.test().assertNoValues().assertError {
+                        it is JsonSyntaxException && it.message.orEmpty().contains("project ID")
+                    }
+                }
+            }
+        }
+    }
+
     test("lists followed projects without default pagination parameters") {
         MockWebServer().use { server ->
             server.start()
             server.enqueue(projectPage(isFollowed = true, page = "{}"))
 
-            val response = server.client().listFollowedProjects().blockingSingle()
+            val client = server.client()
+            val response = client.listFollowedProjects().blockingSingle()
 
             assertRequest(server.takeRequest(5, SECONDS)!!, "GET", "/api/v3/projects?filter%5Bfollowing%5D=true")
             assertEquals(listOf(expectedProject(isFollowed = true)), response.data)
             assertEquals(ProjectListResponse.Page(null, null), response.page)
+
+            server.enqueue(MockResponse(body = """{"data":[],"page":{}}"""))
+            client.listProjectRuns(response.data.single().copy().id).blockingSingle()
+            assertRequest(server.takeRequest(5, SECONDS)!!, "GET", "/api/v3/runs?filter%5Bproject_id%5D=$projectId")
         }
     }
 
@@ -774,11 +795,11 @@ private fun expectedProject(isFollowed: Boolean) = ProjectListResponse.ProjectSu
     )
 )
 
-private fun projectPage(isFollowed: Boolean, page: String) = MockResponse(
+private fun projectPage(isFollowed: Boolean, page: String, id: String? = "\"$projectId\"") = MockResponse(
     body = """
         {
           "data": [{
-            "id": "$projectId",
+            ${id?.let { """"id": $it,""" }.orEmpty()}
             "attributes": {"name": "my-project", "is_followed": $isFollowed},
             "references": {"org": {"id": "$organizationId", "attributes": {"name": "my-org"}}}
           }],
