@@ -9,6 +9,7 @@ import com.google.gson.stream.JsonWriter
 
 @JsonAdapter(ResultAdapterFactory::class)
 sealed class PipelineRunResult {
+    @JsonAdapter(ResultAdapterFactory::class)
     data class Created(
         val id: String,
         val number: Long? = null,
@@ -16,6 +17,7 @@ sealed class PipelineRunResult {
         val createdAt: String? = null
     ) : PipelineRunResult()
 
+    @JsonAdapter(ResultAdapterFactory::class)
     data class Skipped(val message: String) : PipelineRunResult()
 }
 

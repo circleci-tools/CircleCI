@@ -12,6 +12,8 @@ class TriggerRunRequest(
     checkout: Ref? = null,
     parameters: Map<String, Any>? = null
 ) {
+    private class RefDeserializer : TriggerReferenceDeserializer<Ref>(::Ref)
+
     @JsonAdapter(RefDeserializer::class)
     data class Ref(val branch: String? = null, val tag: String? = null) {
         init {
@@ -30,6 +32,4 @@ class TriggerRunRequest(
     )
     private data class References(val pipeline: Pipeline)
     private data class Pipeline(val id: String)
-
-    private class RefDeserializer : TriggerReferenceDeserializer<Ref>(::Ref)
 }

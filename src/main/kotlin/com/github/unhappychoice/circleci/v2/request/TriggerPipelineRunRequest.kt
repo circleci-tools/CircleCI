@@ -17,6 +17,8 @@ data class TriggerPipelineRunRequest(
 ) {
     override fun toString() = redactedToString(this)
 
+    private class RefDeserializer : TriggerReferenceDeserializer<Ref>(::Ref)
+
     @JsonAdapter(RefDeserializer::class)
     data class Ref(val branch: String? = null, val tag: String? = null) {
         init {
@@ -34,6 +36,4 @@ data class TriggerPipelineRunRequest(
             "Config and checkout must use the same reference type"
         }
     }
-
-    private class RefDeserializer : TriggerReferenceDeserializer<Ref>(::Ref)
 }

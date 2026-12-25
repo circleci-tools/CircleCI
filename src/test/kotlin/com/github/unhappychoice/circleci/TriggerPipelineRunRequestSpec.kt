@@ -5,6 +5,7 @@ import com.github.unhappychoice.circleci.v2.request.TriggerRequestAdapterFactory
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonParser
+import com.google.gson.reflect.TypeToken
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
@@ -22,6 +23,11 @@ object TriggerPipelineRunRequestSpec : Spek({
     test("the trigger adapter preserves JSON null when registered directly") {
         val gson = GsonBuilder().registerTypeAdapterFactory(TriggerRequestAdapterFactory()).create()
         assertNull(gson.fromJson("null", TriggerPipelineRunRequest::class.java))
+    }
+
+    test("the trigger adapter preserves a null request without validating references") {
+        val adapter = TriggerRequestAdapterFactory().create(Gson(), TypeToken.get(TriggerPipelineRunRequest::class.java))
+        assertNull(adapter.fromJson("null"))
     }
 
     test("rejects refs with both branch and tag or neither") {
