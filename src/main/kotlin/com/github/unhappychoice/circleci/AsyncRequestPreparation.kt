@@ -15,7 +15,10 @@ import java.util.concurrent.SynchronousQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit.SECONDS
 
-internal class AsyncRequestPreparation(private val maxPendingCalls: Int) {
+internal class AsyncRequestPreparation(
+  private val maxPendingCalls: Int,
+  private val notifications: ResultNotifications = apiNotifications
+) {
   private val pending = linkedSetOf<FutureTask<Unit>>()
   private var active = 0
 
@@ -30,7 +33,7 @@ internal class AsyncRequestPreparation(private val maxPendingCalls: Int) {
     // Retrofit may report the interrupt before asynchronous call cancellation acquires its lock.
     val request = source.onErrorComplete { it is InterruptedException && cancellation.isDisposed }
     val result = asyncDisposals.bind(request).singleElement()
-    apiNotifications.reserve { scheduler ->
+    notifications.reserve { scheduler ->
       ready(cancellation).andThen(scheduleResult(result, scheduler))
     }.toObservable().doOnDispose(cancellation::dispose)
   }
@@ -38,11 +41,14 @@ internal class AsyncRequestPreparation(private val maxPendingCalls: Int) {
   fun prepare(source: Completable): Completable = prepare(source.toObservable<Any>()).ignoreElements()
 
   // Retrofit emits at most one value. Schedule the result only once it is ready.
-  private fun <T : Any> scheduleResult(source: Maybe<T>, scheduler: Scheduler): Maybe<T> =
-    source.materialize().flatMap { result ->
-      val target = if (result.error is AsyncCallOverloadException) httpErrorScheduler else scheduler
+  private fun <T : Any> scheduleResult(source: Maybe<T>, scheduler: Scheduler): Maybe<T> {
+    // A blocking retry cannot wait for the same overload pool that is running its handler.
+    val overloadScheduler = if (currentErrorPool.get() === httpErrors) scheduler else httpErrorScheduler
+    return source.materialize().flatMap { result ->
+      val target = if (result.error is AsyncCallOverloadException) overloadScheduler else scheduler
       Single.just(result).observeOn(target)
     }.dematerialize { it }
+  }
 
   private fun ready(cancellation: SerialDisposable): Completable = Completable.create { emitter ->
     val task = FutureTask { emitter.onComplete() }
@@ -85,15 +91,20 @@ internal class AsyncRequestPreparation(private val maxPendingCalls: Int) {
 
   private companion object {
     const val MAX_CONCURRENT = 5
+    val currentErrorPool = ThreadLocal<ThreadPoolExecutor>()
 
     // Only the subscribing thread can run overflow callbacks, always outside the admission lock.
     val rejections = errorPool(SynchronousQueue()).apply {
       rejectedExecutionHandler = ThreadPoolExecutor.CallerRunsPolicy()
     }
 
-    fun errorPool(queue: BlockingQueue<Runnable>) = ThreadPoolExecutor(
+    fun errorPool(queue: BlockingQueue<Runnable>) = object : ThreadPoolExecutor(
       MAX_CONCURRENT, MAX_CONCURRENT, 60, SECONDS, queue,
       Thread.ofPlatform().daemon().name("CircleCI-overload-", 0).factory(),
-    ).apply { allowCoreThreadTimeOut(true) }
+    ) {
+      override fun beforeExecute(thread: Thread, task: Runnable) {
+        currentErrorPool.set(this)
+      }
+    }.apply { allowCoreThreadTimeOut(true) }
   }
 }

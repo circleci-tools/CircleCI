@@ -14,10 +14,13 @@ import java.util.concurrent.TimeUnit.MILLISECONDS
 import java.util.concurrent.atomic.AtomicBoolean
 
 internal class AsyncCallQueue(private val maxPendingCalls: Int, dispatcher: Dispatcher? = null) {
+    private typealias Cancellations = MutableList<QueuedCall>
+    private typealias PendingStart = (Cancellations) -> Unit
+
     // Serialize admission and enqueue for Retrofit calls sharing this transport.
     private val enqueueLock = Any()
     // Compare only the heads of eligible host queues to preserve arrival order.
-    private val pendingByHost = linkedMapOf<String, LinkedHashMap<() -> Unit, Long>>()
+    private val pendingByHost = linkedMapOf<String, LinkedHashMap<PendingStart, Long>>()
     private val needsCapacityPolling = dispatcher != null
     private var pendingCount = 0
     private var nextSequence = 0L
@@ -38,23 +41,33 @@ internal class AsyncCallQueue(private val maxPendingCalls: Int, dispatcher: Disp
         return QueuedCall(delegate.newCall(taggedRequest), delegate, pendingLookup, pollingStopped)
     }
 
-    private fun enqueuePending(host: String, start: () -> Unit) {
+    private fun enqueuePending(host: String, start: PendingStart, cancellations: Cancellations) {
         val wasEmpty = pendingByHost.isEmpty()
         pendingByHost.getOrPut(host) { linkedMapOf() }[start] = nextSequence++
         pendingCount++
-        if (wasEmpty || !needsCapacityPolling || pendingCount > maxPendingCalls) admitPending()
+        if (wasEmpty || !needsCapacityPolling || pendingCount > maxPendingCalls) admitPending(cancellations)
     }
 
-    private fun onCapacityAvailable() = synchronized(enqueueLock) { admitPending() }
+    private fun onCapacityAvailable() = withAdmission(::admitPending)
 
-    private fun removePending(host: String, start: () -> Unit) {
+    private inline fun withAdmission(block: (Cancellations) -> Unit) {
+        val cancellations = mutableListOf<QueuedCall>()
+        try {
+            synchronized(enqueueLock) { block(cancellations) }
+        } finally {
+            // OkHttp cancellation listeners can block admission for unrelated calls.
+            cancellations.forEach { it.cancelTransport() }
+        }
+    }
+
+    private fun removePending(host: String, start: PendingStart) {
         val calls = pendingByHost.getValue(host)
         calls.remove(start)
         pendingCount--
         if (calls.isEmpty()) pendingByHost.remove(host)
     }
 
-    private fun admitPending() {
+    private fun admitPending(cancellations: Cancellations) {
         while (pendingByHost.isNotEmpty()) {
             val running = dispatcher.runningCalls()
             if (running.size >= dispatcher.maxRequests) break
@@ -64,15 +77,15 @@ internal class AsyncCallQueue(private val maxPendingCalls: Int, dispatcher: Disp
                 .minByOrNull { (_, calls) -> calls.entries.first().value } ?: break
             val start = calls.keys.first()
             removePending(host, start)
-            start()
+            start(cancellations)
         }
         if (needsCapacityPolling && pendingByHost.isNotEmpty() && !retryScheduled) {
             // Check for capacity changes outside the async executor, such as a raised limit.
             retryScheduled = true
             Schedulers.io().scheduleDirect({
-                synchronized(enqueueLock) {
+                withAdmission { retryCancellations ->
                     retryScheduled = false
-                    admitPending()
+                    admitPending(retryCancellations)
                 }
             }, 25, MILLISECONDS)
         }
@@ -88,7 +101,8 @@ internal class AsyncCallQueue(private val maxPendingCalls: Int, dispatcher: Disp
         private val requestHost = call.request().url.host
         @Volatile
         private var canceled = false
-        private var pendingStart: (() -> Unit)? = null
+        private var transportCancellationRequested = false
+        private var pendingStart: PendingStart? = null
 
         override fun isExecuted(): Boolean = executed.get()
 
@@ -102,17 +116,17 @@ internal class AsyncCallQueue(private val maxPendingCalls: Int, dispatcher: Disp
 
         override fun enqueue(responseCallback: Callback) {
             check(executed.compareAndSet(false, true)) { "Already Executed" }
-            synchronized(enqueueLock) {
-                if (shouldSkip()) {
+            withAdmission { cancellations ->
+                if (shouldSkip(cancellations)) {
                     notifyCanceled(responseCallback)
                     return
                 }
                 val pending = pendingAdmission.get()
-                val start: () -> Unit = {
+                val start: PendingStart = { cancellationsAtStart ->
                     pending?.replace(null)
                     pendingStart = null
                     if (pending?.isDisposed == true) canceled = true
-                    if (shouldSkip()) {
+                    if (shouldSkip(cancellationsAtStart)) {
                         notifyCanceled(responseCallback)
                     } else {
                         call.enqueue(responseCallback)
@@ -120,10 +134,10 @@ internal class AsyncCallQueue(private val maxPendingCalls: Int, dispatcher: Disp
                 }
                 pendingStart = start
                 // Consider the new call alongside older eligible calls before charging it a pending slot.
-                enqueuePending(requestHost, start)
+                enqueuePending(requestHost, start, cancellations)
                 if (pendingCount <= maxPendingCalls) {
                     if (pendingStart != null) pending?.set(Disposable.fromAction {
-                        synchronized(enqueueLock) { withdrawPending() }
+                        withAdmission(::withdrawPending)
                     })
                     return
                 }
@@ -134,32 +148,38 @@ internal class AsyncCallQueue(private val maxPendingCalls: Int, dispatcher: Disp
         }
 
         // Free the queue slot immediately. Retrofit and transport cancellation stay on the disposal pool.
-        private fun withdrawPending() {
+        private fun withdrawPending(cancellations: Cancellations) {
             val start = pendingStart ?: return
             canceled = true
             removePending(requestHost, start)
-            start()
+            start(cancellations)
         }
 
         override fun cancel() {
-            synchronized(enqueueLock) {
-                cancelTransport()
-                withdrawPending()
+            withAdmission { cancellations ->
+                if (transportCancellationRequested) return
+                markCanceled(cancellations)
+                withdrawPending(cancellations)
             }
         }
 
         override fun clone(): Call = newQueuedCall(delegate, call.request(), pollingStopped)
 
-        private fun shouldSkip(): Boolean {
+        private fun shouldSkip(cancellations: Cancellations): Boolean {
             if (canceled) return true
             if (pollingStopped?.invoke() != true) return false
             // The poll owns the deadline notification when admission expires.
-            cancelTransport()
+            markCanceled(cancellations)
             return true
         }
 
-        private fun cancelTransport() {
+        private fun markCanceled(cancellations: Cancellations) {
             canceled = true
+            transportCancellationRequested = true
+            cancellations.add(this)
+        }
+
+        fun cancelTransport() {
             try {
                 call.cancel()
             } finally {

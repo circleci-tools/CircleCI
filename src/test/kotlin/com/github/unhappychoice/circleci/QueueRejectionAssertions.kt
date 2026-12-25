@@ -20,7 +20,8 @@ internal fun assertBoundedRejections(polling: Boolean, forwarded: Boolean = fals
     val entered = CountDownLatch(REJECTION_WORKERS * stages)
     val backpressure = CountDownLatch(1)
     val release = CountDownLatch(1)
-    val capacity = (REJECTION_WORKERS + REJECTION_PENDING_LIMIT) * stages
+    val lookupCapacity = if (polling) SYNCHRONOUS_POLL_LIMIT + PENDING_POLL_LIMIT else 0
+    val capacity = (REJECTION_WORKERS + REJECTION_PENDING_LIMIT) * stages + lookupCapacity
     val resumed = CompletableFuture<String>()
     Executors.newSingleThreadExecutor().use { producer ->
         val burst = producer.submit(Callable {

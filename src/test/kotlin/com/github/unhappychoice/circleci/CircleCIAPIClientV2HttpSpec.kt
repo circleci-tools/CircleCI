@@ -405,7 +405,8 @@ object CircleCIAPIClientV2HttpSpec : Spek({
     group("lists project workflow job metrics") {
         val path = "/insights/gh%2FCircleCI-Public%2Fapi-preview-docs/workflows/build-and-test/jobs"
         val response = """{"items":[],"next_page_token":null}"""
-        val sharedQuery = "page-token=next&all-branches=true&branch=main&reporting-window=last-30-days"
+        val branchQuery = "page-token=next&branch=main&reporting-window=last-30-days"
+        val allBranchesQuery = "page-token=next&all-branches=true&reporting-window=last-30-days"
 
         test("sends the job-name filter") {
             withResponse(response, "GET", "$path?job-name=lint") { client ->
@@ -413,10 +414,10 @@ object CircleCIAPIClientV2HttpSpec : Spek({
             }
         }
 
-        test("sends the job-name filter with all shared filters") {
-            withResponse(response, "GET", "$path?$sharedQuery&job-name=lint") { client ->
+        test("filters a single branch by job name") {
+            withResponse(response, "GET", "$path?$branchQuery&job-name=lint") { client ->
                 client.getProjectWorkflowJobMetrics(
-                    projectSlug, "build-and-test", "next", true, "main", "last-30-days", jobName = "lint"
+                    projectSlug, "build-and-test", "next", null, "main", "last-30-days", jobName = "lint"
                 ).blockingSingle()
             }
         }
@@ -427,18 +428,18 @@ object CircleCIAPIClientV2HttpSpec : Spek({
             }
         }
 
-        test("sends the existing queries through the six-argument overload") {
-            withResponse(response, "GET", "$path?$sharedQuery") { client ->
+        test("requests all branches through the six-argument overload") {
+            withResponse(response, "GET", "$path?$allBranchesQuery") { client ->
                 client.getProjectWorkflowJobMetrics(
-                    projectSlug, "build-and-test", "next", true, "main", "last-30-days"
+                    projectSlug, "build-and-test", "next", true, null, "last-30-days"
                 ).blockingSingle()
             }
         }
 
         test("omits the job-name query when the filter is explicitly null") {
-            withResponse(response, "GET", "$path?$sharedQuery") { client ->
+            withResponse(response, "GET", "$path?$branchQuery") { client ->
                 client.getProjectWorkflowJobMetrics(
-                    projectSlug, "build-and-test", "next", true, "main", "last-30-days", jobName = null
+                    projectSlug, "build-and-test", "next", null, "main", "last-30-days", jobName = null
                 ).blockingSingle()
             }
         }
@@ -1267,16 +1268,22 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         test("omits unspecified webhook settings") {
             val source = EventSource("webhook", webhook = EventSource.Webhook())
             assertTriggerRequest(
-                CreateTriggerRequest(source),
-                """{"event_source":{"provider":"webhook","webhook":{}}}"""
+                CreateTriggerRequest(source, eventName = "alert", checkoutRef = "main", configRef = "config"),
+                """{
+                    "event_source":{"provider":"webhook","webhook":{}},
+                    "event_name":"alert","checkout_ref":"main","config_ref":"config"
+                }"""
             )
         }
 
         test("omits unspecified schedule settings") {
             val source = EventSource("schedule", schedule = EventSource.Schedule())
             assertTriggerRequest(
-                CreateTriggerRequest(source),
-                """{"event_source":{"provider":"schedule","schedule":{}}}"""
+                CreateTriggerRequest(source, eventName = "nightly", checkoutRef = "main", configRef = "config"),
+                """{
+                    "event_source":{"provider":"schedule","schedule":{}},
+                    "event_name":"nightly","checkout_ref":"main","config_ref":"config"
+                }"""
             )
         }
 

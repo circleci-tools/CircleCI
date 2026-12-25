@@ -215,7 +215,13 @@ object CircleCIAPIClientAsyncSpec : Spek({
     withSerialIo { io ->
       val release = CountDownLatch(1)
       val subscriptions = CompositeDisposable()
+      val transportCanceled = CountDownLatch(1)
       val transport = OkHttpClient.Builder()
+        .eventListener(object : EventListener() {
+          override fun canceled(call: Call) {
+            if (call.request().url.encodedPath == "/api/v2/pipeline/canceled/workflow") transportCanceled.countDown()
+          }
+        })
         .dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 1 })
         .build()
       MockWebServer().use { server ->
@@ -274,6 +280,9 @@ object CircleCIAPIClientAsyncSpec : Spek({
           replacement.awaitDone(5, SECONDS).assertComplete().assertNoErrors()
           canceled.assertEmpty()
           assertEquals(3, server.requestCount)
+          assertEquals(1L, transportCanceled.count)
+          gate.open()
+          assertTrue(transportCanceled.await(5, SECONDS))
         } finally {
           gate.open()
           release.countDown()
