@@ -14,16 +14,18 @@ internal class QueueRejection(message: String) : RejectedExecutionException(mess
 internal const val REJECTION_WORKERS = 4
 internal const val REJECTION_PENDING_LIMIT = 128
 
-internal fun <T : Any> Single<T>.notifyResult(scheduler: Scheduler): Single<T> = Single.defer {
+internal fun <T : Any> Single<T>.notifyResult(scheduler: Scheduler, polling: Boolean = false): Single<T> = Single.defer {
     // Poll admission can switch threads before the queue rejects a blocking retry.
-    val fromRejectionWorker = Thread.currentThread() is RejectionThread
+    val caller = Thread.currentThread()
     flatMap(
         { Single.just(it).observeOn(scheduler) },
         { error ->
             val failure = Single.error<T>(error)
             when {
                 error !is QueueRejection -> failure.observeOn(scheduler)
-                fromRejectionWorker || Thread.currentThread() is RejectionThread -> failure
+                caller is RejectionThread || Thread.currentThread() is RejectionThread -> failure
+                polling && caller is PollAdmissionThread -> failure
+                polling -> failure.observeOn(rejectionScheduler).subscribeOn(pollAdmissionScheduler)
                 else -> failure.observeOn(rejectionScheduler)
             }
         },
