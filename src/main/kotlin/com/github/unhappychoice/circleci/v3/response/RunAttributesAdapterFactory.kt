@@ -15,13 +15,17 @@ internal class RunAttributesAdapterFactory : TypeAdapterFactory {
     @Suppress("UNCHECKED_CAST")
     override fun <T> create(gson: Gson, type: TypeToken<T>): TypeAdapter<T>? {
         val adapter = when (type.rawType) {
+            RunListResponse.RunSummary::class.java ->
+                gson.getDelegateAdapter(this, TypeToken.get(RunListResponse.RunSummary::class.java))
+                    .adapt(::validateSummary) { it }
             RunResponse.Attributes::class.java -> gson.getAdapter(RunAttributes::class.java).adapt(RunAttributes::toDetail) {
                 RunAttributes(it.phase, it.currentOutcome, it.createdAt, it.number, it.errors, it.warnings)
             }
             RunListResponse.Attributes::class.java ->
                 gson.getAdapter(RunListingAttributes::class.java).adapt(RunListingAttributes::toSummary) {
                     RunListingAttributes(
-                        it.phase, it.currentOutcome, it.createdAt, it.number, it.errors, it.warnings, it.workflows
+                        it.phase, it.currentOutcome, it.createdAt, it.number, it.errors, it.warnings,
+                        it.workflows?.let(::ListingWorkflows)
                     )
                 }
             else -> return null
@@ -29,14 +33,20 @@ internal class RunAttributesAdapterFactory : TypeAdapterFactory {
         return adapter as TypeAdapter<T>
     }
 
-    private fun <W : RunAttributes, T> TypeAdapter<W>.adapt(
+    private fun validateSummary(summary: RunListResponse.RunSummary): RunListResponse.RunSummary {
+        val attributes: RunListResponse.Attributes? = summary.attributes
+        if (attributes == null) throw JsonSyntaxException("Expected attributes in run listing entry")
+        return summary
+    }
+
+    private fun <W, T> TypeAdapter<W>.adapt(
         decode: (W) -> T,
         encode: (T) -> W
     ): TypeAdapter<T> = object : TypeAdapter<T>() {
         override fun read(reader: JsonReader): T {
-            val attributes = this@adapt.read(reader)
-            attributes.validateDiagnostics()
-            return decode(attributes)
+            val value = this@adapt.read(reader)
+            if (value is RunAttributes) value.validateDiagnostics()
+            return decode(value)
         }
 
         override fun write(writer: JsonWriter, value: T) = this@adapt.write(writer, encode(value))
@@ -85,7 +95,7 @@ private class RunListingAttributes(
     number: Long? = null,
     errors: List<RunError>? = null,
     warnings: List<RunWarning>? = null,
-    val workflows: RunListResponse.WorkflowSummary? = null
+    private val workflows: ListingWorkflows? = null
 ) : RunAttributes(phase, currentOutcome, createdAt, number, errors, warnings) {
     fun toSummary() = RunListResponse.Attributes(
         phase = phase ?: throw JsonSyntaxException("Expected a phase in run listing attributes"),
@@ -94,6 +104,28 @@ private class RunListingAttributes(
         number = number ?: throw JsonSyntaxException("Expected a pipeline number in run listing attributes"),
         errors = errors,
         warnings = warnings,
-        workflows = workflows
+        workflows = workflows?.toSummary()
     )
+}
+
+private class ListingWorkflows(
+    private val items: List<RunListResponse.Workflow>? = null,
+    @SerializedName("count_by_phase") private val countByPhase: Map<String, Int>? = null,
+    @SerializedName("count_by_outcome") private val countByOutcome: Map<String, Int>? = null,
+    @SerializedName("total_count") private val totalCount: Int? = null,
+    @SerializedName("is_truncated") private val isTruncated: Boolean? = null
+) {
+    constructor(summary: RunListResponse.WorkflowSummary) : this(
+        summary.items, summary.countByPhase, summary.countByOutcome, summary.totalCount, summary.isTruncated
+    )
+
+    fun toSummary() = RunListResponse.WorkflowSummary(
+        items = items ?: throw missingField("items"),
+        countByPhase = countByPhase ?: throw missingField("count_by_phase"),
+        countByOutcome = countByOutcome ?: throw missingField("count_by_outcome"),
+        totalCount = totalCount ?: throw missingField("total_count"),
+        isTruncated = isTruncated ?: throw missingField("is_truncated")
+    )
+
+    private fun missingField(field: String) = JsonSyntaxException("Expected $field in workflow summary")
 }
