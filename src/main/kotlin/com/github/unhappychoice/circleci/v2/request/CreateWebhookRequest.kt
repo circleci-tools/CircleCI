@@ -1,6 +1,7 @@
 package com.github.unhappychoice.circleci.v2.request
 
 import com.github.unhappychoice.circleci.Redacted
+import com.github.unhappychoice.circleci.WebhookCompletionKind
 import com.github.unhappychoice.circleci.redactedToString
 import com.google.gson.annotations.SerializedName
 
@@ -49,8 +50,8 @@ data class WebhookScopeRequest(
 )
 
 internal fun requireWebhookEvents(events: List<String>) {
-    require(events.all { it == "workflow-completed" || it == "job-completed" }) {
-        "Webhook events must be workflow-completed or job-completed."
+    require(events.all { WebhookCompletionKind.fromWireName(it) != null }) {
+        "Webhook events must be ${WebhookCompletionKind.entries.joinToString(" or ") { it.wireName }}."
     }
     require(events.distinct().size == events.size) { "Webhook events must be unique." }
 }
