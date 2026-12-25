@@ -31,6 +31,23 @@ internal class PipelineParametersAdapter : TypeAdapter<Map<String, Any?>>() {
     }
 }
 
+internal class NullablePipelineParametersAdapter :
+    NullPreservingParametersAdapter<Map<String, Any?>>(PipelineParametersAdapter())
+
+internal open class NullPreservingParametersAdapter<T>(private val delegate: TypeAdapter<T>) : TypeAdapter<T>() {
+    override fun read(reader: JsonReader): T = delegate.read(reader)
+
+    override fun write(writer: JsonWriter, value: T) {
+        val serializeNulls = writer.serializeNulls
+        try {
+            writer.serializeNulls = true
+            delegate.write(writer, value)
+        } finally {
+            writer.serializeNulls = serializeNulls
+        }
+    }
+}
+
 internal fun <T> GsonBuilder.pipelineParametersAdapter(type: TypeToken<T>): TypeAdapter<T> =
     setObjectToNumberStrategy(ToNumberPolicy.LAZILY_PARSED_NUMBER)
         .registerTypeAdapterFactory(StringMapAdapterFactory(checkNestedObjects = true))

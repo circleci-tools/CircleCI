@@ -6,5 +6,17 @@ package com.github.unhappychoice.circleci
  */
 interface CircleCIServerClient : CircleCIAPIClientV2, CircleCIArtifactClient
 
-internal class CircleCIServerClientImpl(client: CircleCIAPIClient) :
-  CircleCIServerClient, CircleCIAPIClientV2 by client.clientV2(), CircleCIArtifactClient by client
+internal class CircleCIServerClientImpl(private val client: CircleCIAPIClient) :
+  CircleCIServerClient, CircleCIAPIClientV2 by client.clientV2(), CircleCIArtifactClient by client {
+  override fun listContexts(
+    ownerId: String?,
+    ownerSlug: String?,
+    ownerType: String?,
+    pageToken: String?
+  ) = client.clientV2().listContexts(
+    requireNotNull(ownerId) { "CircleCI Server requires an owner ID to list contexts." },
+    ownerSlug,
+    ownerType,
+    pageToken
+  )
+}

@@ -53,6 +53,7 @@ data class UpdateScheduleParameters(
     override fun toString() = redactedToString(this)
 }
 
+@JsonAdapter(ValidatedRequestAdapterFactory::class)
 data class UpdateScheduleTimetable(
     @SerializedName("per-hour") val perHour: Int? = null,
     @SerializedName("hours-of-day") val hoursOfDay: List<Int>? = null,
@@ -70,7 +71,7 @@ data class UpdateScheduleTimetable(
 
 internal class UpdateScheduleParametersAdapterFactory : TypeAdapterFactory {
     override fun <T> create(gson: Gson, type: TypeToken<T>): TypeAdapter<T> {
-        val delegate = gson.getDelegateAdapter(this, type)
+        val delegate = gson.getDelegateAdapter(this, type).withValidatedSnapshot()
         val inputAdapter = gson.getAdapter(ScheduleUpdateInput::class.java)
         val jsonAdapter = gson.getAdapter(JsonElement::class.java)
         return object : TypeAdapter<T>() {

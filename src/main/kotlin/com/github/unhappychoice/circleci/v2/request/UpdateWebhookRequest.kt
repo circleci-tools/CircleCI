@@ -2,8 +2,10 @@ package com.github.unhappychoice.circleci.v2.request
 
 import com.github.unhappychoice.circleci.Redacted
 import com.github.unhappychoice.circleci.redactedToString
+import com.google.gson.annotations.JsonAdapter
 import com.google.gson.annotations.SerializedName
 
+@JsonAdapter(ValidatedRequestAdapterFactory::class)
 data class UpdateWebhookRequest(
     val name: String? = null,
     @Redacted val url: String? = null,
