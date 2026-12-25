@@ -4,7 +4,10 @@ import io.reactivex.rxjava3.core.Scheduler
 import io.reactivex.rxjava3.core.Single
 import io.reactivex.rxjava3.schedulers.Schedulers
 import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
 import java.util.concurrent.Future
+import java.util.concurrent.FutureTask
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit.MILLISECONDS
@@ -54,7 +57,7 @@ internal open class CircleCIWorker(task: Runnable, name: String) : Thread(task, 
 
 internal class PollTimerThread(task: Runnable) : CircleCIWorker(task, "CircleCI-poll-timer")
 
-private open class BoundedExecutor(threadFactory: (Runnable) -> Thread) : ThreadPoolExecutor(
+internal open class BoundedExecutor(threadFactory: (Runnable) -> Thread) : ThreadPoolExecutor(
     REJECTION_WORKERS, REJECTION_WORKERS, 0L, MILLISECONDS, ArrayBlockingQueue(REJECTION_PENDING_LIMIT),
     { task -> threadFactory(task).apply { isDaemon = true } },
     { task, pool ->
@@ -67,7 +70,21 @@ private open class BoundedExecutor(threadFactory: (Runnable) -> Thread) : Thread
             else -> task.run()
         }
     }
-)
+) {
+    override fun <T> newTaskFor(task: Runnable, result: T) = newTaskFor(Executors.callable(task, result))
+
+    override fun <T> newTaskFor(task: Callable<T>): FutureTask<T> = object : FutureTask<T>(task) {
+        override fun done() {
+            if (isCancelled) remove(this)
+        }
+    }
+
+    override fun execute(task: Runnable) {
+        super.execute(task)
+        // A timer retry can enqueue the future after cancellation already ran done().
+        if (task is Future<*> && task.isCancelled) remove(task)
+    }
+}
 
 // A nested subscription from another pool must not run subscriber code on its worker.
 private fun ThreadPoolExecutor.enqueueWithoutRunningCallback(task: Runnable) {
