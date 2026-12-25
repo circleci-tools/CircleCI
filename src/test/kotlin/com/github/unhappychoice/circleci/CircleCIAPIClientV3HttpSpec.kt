@@ -85,7 +85,7 @@ object CircleCIAPIClientV3HttpSpec : Spek({
                 val created = client.triggerRun(TriggerRunRequest(pipelineId)).blockingSingle()
 
                 val firstStatus = awaitRunVisibility(client, created.data.id, retryDelay = Duration.ZERO)
-                val result = awaitRunCompletion(client, firstStatus, pollInterval = 100.milliseconds, timeout = 5.seconds)
+                val result = awaitRunCompletion(client, created.data.id, firstStatus, pollInterval = 100.milliseconds, timeout = 5.seconds)
 
                 assertSame(firstStatus, result)
                 assertEquals("succeeded", result.data.attributes.currentOutcome)
@@ -94,6 +94,33 @@ object CircleCIAPIClientV3HttpSpec : Spek({
                     assertRequest(server.takeRequest(5, SECONDS)!!, "GET", "/api/v3/runs/$runId")
                 }
                 assertEquals(initialNotFound + 2, server.requestCount)
+            }
+        }
+    }
+
+    mapOf(
+        "mismatched" to """"id":"other-run",""",
+        "missing" to "",
+        "blank" to """"id":"   ",""",
+    ).forEach { (description, idField) ->
+        listOf("ended", "queued").forEach { phase ->
+            test("the README trigger flow rejects a $description ID on the first $phase response without polling") {
+                MockWebServer().use { server ->
+                    server.start()
+                    server.enqueue(createdRun())
+                    server.enqueue(MockResponse(
+                        body = """{"data":{$idField"attributes":{"phase":"$phase","current_outcome":"succeeded"}}}"""
+                    ))
+                    server.enqueue(MockResponse(code = 500))
+                    val client = server.client()
+                    val created = client.triggerRun(TriggerRunRequest(pipelineId)).blockingSingle()
+
+                    assertThrows(IllegalStateException::class.java) {
+                        val firstStatus = awaitRunVisibility(client, created.data.id, retryDelay = Duration.ZERO)
+                        awaitRunCompletion(client, created.data.id, firstStatus, 10.milliseconds, 5.seconds)
+                    }
+                    assertEquals(2, server.requestCount)
+                }
             }
         }
     }
@@ -116,7 +143,7 @@ object CircleCIAPIClientV3HttpSpec : Spek({
                 }
             }
 
-            val result = awaitRunCompletion(timedClient, firstStatus, pollInterval, timeout = 5.seconds)
+            val result = awaitRunCompletion(timedClient, created.data.id, firstStatus, pollInterval, timeout = 5.seconds)
 
             assertEquals("ended", result.data.attributes.phase)
             assertEquals("succeeded", result.data.attributes.currentOutcome)
@@ -190,15 +217,48 @@ object CircleCIAPIClientV3HttpSpec : Spek({
         }
     }
 
-    test("triggerRun accepts a run ID without project references") {
-        MockWebServer().use { server ->
-            server.start()
-            server.enqueue(MockResponse(code = 201, body = """{"data":{"id":"$runId"}}"""))
+    listOf("omitted" to "", "null" to ""","references":null""").forEach { (scenario, field) ->
+        test("triggerRun accepts a run ID with $scenario references") {
+            MockWebServer().use { server ->
+                server.start()
+                server.enqueue(MockResponse(code = 201, body = """{"data":{"id":"$runId"$field}}"""))
 
-            val response = server.client().triggerRun(TriggerRunRequest(pipelineId)).blockingSingle()
+                val response = server.client().triggerRun(TriggerRunRequest(pipelineId)).blockingSingle()
 
-            assertEquals(runId, response.data.id)
-            assertNull(response.data.references)
+                assertEquals(runId, response.data.id)
+                assertNull(response.data.references)
+            }
+        }
+    }
+
+    listOf(
+        "[]",
+        "{}",
+        """{"project":null}""",
+        """{"project":{}}""",
+        """{"project":{"id":null}}""",
+        """{"project":{"id":""}}""",
+        """{"project":{"id":"  "}}""",
+        """{"project":{"id":123}}""",
+        """{"project":{"id":true}}""",
+        """{"project":{"id":[]}}""",
+        """{"project":{"id":{}}}"""
+    ).forEach { references ->
+        test("run creation and both listings reject invalid project references in $references") {
+            MockWebServer().use { server ->
+                server.start()
+                val run = """
+                    {"id":"$runId","attributes":{"phase":"queued","number":1,
+                    "created_at":"2026-11-18T00:00:00Z"},"references":$references}
+                """.trimIndent()
+                server.enqueue(MockResponse(code = 201, body = """{"data":$run}"""))
+                repeat(2) { server.enqueue(MockResponse(body = """{"data":[$run],"page":{}}""")) }
+                val client = server.client()
+
+                client.triggerRun(TriggerRunRequest(pipelineId)).test().assertFailure(JsonSyntaxException::class.java)
+                client.listProjectRuns(projectId).test().assertFailure(JsonSyntaxException::class.java)
+                client.listMyRuns().test().assertFailure(JsonSyntaxException::class.java)
+            }
         }
     }
 
@@ -232,7 +292,15 @@ object CircleCIAPIClientV3HttpSpec : Spek({
         assertThrows(IllegalArgumentException::class.java) { TriggerRunRequest.Ref() }
     }
 
+    listOf("""{"config":{}}""", """{"checkout":{"branch":"main","tag":"v1"}}""").forEach { attributes ->
+        test("triggerRun rejects invalid references during decoding of $attributes") {
+            val json = """{"data":{"attributes":$attributes,"references":{"pipeline":{"id":"$pipelineId"}}}}"""
+            assertThrows(IllegalArgumentException::class.java) { Gson().fromJson(json, TriggerRunRequest::class.java) }
+        }
+    }
+
     mapOf(
+        "mixed references" to """{"config":{"branch":"main"},"checkout":{"tag":"v1"}}""",
         "numeric parameters" to """{"parameters":{"retries":2,"marker":9007199254740993,"threshold":0.1234567890123456789}}""",
         "omitted parameters" to "{}"
     ).forEach { (description, attributes) ->
@@ -452,7 +520,12 @@ object CircleCIAPIClientV3HttpSpec : Spek({
 
     listOf(
         Triple("populated", workflowSummaryJson(validWorkflow), workflowSummary),
-        Triple("empty", workflowSummaryJson(""), workflowSummary.copy(items = emptyList())),
+        Triple("truncated with no items", workflowSummaryJson(""), workflowSummary.copy(items = emptyList())),
+        Triple(
+            "empty",
+            """{"items":[],"count_by_phase":{},"count_by_outcome":{},"total_count":0,"is_truncated":false}""",
+            RunListResponse.WorkflowSummary(emptyList(), emptyMap(), emptyMap(), 0, false)
+        ),
         Triple("null", "null", null),
         Triple("omitted", null, null)
     ).forEach { (scenario, workflows, expected) ->
@@ -488,6 +561,26 @@ object CircleCIAPIClientV3HttpSpec : Spek({
 
                 client.listProjectRuns(projectId).test().assertFailure(JsonSyntaxException::class.java)
                 client.listMyRuns().test().assertFailure(JsonSyntaxException::class.java)
+            }
+        }
+    }
+
+    listOf("items", "count_by_phase", "count_by_outcome", "total_count", "is_truncated").forEach { field ->
+        listOf("omitted", "null").forEach { scenario ->
+            test("both run listings reject workflows with $scenario $field") {
+                val workflows = JsonParser.parseString(workflowSummaryJson(validWorkflow)).asJsonObject
+                if (scenario == "omitted") workflows.remove(field) else workflows.add(field, null)
+                MockWebServer().use { server ->
+                    server.start()
+                    repeat(2) { server.enqueue(runPage("null", "{}", workflows = workflows.toString())) }
+                    val client = server.client()
+
+                    listOf(client.listProjectRuns(projectId), client.listMyRuns()).forEach { listing ->
+                        listing.test().assertNoValues().assertNotComplete().assertError { error ->
+                            error is JsonSyntaxException && error.message == "Expected $field in workflow summary"
+                        }
+                    }
+                }
             }
         }
     }
@@ -547,6 +640,36 @@ object CircleCIAPIClientV3HttpSpec : Spek({
                 assertRequest(server.takeRequest(5, SECONDS)!!, "GET", "/api/v3/runs/$runId")
             }
             assertEquals(3, server.requestCount)
+        }
+    }
+
+    test("rejects a null project in a project listing") {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse(body = """{"data":[null],"page":{}}"""))
+
+            server.client().listFollowedProjects().test().assertFailure(JsonSyntaxException::class.java)
+        }
+    }
+
+    listOf(
+        "null attributes" to "null",
+        "omitted is_followed" to """{"name":"my-project"}""",
+        "null is_followed" to """{"name":"my-project","is_followed":null}""",
+        "string is_followed" to """{"name":"my-project","is_followed":"false"}"""
+    ).forEach { (scenario, attributes) ->
+        test("both project listings reject $scenario") {
+            MockWebServer().use { server ->
+                server.start()
+                repeat(2) { server.enqueue(projectPageWithAttributes(attributes, "{}")) }
+                val client = server.client()
+
+                listOf(client.listOrganizationProjects(organizationId), client.listFollowedProjects()).forEach { listing ->
+                    listing.test().assertNoValues().assertError {
+                        it is JsonSyntaxException && it.message.orEmpty().contains("is_followed")
+                    }
+                }
+            }
         }
     }
 
@@ -685,6 +808,23 @@ object CircleCIAPIClientV3HttpSpec : Spek({
         }
     }
 
+    listOf("omitted" to "", "null" to ""","attributes":null""").forEach { (scenario, attributesField) ->
+        test("both run listings reject $scenario attributes") {
+            MockWebServer().use { server ->
+                server.start()
+                val body = """{"data":[{"id":"$runId"$attributesField}],"page":{}}"""
+                val client = server.client()
+
+                listOf(client.listProjectRuns(projectId), client.listMyRuns()).forEach { response ->
+                    server.enqueue(MockResponse(body = body))
+                    response.test().assertNoValues().assertError {
+                        it is JsonSyntaxException && it.message == "Expected attributes in run listing entry"
+                    }
+                }
+            }
+        }
+    }
+
     val projectOnly = RunListResponse.References(null, RunListResponse.Project(projectId))
     val emptyEvent = projectOnly.copy(event = RunListResponse.Event(null))
     listOf(
@@ -799,12 +939,15 @@ private fun expectedProject(isFollowed: Boolean) = ProjectListResponse.ProjectSu
     )
 )
 
-private fun projectPage(isFollowed: Boolean, page: String) = MockResponse(
+private fun projectPage(isFollowed: Boolean, page: String) =
+    projectPageWithAttributes("""{"name": "my-project", "is_followed": $isFollowed}""", page)
+
+private fun projectPageWithAttributes(attributes: String, page: String) = MockResponse(
     body = """
         {
           "data": [{
             "id": "$projectId",
-            "attributes": {"name": "my-project", "is_followed": $isFollowed},
+            "attributes": $attributes,
             "references": {"org": {"id": "$organizationId", "attributes": {"name": "my-org"}}}
           }],
           "page": $page
@@ -833,12 +976,16 @@ private fun awaitRunVisibility(
 
 private fun awaitRunCompletion(
     client: CircleCIAPIClientV3,
+    runId: String,
     firstStatus: RunResponse,
     pollInterval: Duration,
     timeout: Duration,
 ): RunResponse {
+    val actualId: String? = firstStatus.data.id
+    check(!actualId.isNullOrBlank()) { "Run $runId response must contain a non-blank ID" }
+    check(actualId == runId) { "Run $runId response contained a different ID: $actualId" }
     if (firstStatus.data.attributes.phase == "ended") return firstStatus
-    return client.waitForRun(firstStatus.data.id, pollInterval, timeout)
+    return client.waitForRun(runId, pollInterval, timeout)
         .delaySubscription(pollInterval.inWholeNanoseconds, NANOSECONDS)
         .blockingGet()
 }

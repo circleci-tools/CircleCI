@@ -53,6 +53,30 @@ object LegacyArtifactRoutesSpec : Spek({
     }
   }
 
+  test("V1 GET encodes the latest artifacts branch and omits the filter") {
+    assertArtifactRoute("/api/v1/project/example-org/example-project/latest/artifacts?branch=fix%2Ba%26b") {
+      it.client().getLatestArtifacts("example-org", "example-project", branch = "fix+a&b")
+    }
+  }
+
+  test("V1 GET sends the latest artifacts filter without a branch") {
+    assertArtifactRoute("/api/v1/project/example-org/example-project/latest/artifacts?filter=successful") {
+      it.client().getLatestArtifacts("example-org", "example-project", filter = "successful")
+    }
+  }
+
+  test("V1.1 GET encodes the latest artifacts branch and omits the filter") {
+    assertArtifactRoute("/api/v1.1/project/bitbucket/example-org/example-project/latest/artifacts?branch=fix%2Ba%26b") {
+      it.client1_1().getLatestArtifacts("bitbucket", "example-org", "example-project", branch = "fix+a&b")
+    }
+  }
+
+  test("V1.1 GET sends the latest artifacts filter without a branch") {
+    assertArtifactRoute("/api/v1.1/project/bitbucket/example-org/example-project/latest/artifacts?filter=successful") {
+      it.client1_1().getLatestArtifacts("bitbucket", "example-org", "example-project", filter = "successful")
+    }
+  }
+
   test("V1.1 GET decodes latest artifacts and sends the branch and filter") {
     assertArtifactRoute("/api/v1.1/project/bitbucket/example-org/example-project/latest/artifacts?branch=main&filter=successful") {
       it.client1_1().getLatestArtifacts("bitbucket", "example-org", "example-project", branch = "main", filter = "successful")

@@ -1,5 +1,6 @@
 package com.github.unhappychoice.circleci.v2.request
 
+import com.google.gson.annotations.JsonAdapter
 import com.google.gson.annotations.SerializedName
 
 /**
@@ -8,6 +9,7 @@ import com.google.gson.annotations.SerializedName
  * @property enableSsh Enables SSH access for the triggering user on the rerun jobs.
  * Requires at least one job ID in [jobs] when enabled.
  */
+@JsonAdapter(ValidatedRequestAdapterFactory::class)
 data class RerunWorkflowRequest(
     val jobs: List<String>? = null,
     @SerializedName("from_failed") val fromFailed: Boolean? = null,
