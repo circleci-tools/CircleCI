@@ -7,7 +7,6 @@ import com.github.unhappychoice.circleci.v3.response.RunListResponse
 import com.github.unhappychoice.circleci.v3.response.RunResponse
 import com.github.unhappychoice.circleci.v3.response.RunWarning
 import com.google.gson.Gson
-import com.google.gson.JsonNull
 import com.google.gson.JsonParser
 import com.google.gson.JsonSyntaxException
 import mockwebserver3.Dispatcher
@@ -526,28 +525,36 @@ object CircleCIAPIClientV3HttpSpec : Spek({
         }
     }
 
-    listOf("references", "references.org", "references.org.id", "references.org.attributes", "references.org.attributes.name")
-        .forEach { path ->
-            listOf("missing", "null").forEach { state ->
-                test("both project listings reject $state $path") {
-                    MockWebServer().use { server ->
-                        server.start()
-                        val project = Gson().toJsonTree(expectedProject(isFollowed = true)).asJsonObject
-                        val fields = path.split('.')
-                        val parent = fields.dropLast(1).fold(project) { obj, key -> obj.getAsJsonObject(key) }
-                        if (state == "missing") parent.remove(fields.last()) else parent.add(fields.last(), JsonNull.INSTANCE)
+    listOf("null", "[]").forEach { project ->
+        test("both project listings reject a project of $project") {
+            assertInvalidProject(project, "Expected a project object")
+        }
+    }
 
-                        val client = server.client()
-                        listOf(client.listFollowedProjects(), client.listOrganizationProjects(organizationId)).forEach { listing ->
-                            server.enqueue(MockResponse(body = """{"data":[$project],"page":{}}"""))
-                            listing.test().assertNoValues().assertNotComplete().assertError { error ->
-                                error is JsonSyntaxException && error.message.orEmpty().contains(path)
-                            }
-                        }
-                    }
-                }
+    mapOf(
+        "id" to "Expected a project ID",
+        "attributes" to "Expected project attributes",
+        "references" to "Expected an object at project.references",
+        "references.org" to "Expected an object at project.references.org",
+        "references.org.id" to "Expected a string at project.references.org.id",
+        "references.org.attributes" to "Expected an object at project.references.org.attributes",
+        "references.org.attributes.name" to "Expected a string at project.references.org.attributes.name"
+    ).forEach { (path, message) ->
+        val invalidValues = when (path) {
+            "references.org.id", "references.org.attributes.name" -> listOf("missing", "null", "42", "false", "{}")
+            else -> listOf("missing", "null")
+        }
+        invalidValues.forEach { value ->
+            test("both project listings reject $path set to $value") {
+                val project = Gson().toJsonTree(expectedProject(isFollowed = true)).asJsonObject
+                val fields = path.split('.')
+                val parent = fields.dropLast(1).fold(project) { obj, key -> obj.getAsJsonObject(key) }
+                if (value == "missing") parent.remove(fields.last()) else parent.add(fields.last(), JsonParser.parseString(value))
+
+                assertInvalidProject(project.toString(), message)
             }
         }
+    }
 
     test("lists organization projects and retains the organization filter on the next page") {
         MockWebServer().use { server ->
@@ -789,6 +796,19 @@ private val diagnosticWarnings = listOf(
     RunWarning("checkout", "Check the revision"),
     RunWarning("pipeline", "Check the pipeline")
 )
+
+private fun assertInvalidProject(project: String, message: String) {
+    MockWebServer().use { server ->
+        server.start()
+        val client = server.client()
+        listOf(client.listFollowedProjects(), client.listOrganizationProjects(organizationId)).forEach { listing ->
+            server.enqueue(MockResponse(body = """{"data":[$project],"page":{}}"""))
+            listing.test().assertNoValues().assertNotComplete().assertError { error ->
+                error is JsonSyntaxException && error.message == message
+            }
+        }
+    }
+}
 
 private fun expectedProject(isFollowed: Boolean) = ProjectListResponse.ProjectSummary(
     projectId,
