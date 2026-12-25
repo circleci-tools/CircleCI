@@ -5,6 +5,7 @@ import com.github.unhappychoice.circleci.redactedToString
 import com.google.gson.annotations.JsonAdapter
 import com.google.gson.annotations.SerializedName
 
+@JsonAdapter(ValidatedRequestAdapterFactory::class)
 data class CreateScheduleParameters(
     val name: String,
     val timetable: CreateScheduleTimetable,
@@ -20,6 +21,7 @@ data class CreateScheduleParameters(
     override fun toString() = redactedToString(this)
 }
 
+@JsonAdapter(ValidatedRequestAdapterFactory::class)
 data class CreateScheduleTimetable(
     @SerializedName("per-hour") val perHour: Int,
     @SerializedName("hours-of-day") val hoursOfDay: List<Int>,

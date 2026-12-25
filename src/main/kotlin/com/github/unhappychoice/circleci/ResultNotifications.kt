@@ -26,8 +26,8 @@ internal class ResultNotifications(private val name: String) {
         Thread(task, "CircleCI-$name-notification").apply { isDaemon = true }
     }.apply { allowCoreThreadTimeOut(true) }
 
-    fun <T : Any> deliver(source: Single<T>): Single<T> =
-        reserve { source.notifyResult(it).toMaybe() }.toSingle()
+    fun <T : Any> deliver(source: Single<T>, polling: Boolean = false): Single<T> =
+        reserve { source.notifyResult(it, polling).toMaybe() }.toSingle()
 
     // Reserve before starting work. Each Maybe schedules at most one terminal notification.
     fun <T : Any> reserve(source: (Scheduler) -> Maybe<T>): Maybe<T> = Maybe.defer {

@@ -7,8 +7,10 @@ import com.google.gson.stream.JsonWriter
 
 @JsonAdapter(ResultAdapterFactory::class)
 sealed class ContextEnvironmentVariableUpdateResult {
+    @JsonAdapter(ResultAdapterFactory::class)
     data class Metadata(val environmentVariable: EnvironmentVariable) : ContextEnvironmentVariableUpdateResult()
 
+    @JsonAdapter(ResultAdapterFactory::class)
     data class Acknowledgment(val message: String) : ContextEnvironmentVariableUpdateResult()
 }
 
