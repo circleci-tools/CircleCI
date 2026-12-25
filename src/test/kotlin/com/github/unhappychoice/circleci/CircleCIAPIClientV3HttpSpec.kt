@@ -205,6 +205,7 @@ object CircleCIAPIClientV3HttpSpec : Spek({
     }
 
     listOf(
+        "[]",
         "{}",
         """{"project":null}""",
         """{"project":{}}""",
