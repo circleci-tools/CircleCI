@@ -92,6 +92,11 @@ The returned `Single<Workflow>` emits the first snapshot with status `success`,
 statuses, including `failing` and `on_hold`, keep the wait active. A missing,
 null, or blank status causes an `IllegalStateException`.
 
+Before checking the status, `waitForWorkflow` verifies that each response's
+`id` is nonblank and exactly matches `workflowId`. A missing, null, blank, or
+mismatched ID stops polling with an `IllegalStateException`, even if the
+status is `success`.
+
 Subscribing schedules the first lookup immediately. Each subsequent lookup
 starts after the previous request completes and `pollInterval` elapses.
 The overall `timeout` includes queueing and HTTP requests. Expiry signals a
@@ -223,8 +228,13 @@ The returned `Single<RunResponse>` emits the first response whose
 `data.attributes.phase` is `ended`. An earlier response can already have a
 `currentOutcome` that changes before the run ends. Check
 `response.data.attributes.currentOutcome == "succeeded"` on the emitted
-response before starting a dependent step. A missing, null, or blank phase
-causes an `IllegalStateException`.
+response before starting a dependent step.
+
+Before checking the phase, `waitForRun` verifies that each response's
+`data.id` is nonblank and exactly matches the requested run ID. A missing,
+null, blank, or mismatched ID stops polling with an `IllegalStateException`,
+even if the run succeeded. The same error occurs if `data` or `data.attributes`
+is missing or null, or if the phase is missing, null, or blank.
 
 Subscribing schedules the first `getRun` immediately. Each subsequent poll
 starts `pollInterval` after the previous request completes. The overall
