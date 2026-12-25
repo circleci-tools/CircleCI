@@ -16,6 +16,7 @@ data class TriggerRunResponse(val data: Data) {
         fun copy(id: String = this.id): Data = copy(id, references)
     }
 
+    @JsonAdapter(RunReferencesDeserializer::class)
     data class References(val project: Project)
 
     data class Project(val id: String)
