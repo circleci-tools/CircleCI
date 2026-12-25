@@ -232,7 +232,15 @@ object CircleCIAPIClientV3HttpSpec : Spek({
         assertThrows(IllegalArgumentException::class.java) { TriggerRunRequest.Ref() }
     }
 
+    listOf("""{"config":{}}""", """{"checkout":{"branch":"main","tag":"v1"}}""").forEach { attributes ->
+        test("triggerRun rejects invalid references during decoding of $attributes") {
+            val json = """{"data":{"attributes":$attributes,"references":{"pipeline":{"id":"$pipelineId"}}}}"""
+            assertThrows(IllegalArgumentException::class.java) { Gson().fromJson(json, TriggerRunRequest::class.java) }
+        }
+    }
+
     mapOf(
+        "mixed references" to """{"config":{"branch":"main"},"checkout":{"tag":"v1"}}""",
         "numeric parameters" to """{"parameters":{"retries":2,"marker":9007199254740993,"threshold":0.1234567890123456789}}""",
         "omitted parameters" to "{}"
     ).forEach { (description, attributes) ->
