@@ -39,6 +39,7 @@ object TriggerPipelineRunRequestSpec : Spek({
         val gson = Gson()
         cases.forEach { (request, expected) ->
             assertEquals(JsonParser.parseString(expected), gson.toJsonTree(request))
+            assertEquals(request, gson.fromJson(expected, TriggerPipelineRunRequest::class.java))
         }
     }
 

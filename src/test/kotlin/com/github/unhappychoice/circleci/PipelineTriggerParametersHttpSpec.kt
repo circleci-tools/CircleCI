@@ -6,6 +6,7 @@ import com.google.gson.Gson
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.spekframework.spek2.Spek
 
 object PipelineTriggerParametersHttpSpec : Spek({
@@ -13,6 +14,38 @@ object PipelineTriggerParametersHttpSpec : Spek({
         "integer parameters" to """{"parameters":{"replicas":2,"marker":9007199254740993}}""",
         "omitted parameters" to "{}"
     )
+
+    listOf("branch" to "main", "tag" to "v1").forEach { (field, value) ->
+        val ref = """{"$field":"$value"}"""
+        test("triggerNewPipeline preserves a decoded $field") {
+            val request = Gson().fromJson(ref, TriggerNewPipelineRequest::class.java)
+            assertEquals(ref, triggerBody { it.triggerNewPipeline("gh/example/project", request).blockingSingle() })
+        }
+
+        test("triggerPipelineRun preserves matching decoded $field references") {
+            val json = """{"definition_id":"id","config":$ref,"checkout":$ref,"parameters":{"marker":9007199254740993}}"""
+            val request = Gson().fromJson(json, TriggerPipelineRunRequest::class.java)
+            assertEquals(json, triggerBody { it.triggerPipelineRun("gh", "example", "project", request).blockingSingle() })
+        }
+    }
+
+    test("triggerNewPipeline rejects conflicting decoded selectors") {
+        assertThrows(IllegalArgumentException::class.java) {
+            Gson().fromJson("""{"branch":"main","tag":"v1"}""", TriggerNewPipelineRequest::class.java)
+        }
+    }
+
+    listOf(
+        """{"config":{}}""",
+        """{"checkout":{"branch":"main","tag":"v1"}}""",
+        """{"config":{"branch":"main"},"checkout":{"tag":"v1"}}"""
+    ).forEach { json ->
+        test("triggerPipelineRun rejects invalid references when decoding $json") {
+            assertThrows(IllegalArgumentException::class.java) {
+                Gson().fromJson(json, TriggerPipelineRunRequest::class.java)
+            }
+        }
+    }
 
     cases.forEach { (description, json) ->
         test("triggerNewPipeline preserves $description after decoding") {
