@@ -547,6 +547,7 @@ object CircleCIAPIClientV3HttpSpec : Spek({
     }
 
     listOf(
+        "attributes is omitted" to null,
         "attributes is null" to "null",
         "attributes.name is omitted" to """{"is_followed":true}""",
         "attributes.name is null" to """{"name":null,"is_followed":true}""",
@@ -569,6 +570,13 @@ object CircleCIAPIClientV3HttpSpec : Spek({
                 }
             }
         }
+    }
+
+    test("round-trips a project summary through Gson") {
+        val gson = Gson()
+        val project = expectedProject(isFollowed = true)
+
+        assertEquals(project, gson.fromJson(gson.toJson(project), ProjectListResponse.ProjectSummary::class.java))
     }
 
     test("defaults a null project follow state to false") {
@@ -813,12 +821,12 @@ private fun expectedProject(isFollowed: Boolean) = ProjectListResponse.ProjectSu
 private fun projectPage(isFollowed: Boolean, page: String) =
     projectPage("""{"name": "my-project", "is_followed": $isFollowed}""", page)
 
-private fun projectPage(attributes: String, page: String) = MockResponse(
+private fun projectPage(attributes: String?, page: String) = MockResponse(
     body = """
         {
           "data": [{
             "id": "$projectId",
-            "attributes": $attributes,
+            ${attributes?.let { "\"attributes\": $it," }.orEmpty()}
             "references": {"org": {"id": "$organizationId", "attributes": {"name": "my-org"}}}
           }],
           "page": $page
