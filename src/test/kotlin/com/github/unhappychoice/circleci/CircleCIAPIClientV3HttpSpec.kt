@@ -546,6 +546,23 @@ object CircleCIAPIClientV3HttpSpec : Spek({
         }
     }
 
+    listOf(null, "null", "42", "true", "{}", "[]").forEach { name ->
+        test("rejects project listings when attributes.name is ${name ?: "omitted"}") {
+            MockWebServer().use { server ->
+                server.start()
+                val client = server.client()
+                val listings = listOf(client.listOrganizationProjects(organizationId), client.listFollowedProjects())
+                listings.forEach { listing ->
+                    server.enqueue(projectPage(isFollowed = true, page = "{}", name = name))
+
+                    listing.test().assertNoValues().assertNotComplete().assertError { error ->
+                        error is JsonSyntaxException && error.message.orEmpty().contains("project name")
+                    }
+                }
+            }
+        }
+    }
+
     test("lists followed projects without default pagination parameters") {
         MockWebServer().use { server ->
             server.start()
@@ -774,18 +791,21 @@ private fun expectedProject(isFollowed: Boolean) = ProjectListResponse.ProjectSu
     )
 )
 
-private fun projectPage(isFollowed: Boolean, page: String) = MockResponse(
-    body = """
-        {
-          "data": [{
-            "id": "$projectId",
-            "attributes": {"name": "my-project", "is_followed": $isFollowed},
-            "references": {"org": {"id": "$organizationId", "attributes": {"name": "my-org"}}}
-          }],
-          "page": $page
-        }
-    """.trimIndent()
-)
+private fun projectPage(isFollowed: Boolean, page: String, name: String? = "\"my-project\""): MockResponse {
+    val nameField = name?.let { """"name": $it,""" }.orEmpty()
+    return MockResponse(
+        body = """
+            {
+              "data": [{
+                "id": "$projectId",
+                "attributes": {$nameField "is_followed": $isFollowed},
+                "references": {"org": {"id": "$organizationId", "attributes": {"name": "my-org"}}}
+              }],
+              "page": $page
+            }
+        """.trimIndent()
+    )
+}
 
 private fun MockWebServer.client() = CircleCIAPIClient("test-token", url("/api/").toString()).clientV3()
 
