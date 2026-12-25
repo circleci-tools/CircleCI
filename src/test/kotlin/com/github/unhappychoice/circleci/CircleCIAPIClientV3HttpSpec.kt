@@ -572,6 +572,13 @@ object CircleCIAPIClientV3HttpSpec : Spek({
         }
     }
 
+    test("rejects a null project in a project listing") {
+        val error = assertThrows(JsonSyntaxException::class.java) {
+            Gson().fromJson("""{"data":[null],"page":{}}""", ProjectListResponse::class.java)
+        }
+        assertTrue(error.message.orEmpty().contains("project name"))
+    }
+
     test("round-trips a project summary through Gson") {
         val gson = Gson()
         val project = expectedProject(isFollowed = true)
