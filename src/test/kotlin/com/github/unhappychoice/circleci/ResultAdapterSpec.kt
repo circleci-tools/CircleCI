@@ -6,20 +6,29 @@ import com.github.unhappychoice.circleci.v2.response.PipelineRunBody
 import com.github.unhappychoice.circleci.v2.response.PipelineRunResult
 import com.github.unhappychoice.circleci.v2.response.ResultAdapterFactory
 import com.google.gson.Gson
+import com.google.gson.JsonParseException
 import com.google.gson.JsonParser
 import com.google.gson.reflect.TypeToken
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.spekframework.spek2.Spek
 import java.time.OffsetDateTime
 
 object ResultAdapterSpec : Spek({
     val gson = Gson()
 
-    fun <T> assertRoundTrip(type: Class<T>, result: T, expected: String) {
-        val json = gson.toJson(result, type)
-        assertEquals(JsonParser.parseString(expected), JsonParser.parseString(json))
-        assertEquals(result, gson.fromJson(json, type))
+    fun <T : Any> assertRoundTrip(type: Class<T>, result: T, expected: String) {
+        val expectedJson = JsonParser.parseString(expected)
+        listOf(gson.toJson(result, type), gson.toJson(result)).forEach { json ->
+            assertEquals(expectedJson, JsonParser.parseString(json))
+            assertEquals(result, gson.fromJson(json, type))
+            assertEquals(result, gson.fromJson(json, result.javaClass))
+        }
+    }
+
+    test("leaves the pipeline body to Gson") {
+        assertNull(ResultAdapterFactory().create(gson, TypeToken.get(PipelineRunBody::class.java)))
     }
 
     test("skips nested unknown fields and accepts an acknowledgment when updated_at is missing") {
@@ -59,6 +68,12 @@ object ResultAdapterSpec : Spek({
         assertRoundTrip(PipelineRunResult::class.java, PipelineRunResult.Created("id"), """{"id":"id"}""")
     }
 
+    test("rejects a skip message when a created pipeline is requested") {
+        assertThrows(JsonParseException::class.java) {
+            gson.fromJson("""{"message":"Skipped"}""", PipelineRunResult.Created::class.java)
+        }
+    }
+
     test("round-trips a skipped pipeline") {
         assertRoundTrip(
             PipelineRunResult::class.java,
@@ -91,9 +106,5 @@ object ResultAdapterSpec : Spek({
             ContextEnvironmentVariableUpdateResult.Acknowledgment("Updated"),
             """{"message":"Updated"}"""
         )
-    }
-
-    test("leaves concrete result types to Gson") {
-        assertNull(ResultAdapterFactory().create(gson, TypeToken.get(PipelineRunResult.Skipped::class.java)))
     }
 })

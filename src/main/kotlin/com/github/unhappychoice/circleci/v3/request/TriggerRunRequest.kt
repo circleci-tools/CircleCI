@@ -1,5 +1,7 @@
 package com.github.unhappychoice.circleci.v3.request
 
+import com.github.unhappychoice.circleci.TriggerReferenceDeserializer
+import com.github.unhappychoice.circleci.requireTriggerReference
 import com.github.unhappychoice.circleci.v2.request.PipelineTriggerParametersAdapterFactory
 import com.google.gson.annotations.JsonAdapter
 
@@ -10,9 +12,12 @@ class TriggerRunRequest(
     checkout: Ref? = null,
     parameters: Map<String, Any>? = null
 ) {
+    private class RefDeserializer : TriggerReferenceDeserializer<Ref>(::Ref)
+
+    @JsonAdapter(RefDeserializer::class)
     data class Ref(val branch: String? = null, val tag: String? = null) {
         init {
-            require((branch != null) xor (tag != null)) { "Specify exactly one of branch or tag" }
+            requireTriggerReference(branch, tag)
         }
     }
 
