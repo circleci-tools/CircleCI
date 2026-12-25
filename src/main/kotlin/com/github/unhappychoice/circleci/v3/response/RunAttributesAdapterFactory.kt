@@ -15,6 +15,9 @@ internal class RunAttributesAdapterFactory : TypeAdapterFactory {
     @Suppress("UNCHECKED_CAST")
     override fun <T> create(gson: Gson, type: TypeToken<T>): TypeAdapter<T>? {
         val adapter = when (type.rawType) {
+            RunListResponse.RunSummary::class.java ->
+                gson.getDelegateAdapter(this, TypeToken.get(RunListResponse.RunSummary::class.java))
+                    .adapt(::validateSummary) { it }
             RunResponse.Attributes::class.java -> gson.getAdapter(RunAttributes::class.java).adapt(RunAttributes::toDetail) {
                 RunAttributes(it.phase, it.currentOutcome, it.createdAt, it.number, it.errors, it.warnings)
             }
@@ -27,6 +30,12 @@ internal class RunAttributesAdapterFactory : TypeAdapterFactory {
             else -> return null
         }
         return adapter as TypeAdapter<T>
+    }
+
+    private fun validateSummary(summary: RunListResponse.RunSummary): RunListResponse.RunSummary {
+        val attributes: RunListResponse.Attributes? = summary.attributes
+        if (attributes == null) throw JsonSyntaxException("Expected attributes in run listing entry")
+        return summary
     }
 
     private fun <W, T> TypeAdapter<W>.adapt(
