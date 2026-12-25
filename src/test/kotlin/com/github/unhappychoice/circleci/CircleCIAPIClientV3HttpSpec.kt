@@ -190,15 +190,47 @@ object CircleCIAPIClientV3HttpSpec : Spek({
         }
     }
 
-    test("triggerRun accepts a run ID without project references") {
-        MockWebServer().use { server ->
-            server.start()
-            server.enqueue(MockResponse(code = 201, body = """{"data":{"id":"$runId"}}"""))
+    listOf("omitted" to "", "null" to ""","references":null""").forEach { (scenario, field) ->
+        test("triggerRun accepts a run ID with $scenario references") {
+            MockWebServer().use { server ->
+                server.start()
+                server.enqueue(MockResponse(code = 201, body = """{"data":{"id":"$runId"$field}}"""))
 
-            val response = server.client().triggerRun(TriggerRunRequest(pipelineId)).blockingSingle()
+                val response = server.client().triggerRun(TriggerRunRequest(pipelineId)).blockingSingle()
 
-            assertEquals(runId, response.data.id)
-            assertNull(response.data.references)
+                assertEquals(runId, response.data.id)
+                assertNull(response.data.references)
+            }
+        }
+    }
+
+    listOf(
+        "{}",
+        """{"project":null}""",
+        """{"project":{}}""",
+        """{"project":{"id":null}}""",
+        """{"project":{"id":""}}""",
+        """{"project":{"id":"  "}}""",
+        """{"project":{"id":123}}""",
+        """{"project":{"id":true}}""",
+        """{"project":{"id":[]}}""",
+        """{"project":{"id":{}}}"""
+    ).forEach { references ->
+        test("run creation and both listings reject invalid project references in $references") {
+            MockWebServer().use { server ->
+                server.start()
+                val run = """
+                    {"id":"$runId","attributes":{"phase":"queued","number":1,
+                    "created_at":"2026-11-18T00:00:00Z"},"references":$references}
+                """.trimIndent()
+                server.enqueue(MockResponse(code = 201, body = """{"data":$run}"""))
+                repeat(2) { server.enqueue(MockResponse(body = """{"data":[$run],"page":{}}""")) }
+                val client = server.client()
+
+                client.triggerRun(TriggerRunRequest(pipelineId)).test().assertFailure(JsonSyntaxException::class.java)
+                client.listProjectRuns(projectId).test().assertFailure(JsonSyntaxException::class.java)
+                client.listMyRuns().test().assertFailure(JsonSyntaxException::class.java)
+            }
         }
     }
 
