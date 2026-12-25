@@ -21,7 +21,8 @@ internal class RunAttributesAdapterFactory : TypeAdapterFactory {
             RunListResponse.Attributes::class.java ->
                 gson.getAdapter(RunListingAttributes::class.java).adapt(RunListingAttributes::toSummary) {
                     RunListingAttributes(
-                        it.phase, it.currentOutcome, it.createdAt, it.number, it.errors, it.warnings, it.workflows
+                        it.phase, it.currentOutcome, it.createdAt, it.number, it.errors, it.warnings,
+                        it.workflows?.let(::ListingWorkflows)
                     )
                 }
             else -> return null
@@ -64,7 +65,7 @@ private class RunListingAttributes(
     number: Long? = null,
     errors: List<RunError>? = null,
     warnings: List<RunWarning>? = null,
-    val workflows: RunListResponse.WorkflowSummary? = null
+    private val workflows: ListingWorkflows? = null
 ) : RunAttributes(phase, currentOutcome, createdAt, number, errors, warnings) {
     fun toSummary() = RunListResponse.Attributes(
         phase = phase ?: throw JsonSyntaxException("Expected a phase in run listing attributes"),
@@ -73,6 +74,28 @@ private class RunListingAttributes(
         number = number ?: throw JsonSyntaxException("Expected a pipeline number in run listing attributes"),
         errors = errors,
         warnings = warnings,
-        workflows = workflows
+        workflows = workflows?.toSummary()
     )
+}
+
+private class ListingWorkflows(
+    private val items: List<RunListResponse.Workflow>? = null,
+    @SerializedName("count_by_phase") private val countByPhase: Map<String, Int>? = null,
+    @SerializedName("count_by_outcome") private val countByOutcome: Map<String, Int>? = null,
+    @SerializedName("total_count") private val totalCount: Int? = null,
+    @SerializedName("is_truncated") private val isTruncated: Boolean? = null
+) {
+    constructor(summary: RunListResponse.WorkflowSummary) : this(
+        summary.items, summary.countByPhase, summary.countByOutcome, summary.totalCount, summary.isTruncated
+    )
+
+    fun toSummary() = RunListResponse.WorkflowSummary(
+        items = items ?: throw missingField("items"),
+        countByPhase = countByPhase ?: throw missingField("count_by_phase"),
+        countByOutcome = countByOutcome ?: throw missingField("count_by_outcome"),
+        totalCount = totalCount ?: throw missingField("total_count"),
+        isTruncated = isTruncated ?: throw missingField("is_truncated")
+    )
+
+    private fun missingField(field: String) = JsonSyntaxException("Expected $field in workflow summary")
 }

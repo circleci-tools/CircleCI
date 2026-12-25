@@ -230,34 +230,86 @@ object AsyncRunPollingSpec : Spek({
         }
     }
 
-    test("disposing an in-flight async poll cancels its HTTP call") {
-        val canceled = CountDownLatch(1)
+    test("canceling an in-flight poll leaves spare capacity available to another API version") {
+        val cancellation = GatedCancellation()
         val releaseResponse = CountDownLatch(1)
-        val transport = OkHttpClient.Builder().eventListener(object : EventListener() {
-            override fun canceled(call: Call) = canceled.countDown()
-        }).build()
+        val transport = OkHttpClient.Builder().eventListener(cancellation).build()
         MockWebServer().use { server ->
             server.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
-                    releaseResponse.await(10, SECONDS)
+                    if (request.target == "/api/v2/pipeline/next/workflow") return MockResponse(body = """{"items":[]}""")
+                    releaseResponse.await(15, SECONDS)
                     return endedAsyncRun(request.target.substringAfterLast('/'))
                 }
             }
             server.start()
-            val client = CircleCIAPIClient.async("test-token", server.url("/api/").toString(), transport).clientV3()
-            val wait = client.waitForRun("active", 1.minutes, 1.minutes).test()
+            val client = CircleCIAPIClient.async("test-token", server.url("/api/").toString(), transport)
+            val wait = client.clientV3().waitForRun("active", 1.minutes, 1.minutes).test()
             try {
                 assertEquals("/api/v3/runs/active", server.takeRequest(5, SECONDS)?.target)
                 wait.dispose()
-                assertTrue(canceled.await(5, SECONDS))
+                assertTrue(cancellation.entered.await(5, SECONDS))
+                val next = client.clientV2().getPipelineWorkflows("next").test()
+                assertEquals("/api/v2/pipeline/next/workflow", server.takeRequest(5, SECONDS)?.target)
+                next.awaitDone(5, SECONDS).assertComplete().assertNoErrors()
                 wait.assertEmpty()
             } finally {
+                cancellation.release.countDown()
                 wait.dispose()
                 releaseResponse.countDown()
             }
         }
     }
+
+    test("dispatcher completion promotes a waiting request while an expired poll blocks in cancellation") {
+        val queue = AsyncCallQueue(2)
+        queue.dispatcher.maxRequests = 1
+        val cancellation = GatedCancellation()
+        val transport = OkHttpClient.Builder().dispatcher(queue.dispatcher).eventListener(cancellation).build()
+        val calls = queue.callFactory(transport)
+        val releaseFirst = CountDownLatch(1)
+        MockWebServer().use { server ->
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    if (request.target == "/held") releaseFirst.await(15, SECONDS)
+                    return MockResponse()
+                }
+            }
+            server.start()
+            fun newCall(path: String) = calls.newCall(Request.Builder().url(server.url(path)).build())
+            val callback = object : Callback {
+                override fun onFailure(call: Call, e: IOException) = Unit
+                override fun onResponse(call: Call, response: Response) = response.close()
+            }
+            try {
+                newCall("/held").enqueue(callback)
+                assertEquals("/held", server.takeRequest(5, SECONDS)?.target)
+                newCall("/next").enqueue(callback)
+                val expired = withPollStopCondition({ true }) { newCall("/expired") }
+                val admission = CompletableFuture.runAsync { expired.enqueue(callback) }
+                assertTrue(cancellation.entered.await(5, SECONDS))
+                assertTrue(expired.isCanceled())
+                releaseFirst.countDown()
+                assertEquals("/next", server.takeRequest(5, SECONDS)?.target)
+                cancellation.release.countDown()
+                admission.get(5, SECONDS)
+            } finally {
+                cancellation.release.countDown()
+                releaseFirst.countDown()
+            }
+        }
+    }
 })
+
+private class GatedCancellation : EventListener() {
+    val entered = CountDownLatch(1)
+    val release = CountDownLatch(1)
+
+    override fun canceled(call: Call) {
+        entered.countDown()
+        release.await(15, SECONDS)
+    }
+}
 
 private fun verifySaturatedDispatcher(globalLimit: Boolean) = withSerialIo(TestScheduler()) { io ->
     val heldWorkflowPath = "/api/v2/pipeline/held-first/workflow"

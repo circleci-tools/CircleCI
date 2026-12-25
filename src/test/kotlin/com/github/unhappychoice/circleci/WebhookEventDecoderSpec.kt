@@ -1,5 +1,8 @@
 package com.github.unhappychoice.circleci
 
+import com.github.unhappychoice.circleci.v2.request.CreateWebhookRequest
+import com.github.unhappychoice.circleci.v2.request.UpdateWebhookRequest
+import com.github.unhappychoice.circleci.v2.request.WebhookScopeRequest
 import com.google.gson.JsonParseException
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -8,6 +11,26 @@ import org.junit.jupiter.api.Assertions.assertThrows
 import org.spekframework.spek2.Spek
 
 object WebhookEventDecoderSpec : Spek({
+    WebhookCompletionKind.entries.forEach { kind ->
+        val (type, subtype) = when (kind) {
+            WebhookCompletionKind.WORKFLOW -> "workflow-completed" to WebhookEvent.WorkflowCompleted::class
+            WebhookCompletionKind.JOB -> "job-completed" to WebhookEvent.JobCompleted::class
+        }
+        test("accepts $type subscriptions and decodes the corresponding completion") {
+            val events = listOf(type)
+            val create = CreateWebhookRequest(
+                "webhook", "https://example.com/webhook", "secret", WebhookScopeRequest("project", "project-id"), events
+            )
+            assertEquals(type, kind.wireName)
+            assertEquals(events, create.events)
+            assertEquals(events, UpdateWebhookRequest(events = events).events)
+
+            val event = requireNotNull(decodeWebhookEvent(payload(type, """"vcs":{}""")))
+            assertEquals(subtype, event::class)
+            assertEquals(type, event.type)
+        }
+    }
+
     providerPayloads.forEach { (provider, metadata) ->
         test("decodes a workflow completion for $provider") {
             val event = decodeWebhookEvent(payload("workflow-completed", metadata)) as WebhookEvent.WorkflowCompleted

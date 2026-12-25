@@ -85,6 +85,7 @@ data class RunListResponse(val data: List<RunSummary>, val page: Page) {
 
     data class Workflow(val id: String)
 
+    @JsonAdapter(RunReferencesDeserializer::class)
     data class References(val event: Event?, val project: Project)
 
     data class Event(val attributes: EventAttributes?)
