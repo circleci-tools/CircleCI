@@ -546,20 +546,39 @@ object CircleCIAPIClientV3HttpSpec : Spek({
         }
     }
 
-    listOf(null, "null", "42", "true", "{}", "[]").forEach { name ->
-        test("rejects project listings when attributes.name is ${name ?: "omitted"}") {
+    listOf(
+        "attributes is null" to "null",
+        "attributes.name is omitted" to """{"is_followed":true}""",
+        "attributes.name is null" to """{"name":null,"is_followed":true}""",
+        "attributes.name is 42" to """{"name":42,"is_followed":true}""",
+        "attributes.name is true" to """{"name":true,"is_followed":true}""",
+        "attributes.name is {}" to """{"name":{},"is_followed":true}""",
+        "attributes.name is []" to """{"name":[],"is_followed":true}"""
+    ).forEach { (description, attributes) ->
+        test("rejects project listings when $description") {
             MockWebServer().use { server ->
                 server.start()
                 val client = server.client()
                 val listings = listOf(client.listOrganizationProjects(organizationId), client.listFollowedProjects())
                 listings.forEach { listing ->
-                    server.enqueue(projectPage(isFollowed = true, page = "{}", name = name))
+                    server.enqueue(projectPage(attributes, page = "{}"))
 
                     listing.test().assertNoValues().assertNotComplete().assertError { error ->
                         error is JsonSyntaxException && error.message.orEmpty().contains("project name")
                     }
                 }
             }
+        }
+    }
+
+    test("defaults a null project follow state to false") {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(projectPage("""{"name":"my-project","is_followed":null}""", page = "{}"))
+
+            val response = server.client().listOrganizationProjects(organizationId).blockingSingle()
+
+            assertEquals(listOf(expectedProject(isFollowed = false)), response.data)
         }
     }
 
@@ -791,21 +810,21 @@ private fun expectedProject(isFollowed: Boolean) = ProjectListResponse.ProjectSu
     )
 )
 
-private fun projectPage(isFollowed: Boolean, page: String, name: String? = "\"my-project\""): MockResponse {
-    val nameField = name?.let { """"name": $it,""" }.orEmpty()
-    return MockResponse(
-        body = """
-            {
-              "data": [{
-                "id": "$projectId",
-                "attributes": {$nameField "is_followed": $isFollowed},
-                "references": {"org": {"id": "$organizationId", "attributes": {"name": "my-org"}}}
-              }],
-              "page": $page
-            }
-        """.trimIndent()
-    )
-}
+private fun projectPage(isFollowed: Boolean, page: String) =
+    projectPage("""{"name": "my-project", "is_followed": $isFollowed}""", page)
+
+private fun projectPage(attributes: String, page: String) = MockResponse(
+    body = """
+        {
+          "data": [{
+            "id": "$projectId",
+            "attributes": $attributes,
+            "references": {"org": {"id": "$organizationId", "attributes": {"name": "my-org"}}}
+          }],
+          "page": $page
+        }
+    """.trimIndent()
+)
 
 private fun MockWebServer.client() = CircleCIAPIClient("test-token", url("/api/").toString()).clientV3()
 
