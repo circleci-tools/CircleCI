@@ -7,6 +7,7 @@ import com.github.unhappychoice.circleci.v3.response.RunListResponse
 import com.github.unhappychoice.circleci.v3.response.RunResponse
 import com.github.unhappychoice.circleci.v3.response.RunWarning
 import com.google.gson.Gson
+import com.google.gson.JsonNull
 import com.google.gson.JsonParser
 import com.google.gson.JsonSyntaxException
 import mockwebserver3.Dispatcher
@@ -524,6 +525,29 @@ object CircleCIAPIClientV3HttpSpec : Spek({
             assertEquals(3, server.requestCount)
         }
     }
+
+    listOf("references", "references.org", "references.org.id", "references.org.attributes", "references.org.attributes.name")
+        .forEach { path ->
+            listOf("missing", "null").forEach { state ->
+                test("both project listings reject $state $path") {
+                    MockWebServer().use { server ->
+                        server.start()
+                        val project = Gson().toJsonTree(expectedProject(isFollowed = true)).asJsonObject
+                        val fields = path.split('.')
+                        val parent = fields.dropLast(1).fold(project) { obj, key -> obj.getAsJsonObject(key) }
+                        if (state == "missing") parent.remove(fields.last()) else parent.add(fields.last(), JsonNull.INSTANCE)
+
+                        val client = server.client()
+                        listOf(client.listFollowedProjects(), client.listOrganizationProjects(organizationId)).forEach { listing ->
+                            server.enqueue(MockResponse(body = """{"data":[$project],"page":{}}"""))
+                            listing.test().assertNoValues().assertNotComplete().assertError { error ->
+                                error is JsonSyntaxException && error.message.orEmpty().contains(path)
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
     test("lists organization projects and retains the organization filter on the next page") {
         MockWebServer().use { server ->
