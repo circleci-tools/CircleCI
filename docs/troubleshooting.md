@@ -108,6 +108,25 @@ The public client factories use the same API call timeout.
 `artifactDownloadTimeout` configures the separate
 [`downloadArtifact`](usage.md#downloading-artifacts) call only.
 
+## Why does a V2 job result stream fail after emitting items?
+
+On master, [`workflowJobs`, `jobTests`, and `jobArtifacts`](usage.md#streaming-v2-job-results)
+emit the current page's items before checking its continuation token. If the
+stream signals `IllegalStateException`, the message identifies the cause.
+
+- `Job result pagination exceeded the page budget of …` means the last
+  allowed page still had a continuation token. Empty pages count toward
+  the default limit of 1,000 pages. If you expect a larger listing, raise
+  the limit for that call, for example `client.workflowJobs(workflowId, maxPages = 2_000)`.
+- `Repeated continuation token during job result pagination` means the API
+  returned a token seen earlier in the same subscription. Raising `maxPages`
+  won't help. Use the corresponding single-page method (`getWorkflowJobs`,
+  `getTests`, or `getJobArtifacts`) to inspect successive `nextPageToken`
+  values and stop if a token repeats.
+
+Retrying starts at the first page. If you save items as they arrive, account
+for duplicates when you retry.
+
 ## Why does the client reject my artifact download timeout?
 
 On master, the Cloud and Server clients validate `artifactDownloadTimeout`
