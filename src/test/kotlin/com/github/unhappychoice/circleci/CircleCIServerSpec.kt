@@ -44,6 +44,15 @@ object CircleCIServerSpec : Spek({
         CircleCIAPIClient.serverAsync(token, "https://ci.example.com:8443/")
     }
 
+    test("rejects slug-only context listings in both Server factories before subscription") {
+        val url = "https://ci.example.com"
+        listOf(CircleCIAPIClient.server(token, url), CircleCIAPIClient.serverAsync(token, url)).forEach { client ->
+            assertThrows(IllegalArgumentException::class.java) {
+                client.listContexts(null, "gh/example", "organization")
+            }
+        }
+    }
+
     test("shares synchronous workflow poll slots across subscribeOn and skips expired and disposed waits") {
         MockWebServer().use { origin ->
             val releaseFirst = CountDownLatch(1)
@@ -157,6 +166,22 @@ object CircleCIServerSpec : Spek({
                         assertEquals(token, request.headers["Circle-Token"])
                     }
                 }
+            }
+        }
+
+        test("lists contexts by owner ID with type and pagination in $mode mode") {
+            MockWebServer().use { origin ->
+                origin.useHttps(serverTls.sslSocketFactory())
+                origin.start()
+                origin.enqueue(MockResponse(body = """{"items":[],"next_page_token":null}"""))
+                val client = CircleCIAPIClient.server(token, origin.url("/").toString(), asynchronous, transport)
+
+                client.listContexts("org-id", null, "organization", "page + token").blockingSingle()
+
+                assertEquals(
+                    "/api/v2/context?owner-id=org-id&owner-type=organization&page-token=page%20%2B%20token",
+                    origin.takeRequest(5, SECONDS)?.target
+                )
             }
         }
 
