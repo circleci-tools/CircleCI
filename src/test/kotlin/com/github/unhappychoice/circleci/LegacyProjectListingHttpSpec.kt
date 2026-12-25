@@ -2,6 +2,7 @@ package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v1.response.Build
 import com.github.unhappychoice.circleci.v1.response.Project
+import com.google.gson.JsonSyntaxException
 import io.reactivex.rxjava3.core.Observable
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -24,6 +25,26 @@ object LegacyProjectListingHttpSpec : Spek({
         assertEquals(listOf(expected), getProjects(client).blockingSingle())
       }
     }
+  }
+
+  fun checkMalformedPage(path: String, getBuilds: (CircleCIAPIClient) -> Observable<List<Build>>) {
+    test("GET $path rejects an invalid second build number without emitting a partial page") {
+      val body = """[{"build_num":42},{"build_num":"invalid"}]"""
+      withLegacyResponse("/api/$path?offset=0&limit=20", body) { client ->
+        getBuilds(client).test().assertFailure(JsonSyntaxException::class.java)
+      }
+    }
+  }
+
+  checkMalformedPage("v1/project/test/test-project") { it.client().getProjectBuilds("test", "test-project") }
+  checkMalformedPage("v1/project/test/test-project/tree/main") {
+    it.client().getBranchBuilds("test", "test-project", "main")
+  }
+  checkMalformedPage("v1.1/project/github/test/test-project") {
+    it.client1_1().getProjectBuilds("github", "test", "test-project")
+  }
+  checkMalformedPage("v1.1/project/github/test/test-project/tree/main") {
+    it.client1_1().getBranchBuilds("github", "test", "test-project", "main")
   }
 
   test("v1 lists builds for a known branch with default pagination") {

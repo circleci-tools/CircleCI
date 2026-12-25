@@ -5,6 +5,7 @@ import com.google.gson.annotations.SerializedName
 
 @JsonAdapter(ListResponseAdapterFactory::class)
 data class RunListResponse(val data: List<RunSummary>, val page: Page) {
+    @JsonAdapter(RunAttributesAdapterFactory::class)
     data class RunSummary(val id: String, val attributes: Attributes, val references: References?) {
         val branch: String? get() = vcs?.branch
         val tag: String? get() = vcs?.tag
@@ -85,6 +86,7 @@ data class RunListResponse(val data: List<RunSummary>, val page: Page) {
 
     data class Workflow(val id: String)
 
+    @JsonAdapter(RunReferencesDeserializer::class)
     data class References(val event: Event?, val project: Project)
 
     data class Event(val attributes: EventAttributes?)

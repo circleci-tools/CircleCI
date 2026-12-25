@@ -342,7 +342,7 @@ class CircleCIAPIClient private constructor(
     .build()
 
   internal fun retrofitV2(baseUrl: String): Retrofit = Retrofit.Builder()
-    .callFactory(apiCalls(okHttpV2))
+    .callFactory(v2ApiCalls())
     .baseUrl(baseUrl)
     .addConverterFactory(converterV2())
     .addCallAdapterFactory(callAdapterFactory)
@@ -357,6 +357,17 @@ class CircleCIAPIClient private constructor(
 
   private fun apiCalls(client: OkHttpClient): Call.Factory =
     if (asynchronous) asyncCalls.callFactory(client) else client
+
+  private fun v2ApiCalls(): Call.Factory {
+    val delegate = apiCalls(okHttpV2)
+    return Call.Factory { request ->
+      val url = request.url
+      require(url.queryParameter("all-branches") == null || url.queryParameter("branch") == null) {
+        "all-branches and branch are mutually exclusive"
+      }
+      delegate.newCall(request)
+    }
+  }
 
   private fun legacyApiCalls(): Call.Factory {
     val delegate = apiCalls(okHttpV1)

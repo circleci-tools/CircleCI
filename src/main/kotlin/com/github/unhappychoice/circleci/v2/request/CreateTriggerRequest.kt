@@ -22,12 +22,54 @@ data class CreateTriggerRequest(
 ) {
     override fun toString() = redactedToString(this)
 
+    init {
+        val provider = eventSource.provider
+        require(provider == "schedule" || parameters == null) { "Only schedule triggers support parameters" }
+        when (provider) {
+            "webhook", "schedule" -> {
+                require(eventPreset == null) { "Omit event_preset for $provider triggers" }
+                require(!eventName.isNullOrBlank()) { "Specify event_name for $provider triggers" }
+                require(!checkoutRef.isNullOrBlank()) { "Specify checkout_ref for $provider triggers" }
+                require(!configRef.isNullOrBlank()) { "Specify config_ref for $provider triggers" }
+            }
+            "github_oauth" -> {
+                require(eventPreset == "all-pushes" || eventPreset == "only-build-prs") {
+                    "Specify all-pushes or only-build-prs as event_preset for github_oauth triggers"
+                }
+                require(eventName == null) { "Omit event_name for github_oauth triggers" }
+                require(checkoutRef == null && configRef == null) { "Omit checkout_ref and config_ref for github_oauth triggers" }
+                require(disabled == null) { "Omit disabled for github_oauth triggers" }
+            }
+            else -> {
+                // EventSource only allows github_app and github_server beyond the cases above.
+                require(eventName == null) { "Omit event_name for $provider triggers" }
+                require(eventPreset == null || eventPreset in githubPresets) { "Unsupported event_preset for $provider triggers" }
+            }
+        }
+    }
+
     data class EventSource(
         val provider: String,
         val repo: Repo? = null,
         val webhook: Webhook? = null,
         val schedule: Schedule? = null
     ) {
+        init {
+            require(provider == "webhook" || webhook == null) { "Only webhook triggers support webhook settings" }
+            require(provider == "schedule" || schedule == null) { "Only schedule triggers support schedule settings" }
+            when (provider) {
+                "github_app", "github_server", "github_oauth" ->
+                    require(!repo?.externalId.isNullOrBlank()) { "Specify repo.external_id for $provider triggers" }
+                "webhook", "schedule" -> require(repo == null) { "Omit repo for $provider triggers" }
+                else -> throw IllegalArgumentException("Unsupported trigger provider")
+            }
+            if (provider == "schedule") {
+                require(schedule != null) { "Specify schedule settings for schedule triggers" }
+                val actor = schedule.attributionActor
+                require(actor == null || actor == "current" || actor == "system") { "Unsupported attribution_actor" }
+            }
+        }
+
         data class Repo(
             @SerializedName("external_id")
             val externalId: String
@@ -43,3 +85,9 @@ data class CreateTriggerRequest(
         )
     }
 }
+
+private val githubPresets = setOf(
+    "all-pushes", "only-tags", "default-branch-pushes", "only-build-prs", "only-open-prs",
+    "only-labeled-prs", "only-merged-prs", "only-ready-for-review-prs", "only-build-pushes-to-non-draft-prs",
+    "only-merged-or-closed-prs", "pr-comment-equals-run-ci", "non-draft-pr-opened", "pushes-to-merge-queues"
+)
