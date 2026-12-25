@@ -552,6 +552,36 @@ object CircleCIAPIClientV3HttpSpec : Spek({
         }
     }
 
+    test("rejects a null project in a project listing") {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse(body = """{"data":[null],"page":{}}"""))
+
+            server.client().listFollowedProjects().test().assertFailure(JsonSyntaxException::class.java)
+        }
+    }
+
+    listOf(
+        "null attributes" to "null",
+        "omitted is_followed" to """{"name":"my-project"}""",
+        "null is_followed" to """{"name":"my-project","is_followed":null}""",
+        "string is_followed" to """{"name":"my-project","is_followed":"false"}"""
+    ).forEach { (scenario, attributes) ->
+        test("both project listings reject $scenario") {
+            MockWebServer().use { server ->
+                server.start()
+                repeat(2) { server.enqueue(projectPageWithAttributes(attributes, "{}")) }
+                val client = server.client()
+
+                listOf(client.listOrganizationProjects(organizationId), client.listFollowedProjects()).forEach { listing ->
+                    listing.test().assertNoValues().assertError {
+                        it is JsonSyntaxException && it.message.orEmpty().contains("is_followed")
+                    }
+                }
+            }
+        }
+    }
+
     test("lists organization projects and retains the organization filter on the next page") {
         MockWebServer().use { server ->
             server.start()
@@ -818,12 +848,15 @@ private fun expectedProject(isFollowed: Boolean) = ProjectListResponse.ProjectSu
     )
 )
 
-private fun projectPage(isFollowed: Boolean, page: String) = MockResponse(
+private fun projectPage(isFollowed: Boolean, page: String) =
+    projectPageWithAttributes("""{"name": "my-project", "is_followed": $isFollowed}""", page)
+
+private fun projectPageWithAttributes(attributes: String, page: String) = MockResponse(
     body = """
         {
           "data": [{
             "id": "$projectId",
-            "attributes": {"name": "my-project", "is_followed": $isFollowed},
+            "attributes": $attributes,
             "references": {"org": {"id": "$organizationId", "attributes": {"name": "my-org"}}}
           }],
           "page": $page
