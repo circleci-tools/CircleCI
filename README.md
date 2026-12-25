@@ -148,12 +148,16 @@ fun awaitRunVisibility(
 
 fun awaitRunCompletion(
     client: CircleCIAPIClientV3,
+    runId: String,
     firstStatus: RunResponse,
     pollInterval: Duration,
     timeout: Duration,
 ): RunResponse {
+    val actualId: String? = firstStatus.data.id
+    check(!actualId.isNullOrBlank()) { "Run $runId response must contain a non-blank ID" }
+    check(actualId == runId) { "Run $runId response contained a different ID: $actualId" }
     if (firstStatus.data.attributes.phase == "ended") return firstStatus
-    return client.waitForRun(firstStatus.data.id, pollInterval, timeout)
+    return client.waitForRun(runId, pollInterval, timeout)
         .delaySubscription(pollInterval.inWholeNanoseconds, NANOSECONDS)
         .blockingGet()
 }
@@ -161,7 +165,7 @@ fun awaitRunCompletion(
 val v3 = CircleCIAPIClient("your-api-token").clientV3()
 val created = v3.triggerRun(TriggerRunRequest(pipelineId = "your-pipeline-definition-id")).blockingSingle()
 val firstStatus = awaitRunVisibility(v3, created.data.id)
-val run = awaitRunCompletion(v3, firstStatus, pollInterval = 5.seconds, timeout = 20.minutes).data
+val run = awaitRunCompletion(v3, created.data.id, firstStatus, pollInterval = 5.seconds, timeout = 20.minutes).data
 check(run.attributes.currentOutcome == "succeeded") {
     "Run ${run.id} ended with outcome ${run.attributes.currentOutcome}"
 }
@@ -171,7 +175,9 @@ CircleCI can return HTTP 404 while a newly triggered run becomes visible. The
 example makes up to five lookups, waiting two seconds after each retryable 404.
 If all five lookups return 404, the last error is propagated. Other errors are
 propagated immediately. The first successful lookup counts as the first status
-observation. If its phase is `ended`, the example uses it immediately. Otherwise,
+observation. The example stops with an error if the response ID is missing,
+blank, or different from the triggered run ID. If the IDs match and the phase
+is `ended`, the example uses the response immediately. Otherwise,
 it waits one polling interval before subscribing to `waitForRun` and starting
 its timeout. See the [CircleCI migration guide](https://circleci.com/docs/guides/toolkit/api-v1-migration-guide/#get-the-build-number-url-and-status-with-api-v3).
 
@@ -193,8 +199,9 @@ waits for the configured interval after each response. It returns the first
 response whose phase is `ended`, even if an earlier response had a
 `currentOutcome`. A later rerun can change the observed outcome.
 
-Synchronous clients share eight workers and 256 pending slots across
-`waitForRun` and `waitForWorkflow`. When the queue is full, the `Single` emits
+Across all clients, `waitForRun` and `waitForWorkflow` share eight workers and
+256 pending slots to create and subscribe to lookups. Synchronous HTTP requests
+use a separate pool with the same limits. If either queue is full, the `Single` emits
 a `RejectedExecutionException` without sending the request. Disposing a queued
 wait or reaching its deadline frees its slot. The timeout covers the full wait,
 including time spent queued, awaiting approval, or fetching status. It emits a

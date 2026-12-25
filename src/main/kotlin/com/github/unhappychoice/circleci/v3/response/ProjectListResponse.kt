@@ -26,13 +26,21 @@ data class ProjectListResponse(val data: List<ProjectSummary>, val page: Page) {
 }
 
 internal class ProjectSummaryDeserializer : JsonDeserializer<ProjectListResponse.ProjectSummary> {
-    override fun deserialize(json: JsonElement, type: Type, context: JsonDeserializationContext): ProjectListResponse.ProjectSummary {
+    override fun deserialize(
+        json: JsonElement,
+        type: Type,
+        context: JsonDeserializationContext
+    ): ProjectListResponse.ProjectSummary {
         val project = json as? JsonObject ?: throw JsonSyntaxException("Expected a project object")
+        val attributes = project.get("attributes") as? JsonObject
+        val isFollowed = attributes?.get("is_followed")
+        if (isFollowed !is JsonPrimitive || !isFollowed.isBoolean) {
+            throw JsonSyntaxException("Expected a boolean is_followed in project listing attributes")
+        }
         return ProjectListResponse.ProjectSummary(
             context.deserialize<String>(project.get("id"), String::class.java)
                 ?: throw JsonSyntaxException("Expected a project ID"),
-            context.deserialize<ProjectListResponse.Attributes>(project.get("attributes"), ProjectListResponse.Attributes::class.java)
-                ?: throw JsonSyntaxException("Expected project attributes"),
+            context.deserialize(attributes, ProjectListResponse.Attributes::class.java),
             ProjectListResponse.References(organization(project))
         )
     }

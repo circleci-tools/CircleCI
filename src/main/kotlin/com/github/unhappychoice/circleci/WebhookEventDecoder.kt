@@ -18,10 +18,10 @@ fun decodeWebhookEvent(payload: ByteArray): WebhookEvent? = try {
     // Resolve the type first so even metadata preceding an unknown type can be skipped.
     val envelope = payload.readWebhook { fields("id", "type") }
     val id = envelope.required("id")
-    when (val type = envelope.required("type")) {
-        "workflow-completed" -> payload.readWebhook { completion(id, isJob = false) }
-        "job-completed" -> payload.readWebhook { completion(id, isJob = true) }
-        else -> WebhookEvent.Unknown(id, type)
+    val type = envelope.required("type")
+    when (val kind = WebhookCompletionKind.fromWireName(type)) {
+        null -> WebhookEvent.Unknown(id, type)
+        else -> payload.readWebhook { completion(id, kind) }
     }
 } catch (_: IOException) {
     null
@@ -29,7 +29,7 @@ fun decodeWebhookEvent(payload: ByteArray): WebhookEvent? = try {
     null
 }
 
-private fun JsonReader.completion(id: String, isJob: Boolean): WebhookEvent.Completion {
+private fun JsonReader.completion(id: String, kind: WebhookCompletionKind): WebhookEvent.Completion {
     var webhook: WebhookResource? = null
     var project: WebhookProject? = null
     var organization: WebhookResource? = null
@@ -42,8 +42,8 @@ private fun JsonReader.completion(id: String, isJob: Boolean): WebhookEvent.Comp
             "project" -> project = project()
             "organization" -> organization = resource()
             "pipeline" -> pipeline = pipeline()
-            "workflow" -> workflow = if (readNull()) null else workflow(isJob)
-            "job" -> if (isJob) job = job() else skipValue()
+            "workflow" -> workflow = if (readNull()) null else workflow(kind)
+            "job" -> if (kind == WebhookCompletionKind.JOB) job = job() else skipValue()
             else -> skipValue()
         }
     }
@@ -52,10 +52,13 @@ private fun JsonReader.completion(id: String, isJob: Boolean): WebhookEvent.Comp
     val repo = project ?: throw invalidField("project")
     val org = organization ?: throw invalidField("organization")
     val run = pipeline ?: throw invalidField("pipeline")
-    return if (isJob) {
-        WebhookEvent.JobCompleted(id, happenedAt, hook, repo, org, run, workflow, job ?: throw invalidField("job"))
-    } else {
-        WebhookEvent.WorkflowCompleted(id, happenedAt, hook, repo, org, run, workflow ?: throw invalidField("workflow"))
+    return when (kind) {
+        WebhookCompletionKind.WORKFLOW -> WebhookEvent.WorkflowCompleted(
+            id, happenedAt, hook, repo, org, run, workflow ?: throw invalidField("workflow")
+        )
+        WebhookCompletionKind.JOB -> WebhookEvent.JobCompleted(
+            id, happenedAt, hook, repo, org, run, workflow, job ?: throw invalidField("job")
+        )
     }
 }
 
@@ -67,11 +70,15 @@ private fun JsonReader.project() = fields("id", "name", "slug").run {
     WebhookProject(required("id"), required("name"), required("slug"))
 }
 
-private fun JsonReader.workflow(isJob: Boolean) =
+private fun JsonReader.workflow(kind: WebhookCompletionKind) =
     fields("id", "name", "created_at", "url", "status", "stopped_at").run {
         WebhookWorkflow(
             required("id"), required("name"), required("created_at"), required("url"),
-            if (isJob) get("status") else required("status"), get("stopped_at")
+            when (kind) {
+                WebhookCompletionKind.WORKFLOW -> required("status")
+                WebhookCompletionKind.JOB -> get("status")
+            },
+            get("stopped_at")
         )
     }
 

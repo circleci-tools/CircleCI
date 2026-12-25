@@ -4,7 +4,9 @@ import io.reactivex.rxjava3.core.Observable
 import io.reactivex.rxjava3.core.Scheduler
 import io.reactivex.rxjava3.core.Single
 import io.reactivex.rxjava3.disposables.CompositeDisposable
+import io.reactivex.rxjava3.disposables.Disposable
 import io.reactivex.rxjava3.schedulers.Schedulers
+import java.util.concurrent.FutureTask
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit.NANOSECONDS
 import kotlin.time.Duration
@@ -12,7 +14,7 @@ import kotlin.time.Duration
 internal fun <T : Any> pollUntilTerminal(
     pollInterval: Duration,
     timeout: Duration,
-    requestScheduler: Scheduler,
+    requestScheduler: Scheduler?,
     timerScheduler: Scheduler,
     timeoutScheduler: Scheduler,
     notifyScheduler: Scheduler?,
@@ -29,12 +31,12 @@ internal fun <T : Any> pollUntilTerminal(
         val startedAt = nanoTime()
         val deadlineReached = { nanoTime() - startedAt >= timeoutNanos }
         val pollingStopped = PollCancellation(deadlineReached)
-        Observable.defer {
+        val lookup = Observable.defer {
             if (pollingStopped()) Observable.never() else request(pollingStopped)
-        }
-            .switchIfEmpty(Observable.error { IllegalStateException("Status lookup returned no content") })
-            .subscribeOn(requestScheduler)
-            .repeatWhen { completed -> completed.delay(pollInterval.inWholeNanoseconds, NANOSECONDS, timerScheduler) }
+        }.switchIfEmpty(Observable.error { IllegalStateException("Status lookup returned no content") })
+        val scheduled = requestScheduler?.let { lookup.subscribeOn(it) }
+            ?: lookupWorker(pollingStopped).andThen(lookup)
+        scheduled.repeatWhen { completed -> completed.delay(pollInterval.inWholeNanoseconds, NANOSECONDS, timerScheduler) }
             .filter(isTerminal)
             .firstOrError()
             .onErrorResumeNext { error ->
@@ -44,6 +46,7 @@ internal fun <T : Any> pollUntilTerminal(
                 if (deadlineReached()) throw timeoutError()
                 response
             }
+            .doOnDispose { pollingStopped.running.dispose() }
             .unsubscribeOn(timeoutScheduler)
             .doOnDispose { pollingStopped.pending.dispose() }
             .timeout(
@@ -53,7 +56,10 @@ internal fun <T : Any> pollUntilTerminal(
                 Single.error<T>(timeoutError)
                     .subscribeOn(timeoutScheduler)
             )
-            .let { if (notifyScheduler == null) pollNotifications.deliver(it) else it.notifyResult(notifyScheduler) }
+            .let {
+                if (notifyScheduler == null) pollNotifications.deliver(it, polling = true)
+                else it.notifyResult(notifyScheduler, polling = true)
+            }
     }
 }
 
@@ -66,7 +72,21 @@ internal class PollCancellation(private val deadlineReached: () -> Boolean) : ()
     // Release queued work immediately even when unsubscribeOn delays HTTP disposal.
     val pending = CompositeDisposable()
 
+    val running = CompositeDisposable()
+
     override fun invoke() = pending.isDisposed || deadlineReached()
+
+    // Interrupt blocking decorators off the timer, without interrupting a later task on the same worker.
+    fun runLookup(subscribe: () -> Unit) {
+        val task = FutureTask(subscribe)
+        val cancellation = Disposable.fromFuture(task, true)
+        if (!running.add(cancellation)) return
+        try {
+            task.run()
+        } finally {
+            running.delete(cancellation)
+        }
+    }
 }
 
 internal class PollStopCondition(

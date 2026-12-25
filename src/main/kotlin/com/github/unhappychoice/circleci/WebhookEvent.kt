@@ -22,7 +22,7 @@ sealed interface WebhookEvent {
         override val pipeline: WebhookPipeline,
         override val workflow: WebhookWorkflow
     ) : Completion {
-        override val type: String get() = "workflow-completed"
+        override val type: String get() = WebhookCompletionKind.WORKFLOW.wireName
     }
 
     data class JobCompleted(
@@ -35,10 +35,19 @@ sealed interface WebhookEvent {
         override val workflow: WebhookWorkflow?,
         val job: WebhookJob
     ) : Completion {
-        override val type: String get() = "job-completed"
+        override val type: String get() = WebhookCompletionKind.JOB.wireName
     }
 
     data class Unknown(override val id: String, override val type: String) : WebhookEvent
+}
+
+internal enum class WebhookCompletionKind(val wireName: String) {
+    WORKFLOW("workflow-completed"),
+    JOB("job-completed");
+
+    companion object {
+        fun fromWireName(type: String) = entries.find { it.wireName == type }
+    }
 }
 
 data class WebhookResource(val id: String, val name: String)
