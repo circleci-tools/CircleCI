@@ -47,7 +47,8 @@ object WebhookRequestSpec : Spek({
         val create = createRequest(listOf("workflow-completed"))
         listOf(
             "", "example.com/hook", "//example.com/hook", "http://example.com/secret",
-            "https:hook", "https:///hook", "https://bad host/secret", "https://example.com:65536/hook"
+            "https:hook", "https:///hook", "https://bad host/secret",
+            "https://example.com:0/hook", "https://example.com:65536/hook"
         ).forEach { url ->
             val createError = assertThrows(IllegalArgumentException::class.java) {
                 create.copy(url = url, verifyTls = false)
