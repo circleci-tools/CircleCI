@@ -28,6 +28,10 @@ data class UpdateTriggerRequest(
 ) {
     override fun toString() = redactedToString(this)
 
+    init {
+        require(isSupportedTriggerPreset(eventPreset)) { "Unsupported event_preset" }
+    }
+
     data class EventSource(
         val webhook: CreateTriggerRequest.EventSource.Webhook? = null,
         val schedule: CreateTriggerRequest.EventSource.Schedule? = null
