@@ -661,14 +661,24 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         }
     }
 
-    test("creates an organization with the requested name and VCS type") {
-        val response = """{"id":"org-id","name":"Example","slug":"gh/example","vcs_type":"github"}"""
-        val body = withResponse(response, "POST", "/organization", status = 201) { client ->
-            client.createOrganization(CreateOrganizationRequest("Example", "github")).test()
-                .assertResult(Organization("org-id", "Example", "gh/example", "github"))
+    listOf("github", "bitbucket", "circleci").forEach { vcsType ->
+        test("creates an organization with vcs_type $vcsType") {
+            val response = """{"id":"org-id","name":"Example","slug":"gh/example","vcs_type":"$vcsType"}"""
+            val body = withResponse(response, "POST", "/organization", status = 201) { client ->
+                client.createOrganization(CreateOrganizationRequest("Example", vcsType)).test()
+                    .assertResult(Organization("org-id", "Example", "gh/example", vcsType))
+            }
+            val expected = """{"name":"Example","vcs_type":"$vcsType"}"""
+            assertEquals(JsonParser.parseString(expected), JsonParser.parseString(body))
         }
-        val expected = """{"name":"Example","vcs_type":"github"}"""
-        assertEquals(JsonParser.parseString(expected), JsonParser.parseString(body))
+    }
+
+    test("rejects unsupported VCS types when constructing an organization request") {
+        listOf("vcs", "GitHub", "github ", "").forEach { vcsType ->
+            assertThrows(IllegalArgumentException::class.java) {
+                CreateOrganizationRequest("Example", vcsType)
+            }
+        }
     }
 
     test("exposes the HTTP status and error body when organization creation is forbidden") {
@@ -742,13 +752,25 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         }
     }
 
-    test("decodes the acknowledgment for creating a URL Orb allow-list entry") {
-        val response = """{"id":"entry-id","message":"Created."}"""
-        val path = "/organization/org-id/url-orb-allow-list"
-        val request = CreateURLOrbAllowListEntryRequest("Example", "https://example.com/", "none")
-        withResponse(response, "POST", path) { client ->
-            client.createUrlOrbAllowListEntry("org-id", request).test()
-                .assertResult(URLOrbAllowListEntryAcknowledgment("entry-id", "Created."))
+    listOf("github-oauth", "bitbucket-oauth", "github-app", "none").forEach { auth ->
+        test("creates a URL Orb allow-list entry with auth $auth and decodes the acknowledgment") {
+            val response = """{"id":"entry-id","message":"Created."}"""
+            val path = "/organization/org-id/url-orb-allow-list"
+            val request = CreateURLOrbAllowListEntryRequest("Example", "https://example.com/", auth)
+            val body = withResponse(response, "POST", path) { client ->
+                client.createUrlOrbAllowListEntry("org-id", request).test()
+                    .assertResult(URLOrbAllowListEntryAcknowledgment("entry-id", "Created."))
+            }
+            val expected = """{"name":"Example","prefix":"https://example.com/","auth":"$auth"}"""
+            assertEquals(JsonParser.parseString(expected), JsonParser.parseString(body))
+        }
+    }
+
+    test("rejects unsupported authentication when constructing a URL Orb allow-list request") {
+        listOf("auth", "github_app", "NONE", "none ", "").forEach { auth ->
+            assertThrows(IllegalArgumentException::class.java) {
+                CreateURLOrbAllowListEntryRequest("Example", "https://example.com/", auth)
+            }
         }
     }
 
