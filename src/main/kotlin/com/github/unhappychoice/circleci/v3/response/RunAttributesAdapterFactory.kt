@@ -53,7 +53,7 @@ private open class RunAttributes(
     @JsonAdapter(StrictStringAdapter::class) val phase: String? = null,
     @SerializedName("current_outcome") val currentOutcome: String? = null,
     @SerializedName("created_at") val createdAt: String? = null,
-    val number: Long? = null,
+    @JsonAdapter(PipelineNumberAdapter::class) val number: Long? = null,
     val errors: List<RunError>? = null,
     val warnings: List<RunWarning>? = null
 ) {
@@ -65,6 +65,23 @@ private open class RunAttributes(
         createdAt = createdAt.orEmpty(),
         number = number ?: 0L
     )
+}
+
+private class PipelineNumberAdapter : TypeAdapter<Long>() {
+    override fun read(reader: JsonReader): Long {
+        val path = reader.path
+        val number = reader.nextString().toBigDecimalOrNull()
+            ?: throw JsonSyntaxException("Expected a pipeline number at $path")
+        return try {
+            number.longValueExact()
+        } catch (error: ArithmeticException) {
+            throw JsonSyntaxException("Expected a signed 64-bit pipeline number at $path", error)
+        }
+    }
+
+    override fun write(writer: JsonWriter, value: Long) {
+        writer.value(value)
+    }
 }
 
 private class RunListingAttributes(
