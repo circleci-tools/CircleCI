@@ -628,6 +628,7 @@ object CircleCIAPIClientV3HttpSpec : Spek({
     }
 
     listOf(
+        "omitted attributes" to null,
         "null attributes" to "null",
         "omitted is_followed" to """{"name":"my-project"}""",
         "null is_followed" to """{"name":"my-project","is_followed":null}""",
@@ -646,6 +647,37 @@ object CircleCIAPIClientV3HttpSpec : Spek({
                 }
             }
         }
+    }
+
+    listOf(
+        "attributes.name is omitted" to """{"is_followed":true}""",
+        "attributes.name is null" to """{"name":null,"is_followed":true}""",
+        "attributes.name is 42" to """{"name":42,"is_followed":true}""",
+        "attributes.name is true" to """{"name":true,"is_followed":true}""",
+        "attributes.name is {}" to """{"name":{},"is_followed":true}""",
+        "attributes.name is []" to """{"name":[],"is_followed":true}"""
+    ).forEach { (description, attributes) ->
+        test("rejects project listings when $description") {
+            MockWebServer().use { server ->
+                server.start()
+                val client = server.client()
+                val listings = listOf(client.listOrganizationProjects(organizationId), client.listFollowedProjects())
+                listings.forEach { listing ->
+                    server.enqueue(projectPageWithAttributes(attributes, page = "{}"))
+
+                    listing.test().assertNoValues().assertNotComplete().assertError { error ->
+                        error is JsonSyntaxException && error.message.orEmpty().contains("project name")
+                    }
+                }
+            }
+        }
+    }
+
+    test("round-trips a project summary through Gson") {
+        val gson = Gson()
+        val project = expectedProject(isFollowed = true)
+
+        assertEquals(project, gson.fromJson(gson.toJson(project), ProjectListResponse.ProjectSummary::class.java))
     }
 
     test("lists organization projects and retains the organization filter on the next page") {
@@ -917,12 +949,12 @@ private fun expectedProject(isFollowed: Boolean) = ProjectListResponse.ProjectSu
 private fun projectPage(isFollowed: Boolean, page: String) =
     projectPageWithAttributes("""{"name": "my-project", "is_followed": $isFollowed}""", page)
 
-private fun projectPageWithAttributes(attributes: String, page: String) = MockResponse(
+private fun projectPageWithAttributes(attributes: String?, page: String) = MockResponse(
     body = """
         {
           "data": [{
             "id": "$projectId",
-            "attributes": $attributes,
+            ${attributes?.let { "\"attributes\": $it," }.orEmpty()}
             "references": {"org": {"id": "$organizationId", "attributes": {"name": "my-org"}}}
           }],
           "page": $page
