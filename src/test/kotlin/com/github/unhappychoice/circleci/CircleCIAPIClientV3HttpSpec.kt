@@ -519,7 +519,8 @@ object CircleCIAPIClientV3HttpSpec : Spek({
     }
 
     listOf(
-        Triple("populated", workflowSummaryJson, workflowSummary),
+        Triple("populated", workflowSummaryJson(validWorkflow), workflowSummary),
+        Triple("truncated with no items", workflowSummaryJson(""), workflowSummary.copy(items = emptyList())),
         Triple(
             "empty",
             """{"items":[],"count_by_phase":{},"count_by_outcome":{},"total_count":0,"is_truncated":false}""",
@@ -540,10 +541,34 @@ object CircleCIAPIClientV3HttpSpec : Spek({
         }
     }
 
+    listOf(
+        "null",
+        "{}",
+        """{"id":null}""",
+        """{"id":""}""",
+        """{"id":"  "}""",
+        """{"id":123}""",
+        """{"id":true}""",
+        """{"id":[]}""",
+        """{"id":{}}"""
+    ).forEach { item ->
+        test("both run listings reject workflow entry $item after a valid entry") {
+            MockWebServer().use { server ->
+                server.start()
+                val workflows = workflowSummaryJson("$validWorkflow,$item")
+                repeat(2) { server.enqueue(runPage("null", "{}", workflows = workflows)) }
+                val client = server.client()
+
+                client.listProjectRuns(projectId).test().assertFailure(JsonSyntaxException::class.java)
+                client.listMyRuns().test().assertFailure(JsonSyntaxException::class.java)
+            }
+        }
+    }
+
     listOf("items", "count_by_phase", "count_by_outcome", "total_count", "is_truncated").forEach { field ->
         listOf("omitted", "null").forEach { scenario ->
             test("both run listings reject workflows with $scenario $field") {
-                val workflows = JsonParser.parseString(workflowSummaryJson).asJsonObject
+                val workflows = JsonParser.parseString(workflowSummaryJson(validWorkflow)).asJsonObject
                 if (scenario == "omitted") workflows.remove(field) else workflows.add(field, null)
                 MockWebServer().use { server ->
                     server.start()
@@ -1049,9 +1074,11 @@ private fun run(phase: String, outcome: String, errors: String? = null, warnings
 
 private const val workflowId = "77777777-7777-4777-8777-777777777777"
 
-private val workflowSummaryJson = """
+private const val validWorkflow = """{"id":"$workflowId"}"""
+
+private fun workflowSummaryJson(items: String) = """
     {
-      "items":[{"id":"$workflowId"}],
+      "items":[$items],
       "count_by_phase":{"ended":5,"running":1},
       "count_by_outcome":{"succeeded":4,"failed":1},
       "total_count":6,
