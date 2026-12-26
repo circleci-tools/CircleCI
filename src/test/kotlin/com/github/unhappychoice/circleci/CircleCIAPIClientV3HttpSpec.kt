@@ -618,6 +618,31 @@ object CircleCIAPIClientV3HttpSpec : Spek({
         }
     }
 
+    listOf(
+        "data" to """{"page":{}}""",
+        "data" to """{"data":null,"page":{}}""",
+        "page" to """{"data":[]}""",
+        "page" to """{"data":[],"page":null}"""
+    ).forEach { (field, body) ->
+        test("all V3 listings reject $body and identify the invalid $field field") {
+            MockWebServer().use { server ->
+                server.start()
+                val client = server.client()
+                listOf(
+                    client.listOrganizationProjects(organizationId),
+                    client.listFollowedProjects(),
+                    client.listProjectRuns(projectId),
+                    client.listMyRuns()
+                ).forEach { listing ->
+                    server.enqueue(MockResponse(body = body))
+                    listing.test().assertNoValues().assertNotComplete().assertError { error ->
+                        error is JsonSyntaxException && error.message.orEmpty().contains(field)
+                    }
+                }
+            }
+        }
+    }
+
     test("rejects a null project in a project listing") {
         MockWebServer().use { server ->
             server.start()
