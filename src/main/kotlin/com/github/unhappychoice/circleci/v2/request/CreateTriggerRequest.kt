@@ -5,6 +5,7 @@ import com.github.unhappychoice.circleci.redactedToString
 import com.google.gson.annotations.JsonAdapter
 import com.google.gson.annotations.SerializedName
 
+@JsonAdapter(TriggerRequestAdapterFactory::class)
 data class CreateTriggerRequest(
     @SerializedName("event_source")
     val eventSource: EventSource,
@@ -23,7 +24,11 @@ data class CreateTriggerRequest(
     override fun toString() = redactedToString(this)
 
     init {
-        val provider = eventSource.provider
+        requireValidTrigger()
+    }
+
+    internal fun requireValidTrigger() {
+        val provider = requireNotNull(eventSource) { "Specify event_source" }.provider
         require(provider == "schedule" || parameters == null) { "Only schedule triggers support parameters" }
         when (provider) {
             "webhook", "schedule" -> {
@@ -48,6 +53,7 @@ data class CreateTriggerRequest(
         }
     }
 
+    @JsonAdapter(TriggerRequestAdapterFactory::class)
     data class EventSource(
         val provider: String,
         val repo: Repo? = null,
@@ -55,6 +61,11 @@ data class CreateTriggerRequest(
         val schedule: Schedule? = null
     ) {
         init {
+            requireValidSource()
+        }
+
+        internal fun requireValidSource() {
+            requireNotNull(provider) { "Specify provider" }
             require(provider == "webhook" || webhook == null) { "Only webhook triggers support webhook settings" }
             require(provider == "schedule" || schedule == null) { "Only schedule triggers support schedule settings" }
             when (provider) {
