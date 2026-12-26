@@ -2,6 +2,8 @@ package com.github.unhappychoice.circleci.v3.response
 
 import com.github.unhappychoice.circleci.StrictStringAdapter
 import com.google.gson.Gson
+import com.google.gson.JsonElement
+import com.google.gson.JsonPrimitive
 import com.google.gson.JsonSyntaxException
 import com.google.gson.TypeAdapter
 import com.google.gson.TypeAdapterFactory
@@ -89,22 +91,28 @@ private class RunListingAttributes(
 
 private class ListingWorkflows(
     private val items: List<RunListResponse.Workflow>? = null,
-    @SerializedName("count_by_phase") private val countByPhase: Map<String, Int>? = null,
-    @SerializedName("count_by_outcome") private val countByOutcome: Map<String, Int>? = null,
+    @SerializedName("count_by_phase") private val countByPhase: Map<String, Int?>? = null,
+    @SerializedName("count_by_outcome") private val countByOutcome: Map<String, Int?>? = null,
     @SerializedName("total_count") private val totalCount: Int? = null,
-    @SerializedName("is_truncated") private val isTruncated: Boolean? = null
+    @SerializedName("is_truncated") private val isTruncated: JsonElement? = null
 ) {
     constructor(summary: RunListResponse.WorkflowSummary) : this(
-        summary.items, summary.countByPhase, summary.countByOutcome, summary.totalCount, summary.isTruncated
+        summary.items, summary.countByPhase, summary.countByOutcome, summary.totalCount, JsonPrimitive(summary.isTruncated)
     )
 
     fun toSummary() = RunListResponse.WorkflowSummary(
         items = items ?: throw missingField("items"),
-        countByPhase = countByPhase ?: throw missingField("count_by_phase"),
-        countByOutcome = countByOutcome ?: throw missingField("count_by_outcome"),
+        countByPhase = counts(countByPhase, "count_by_phase"),
+        countByOutcome = counts(countByOutcome, "count_by_outcome"),
         totalCount = totalCount ?: throw missingField("total_count"),
-        isTruncated = isTruncated ?: throw missingField("is_truncated")
+        isTruncated = (isTruncated as? JsonPrimitive)?.takeIf { it.isBoolean }?.asBoolean
+            ?: throw missingField("is_truncated")
     )
+
+    private fun counts(values: Map<String, Int?>?, field: String): Map<String, Int> =
+        values?.mapValues { (key, count) ->
+            count ?: throw JsonSyntaxException("Expected a count for $field.$key in workflow summary")
+        } ?: throw missingField(field)
 
     private fun missingField(field: String) = JsonSyntaxException("Expected $field in workflow summary")
 }
