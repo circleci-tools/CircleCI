@@ -6,6 +6,7 @@ import com.github.unhappychoice.circleci.v2.request.WebhookScopeRequest
 import com.google.gson.Gson
 import com.google.gson.JsonParser
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.spekframework.spek2.Spek
 
@@ -39,6 +40,37 @@ object WebhookRequestSpec : Spek({
         test("create and update reject $events during construction") {
             assertThrows(IllegalArgumentException::class.java) { createRequest(events) }
             assertThrows(IllegalArgumentException::class.java) { UpdateWebhookRequest(events = events) }
+        }
+    }
+
+    test("create and update reject invalid destinations without exposing credentials") {
+        val create = createRequest(listOf("workflow-completed"))
+        listOf(
+            "", "example.com/hook", "//example.com/hook", "http://example.com/secret",
+            "https:hook", "https:///hook", "https://bad host/secret",
+            "https://example.com:0/hook", "https://example.com:65536/hook"
+        ).forEach { url ->
+            val createError = assertThrows(IllegalArgumentException::class.java) {
+                create.copy(url = url, verifyTls = false)
+            }
+            val updateError = assertThrows(IllegalArgumentException::class.java) {
+                UpdateWebhookRequest(url = url, verifyTls = false)
+            }
+            listOf(createError, updateError).forEach { error ->
+                assertEquals("Webhook URL must be a valid HTTPS URL.", error.message)
+                assertNull(error.cause)
+            }
+        }
+    }
+
+    test("create and update preserve HTTPS destinations when TLS verification is disabled") {
+        val url = "https://Example.com:8443/hooks/a%2Fb?token=secret"
+        val create = createRequest(listOf("workflow-completed")).copy(url = url, verifyTls = false)
+        val update = UpdateWebhookRequest(url = url, verifyTls = false)
+        listOf(create, update).forEach { request ->
+            val json = gson.toJsonTree(request).asJsonObject
+            assertEquals(url, json["url"].asString)
+            assertEquals(false, json["verify-tls"].asBoolean)
         }
     }
 
