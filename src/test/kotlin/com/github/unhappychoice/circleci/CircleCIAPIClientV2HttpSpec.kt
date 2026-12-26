@@ -24,6 +24,7 @@ import com.github.unhappychoice.circleci.v2.response.CheckoutKey
 import com.github.unhappychoice.circleci.v2.response.Collaboration
 import com.github.unhappychoice.circleci.v2.response.ComponentVersion
 import com.github.unhappychoice.circleci.v2.response.ComponentVersionListResponse
+import com.github.unhappychoice.circleci.v2.response.Context
 import com.github.unhappychoice.circleci.v2.response.ContextEnvironmentVariableUpdateResult
 import com.github.unhappychoice.circleci.v2.response.ContextProjectRestrictionsList
 import com.github.unhappychoice.circleci.v2.response.ContextRestriction
@@ -61,6 +62,7 @@ import retrofit2.HttpException
 import java.net.InetSocketAddress
 import java.net.URI
 import java.time.OffsetDateTime
+import java.time.format.DateTimeParseException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit.SECONDS
 
@@ -758,6 +760,28 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         withResponse(response, "DELETE", path) { client ->
             client.removeUrlOrbAllowListEntry("org-id", "entry-id").test()
                 .assertResult(URLOrbAllowListEntryAcknowledgment("entry-id", "Removed."))
+        }
+    }
+
+    test("gets a context by ID and preserves its creation time offset") {
+        val createdAt = "2025-01-02T03:04:05.042+05:30"
+        val response = """{"id":"context-id","name":"shared","created_at":"$createdAt"}"""
+        withResponse(response, "GET", "/context/context-id") { client ->
+            client.getContext("context-id").test()
+                .assertResult(Context("context-id", "shared", OffsetDateTime.parse(createdAt)))
+        }
+    }
+
+    test("rejects an invalid creation timestamp when getting a context") {
+        val response = """{"id":"context-id","name":"shared","created_at":"invalid"}"""
+        withResponse(response, "GET", "/context/context-id") { client ->
+            client.getContext("context-id").test().assertFailure(DateTimeParseException::class.java)
+        }
+    }
+
+    test("reports HTTP 404 when the requested context is missing") {
+        withResponse("""{"message":"Context not found"}""", "GET", "/context/missing", status = 404) { client ->
+            client.getContext("missing").test().assertNoValues().assertError { it is HttpException && it.code() == 404 }
         }
     }
 
