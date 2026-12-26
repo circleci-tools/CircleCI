@@ -15,6 +15,7 @@ data class UpdateWebhookRequest(
     @SerializedName("is-enabled") val isEnabled: Boolean? = null
 ) {
     init {
+        url?.let(::requireWebhookUrl)
         events?.let(::requireWebhookEvents)
     }
 
