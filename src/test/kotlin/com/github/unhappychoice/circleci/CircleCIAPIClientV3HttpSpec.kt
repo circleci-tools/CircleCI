@@ -518,6 +518,37 @@ object CircleCIAPIClientV3HttpSpec : Spek({
         }
     }
 
+    listOf("errors", "warnings").forEach { field ->
+        listOf(
+            Triple("missing type", """{"message":"Invalid workflow"}""", ".type"),
+            Triple("null type", """{"type":null,"message":"Invalid workflow"}""", ".type"),
+            Triple("missing message", """{"type":"config"}""", ".message"),
+            Triple("null message", """{"type":"config","message":null}""", ".message"),
+            Triple("null entry", "null", "")
+        ).forEach { (scenario, entry, suffix) ->
+            test("rejects $field with a $scenario in run details, polling and listings") {
+                MockWebServer().use { server ->
+                    server.start()
+                    val entries = """[{"type":"config","message":"First"},$entry]"""
+                    val errors = entries.takeIf { field == "errors" }
+                    val warnings = entries.takeIf { field == "warnings" }
+                    repeat(2) { server.enqueue(run("ended", "\"errored\"", errors, warnings)) }
+                    server.enqueue(runPage("null", "{}", errors, warnings))
+                    val client = server.client()
+                    val invalid = { error: Throwable ->
+                        error is JsonSyntaxException && error.message?.contains("$field[1]$suffix") == true
+                    }
+
+                    client.getRun(runId).test().assertNoValues().assertError(invalid)
+                    client.waitForRun(runId, 1.milliseconds, 5.seconds).test()
+                        .awaitDone(5, SECONDS).assertNoValues().assertError(invalid)
+                    client.listProjectRuns(projectId).test().assertNoValues().assertError(invalid)
+                    assertEquals(3, server.requestCount)
+                }
+            }
+        }
+    }
+
     listOf(
         Triple("populated", workflowSummaryJson, workflowSummary),
         Triple(
