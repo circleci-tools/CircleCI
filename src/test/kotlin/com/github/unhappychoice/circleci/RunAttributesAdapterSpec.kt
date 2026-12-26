@@ -80,6 +80,14 @@ object RunAttributesAdapterSpec : Spek({
         }
     }
 
+    test("reports the field path for a nonnumeric pipeline number") {
+        val error = assertThrows(JsonSyntaxException::class.java) {
+            gson.fromJson("""{"number":"invalid"}""", RunResponse.Attributes::class.java)
+        }
+
+        assertEquals("Expected a pipeline number at $.number", error.message)
+    }
+
     listOf("-9223372036854775809", "9007199254740992.5").forEach { number ->
         test("rejects pipeline number $number instead of rounding it") {
             assertThrows(JsonSyntaxException::class.java) {
