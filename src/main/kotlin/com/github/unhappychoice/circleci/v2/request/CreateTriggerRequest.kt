@@ -43,7 +43,7 @@ data class CreateTriggerRequest(
             else -> {
                 // EventSource only allows github_app and github_server beyond the cases above.
                 require(eventName == null) { "Omit event_name for $provider triggers" }
-                require(eventPreset == null || eventPreset in githubPresets) { "Unsupported event_preset for $provider triggers" }
+                require(isSupportedTriggerPreset(eventPreset)) { "Unsupported event_preset for $provider triggers" }
             }
         }
     }
@@ -65,8 +65,6 @@ data class CreateTriggerRequest(
             }
             if (provider == "schedule") {
                 require(schedule != null) { "Specify schedule settings for schedule triggers" }
-                val actor = schedule.attributionActor
-                require(actor == null || actor == "current" || actor == "system") { "Unsupported attribution_actor" }
             }
         }
 
@@ -82,9 +80,17 @@ data class CreateTriggerRequest(
             val cronExpression: String? = null,
             @SerializedName("attribution_actor")
             val attributionActor: String? = null
-        )
+        ) {
+            init {
+                require(attributionActor == null || attributionActor == "current" || attributionActor == "system") {
+                    "Unsupported attribution_actor"
+                }
+            }
+        }
     }
 }
+
+internal fun isSupportedTriggerPreset(preset: String?) = preset == null || preset in githubPresets
 
 private val githubPresets = setOf(
     "all-pushes", "only-tags", "default-branch-pushes", "only-build-prs", "only-open-prs",
