@@ -215,7 +215,13 @@ object CircleCIAPIClientAsyncSpec : Spek({
     withSerialIo { io ->
       val release = CountDownLatch(1)
       val subscriptions = CompositeDisposable()
+      val transportCanceled = CountDownLatch(1)
       val transport = OkHttpClient.Builder()
+        .eventListener(object : EventListener() {
+          override fun canceled(call: Call) {
+            if (call.request().url.encodedPath == "/api/v2/pipeline/canceled/workflow") transportCanceled.countDown()
+          }
+        })
         .dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 1 })
         .build()
       MockWebServer().use { server ->
@@ -236,7 +242,16 @@ object CircleCIAPIClientAsyncSpec : Spek({
         fun assertStarted(path: String) {
           assertEquals("/api/v2/$path", server.takeRequest(5, SECONDS)?.target)
         }
+        val preparation = AsyncRequestPreparation(maxPendingCalls = 0)
+        val gate = DisposalGate()
         try {
+          repeat(DISPOSAL_WORKERS) { index ->
+            val request = preparation.prepare(gate.source<Unit>(index)).test()
+            gate.awaitSubscription()
+            request.dispose()
+          }
+          gate.assertSaturated()
+
           val active = client.getMe().test().also(subscriptions::add)
           assertStarted("me")
 
@@ -252,7 +267,6 @@ object CircleCIAPIClientAsyncSpec : Spek({
           assertEquals(1, server.requestCount)
 
           canceled.dispose()
-          awaitIo(io)
           val replacement = subscribe("replacement")
           awaitIo(io)
           replacement.assertEmpty()
@@ -266,7 +280,11 @@ object CircleCIAPIClientAsyncSpec : Spek({
           replacement.awaitDone(5, SECONDS).assertComplete().assertNoErrors()
           canceled.assertEmpty()
           assertEquals(3, server.requestCount)
+          assertEquals(1L, transportCanceled.count)
+          gate.open()
+          assertTrue(transportCanceled.await(5, SECONDS))
         } finally {
+          gate.open()
           release.countDown()
           subscriptions.dispose()
           awaitIo(io)
