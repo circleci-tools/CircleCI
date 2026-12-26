@@ -618,17 +618,38 @@ object CircleCIAPIClientV3HttpSpec : Spek({
         }
     }
 
-    test("rejects a null project in a project listing") {
-        MockWebServer().use { server ->
-            server.start()
-            server.enqueue(MockResponse(body = """{"data":[null],"page":{}}"""))
+    listOf("null", "[]").forEach { project ->
+        test("both project listings reject a project of $project") {
+            assertInvalidProject(project, "Expected a project object")
+        }
+    }
 
-            server.client().listFollowedProjects().test().assertFailure(JsonSyntaxException::class.java)
+    mapOf(
+        "id" to "Expected a project ID",
+        "attributes" to "Expected a boolean is_followed in project listing attributes",
+        "references" to "Expected an object at project.references",
+        "references.org" to "Expected an object at project.references.org",
+        "references.org.id" to "Expected a string at project.references.org.id",
+        "references.org.attributes" to "Expected an object at project.references.org.attributes",
+        "references.org.attributes.name" to "Expected a string at project.references.org.attributes.name"
+    ).forEach { (path, message) ->
+        val invalidValues = when (path) {
+            "references.org.id", "references.org.attributes.name" -> listOf("missing", "null", "42", "false", "{}")
+            else -> listOf("missing", "null")
+        }
+        invalidValues.forEach { value ->
+            test("both project listings reject $path set to $value") {
+                val project = Gson().toJsonTree(expectedProject(isFollowed = true)).asJsonObject
+                val fields = path.split('.')
+                val parent = fields.dropLast(1).fold(project) { obj, key -> obj.getAsJsonObject(key) }
+                if (value == "missing") parent.remove(fields.last()) else parent.add(fields.last(), JsonParser.parseString(value))
+
+                assertInvalidProject(project.toString(), message)
+            }
         }
     }
 
     listOf(
-        "null attributes" to "null",
         "omitted is_followed" to """{"name":"my-project"}""",
         "null is_followed" to """{"name":"my-project","is_followed":null}""",
         "string is_followed" to """{"name":"my-project","is_followed":"false"}"""
@@ -905,6 +926,19 @@ private val diagnosticWarnings = listOf(
     RunWarning("checkout", "Check the revision"),
     RunWarning("pipeline", "Check the pipeline")
 )
+
+private fun assertInvalidProject(project: String, message: String) {
+    MockWebServer().use { server ->
+        server.start()
+        val client = server.client()
+        listOf(client.listFollowedProjects(), client.listOrganizationProjects(organizationId)).forEach { listing ->
+            server.enqueue(MockResponse(body = """{"data":[$project],"page":{}}"""))
+            listing.test().assertNoValues().assertNotComplete().assertError { error ->
+                error is JsonSyntaxException && error.message == message
+            }
+        }
+    }
+}
 
 private fun expectedProject(isFollowed: Boolean) = ProjectListResponse.ProjectSummary(
     projectId,

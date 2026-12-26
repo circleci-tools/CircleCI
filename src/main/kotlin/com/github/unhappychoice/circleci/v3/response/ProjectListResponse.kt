@@ -38,9 +38,26 @@ internal class ProjectSummaryDeserializer : JsonDeserializer<ProjectListResponse
             throw JsonSyntaxException("Expected a boolean is_followed in project listing attributes")
         }
         return ProjectListResponse.ProjectSummary(
-            context.deserialize(project.get("id"), String::class.java),
+            context.deserialize<String>(project.get("id"), String::class.java)
+                ?: throw JsonSyntaxException("Expected a project ID"),
             context.deserialize(attributes, ProjectListResponse.Attributes::class.java),
-            context.deserialize(project.get("references"), ProjectListResponse.References::class.java)
+            ProjectListResponse.References(organization(project))
         )
     }
+
+    private fun organization(project: JsonObject): ProjectListResponse.Organization {
+        val references = project.get("references") as? JsonObject
+            ?: throw JsonSyntaxException("Expected an object at project.references")
+        val org = references.get("org") as? JsonObject
+            ?: throw JsonSyntaxException("Expected an object at project.references.org")
+        val id = org.get("id").requiredString("references.org.id")
+        val attributes = org.get("attributes") as? JsonObject
+            ?: throw JsonSyntaxException("Expected an object at project.references.org.attributes")
+        val name = attributes.get("name").requiredString("references.org.attributes.name")
+        return ProjectListResponse.Organization(id, ProjectListResponse.OrganizationAttributes(name))
+    }
+
+    private fun JsonElement?.requiredString(path: String): String =
+        (this as? JsonPrimitive)?.takeIf { it.isString }?.asString
+            ?: throw JsonSyntaxException("Expected a string at project.$path")
 }
