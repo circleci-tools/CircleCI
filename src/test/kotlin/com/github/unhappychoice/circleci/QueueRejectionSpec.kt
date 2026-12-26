@@ -1,5 +1,6 @@
 package com.github.unhappychoice.circleci
 
+import io.reactivex.rxjava3.core.Observable
 import io.reactivex.rxjava3.core.Single
 import io.reactivex.rxjava3.disposables.Disposable
 import io.reactivex.rxjava3.schedulers.Schedulers
@@ -16,6 +17,18 @@ import java.util.concurrent.TimeUnit.SECONDS
 object QueueRejectionSpec : Spek({
     test("disposing queued poll admissions releases every slot before workers resume") {
         assertReleasedSlots { action -> pollAdmissionScheduler.scheduleDirect(action) }
+    }
+
+    test("disposing forwarded run polls releases every admission slot while I/O workers are busy") {
+        val submit: Submit = { action ->
+            RunPollContext.wrap("run", { false }) { id ->
+                forwardRunPoll(id, Schedulers.io()) {
+                    action()
+                    Observable.empty()
+                }
+            }.test()
+        }
+        withBlockedWorkers(submit) { assertReleasedSlots(submit) }
     }
 
     test("disposing queued rejection notifications releases every slot before workers resume") {

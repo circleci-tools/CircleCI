@@ -28,7 +28,8 @@ fun forwardRunPoll(id: String, request: () -> Observable<RunResponse>): Observab
 fun forwardRunPoll(id: String, scheduler: Scheduler, request: () -> Observable<RunResponse>): Observable<RunResponse> =
     Observable.defer {
         val target = if (scheduler === Schedulers.io() && RunPollContext.stopConditionFor(id) != null) {
-            pollIoScheduler
+            // Subscribe directly on admission so disposal cancels its queued future.
+            if (ioSlots.tryAcquire()) pollIoScheduler else pollAdmissionScheduler
         } else scheduler
         RunPollContext.forward(id, request).subscribeOn(target)
     }
@@ -36,16 +37,12 @@ fun forwardRunPoll(id: String, scheduler: Scheduler, request: () -> Observable<R
 // Hold the slot until subscribe returns, including any inline rejection callback.
 private val ioSlots = Semaphore(REJECTION_WORKERS)
 private val pollIoScheduler = Schedulers.from { task ->
-    if (ioSlots.tryAcquire()) {
-        Schedulers.io().scheduleDirect {
-            try {
-                task.run()
-            } finally {
-                ioSlots.release()
-            }
+    Schedulers.io().scheduleDirect {
+        try {
+            task.run()
+        } finally {
+            ioSlots.release()
         }
-    } else {
-        pollAdmissionScheduler.scheduleDirect(task)
     }
 }
 
