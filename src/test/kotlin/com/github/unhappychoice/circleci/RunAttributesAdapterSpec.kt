@@ -71,6 +71,31 @@ object RunAttributesAdapterSpec : Spek({
         assertEquals(RunResponse.Attributes("", null), attributes)
     }
 
+    listOf(Long.MIN_VALUE, 0L, Long.MAX_VALUE).forEach { number ->
+        test("preserves pipeline number $number in details and listings") {
+            val body = """{"phase":"ended","created_at":"$createdAt","number":$number}"""
+
+            assertEquals(number, gson.fromJson(body, RunResponse.Attributes::class.java).number)
+            assertEquals(number, gson.fromJson(body, RunListResponse.Attributes::class.java).number)
+        }
+    }
+
+    test("reports the field path for a nonnumeric pipeline number") {
+        val error = assertThrows(JsonSyntaxException::class.java) {
+            gson.fromJson("""{"number":"invalid"}""", RunResponse.Attributes::class.java)
+        }
+
+        assertEquals("Expected a pipeline number at $.number", error.message)
+    }
+
+    listOf("-9223372036854775809", "9007199254740992.5").forEach { number ->
+        test("rejects pipeline number $number instead of rounding it") {
+            assertThrows(JsonSyntaxException::class.java) {
+                gson.fromJson("""{"number":$number}""", RunResponse.Attributes::class.java)
+            }
+        }
+    }
+
     test("leaves unrelated response types to Gson") {
         assertNull(RunAttributesAdapterFactory().create(gson, TypeToken.get(RunError::class.java)))
     }
