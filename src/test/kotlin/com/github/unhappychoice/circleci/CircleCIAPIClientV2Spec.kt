@@ -389,7 +389,7 @@ object CircleCIAPIClientV2Spec : Spek({
         // Organization endpoints (6)
         group("Organization") {
             test("#createOrganization() should return response") {
-                val request = CreateOrganizationRequest("org-name", "vcs")
+                val request = CreateOrganizationRequest("org-name", "github")
                 val subscriber = client.createOrganization(request).test()
                 assertTrue(subscriber.isFinished())
 
@@ -424,7 +424,7 @@ object CircleCIAPIClientV2Spec : Spek({
             }
 
             test("#createUrlOrbAllowListEntry() should return an acknowledgment") {
-                val request = CreateURLOrbAllowListEntryRequest("namespace", "origin", "auth")
+                val request = CreateURLOrbAllowListEntryRequest("namespace", "https://example.com/", "none")
                 client.createUrlOrbAllowListEntry("org-id", request).test()
                     .assertResult(URLOrbAllowListEntryAcknowledgment("entry-id", "Created."))
             }
