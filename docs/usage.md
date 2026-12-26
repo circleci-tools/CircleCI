@@ -48,31 +48,56 @@ The library does not read them automatically.
 
 ## V2 (`clientV2()`)
 
-`CircleCIAPIClientV2.kt` groups its methods with comments by resource. Each group maps to
-the CircleCI API v2 resource of the same name:
+On master, the V2 client exposes the following methods by resource. Each name
+appears once, even when the client provides several overloads.
 
 - **User** — `getMe`, `getUser`, `getCollaborations`.
-- **Context** — create, list, and delete contexts, their environment variables, and their restrictions.
-- **Deploy** — list and get deploy components, component versions, and environments.
-- **Insights** — branches, flaky tests, job and workflow metrics, workflow runs, workflow and test summaries.
-- **Job** — job details, artifacts, tests, and cancellation.
-- **OIDC Token Management** — get, patch, and delete organization and project OIDC claims.
-- **Organization** — create, get, and delete organizations, and manage their orb allow list.
-- **Groups** — list, create, get, and delete organization groups.
-- **Usage** — create and fetch usage export jobs.
-- **Policy Management** — decision logs and settings, policy bundles, and policy documents.
-- **Pipeline** — list, get, trigger, and continue pipelines; read their config, values, and workflows.
-- **Pipeline Definition** — list, create, get, update, and delete pipeline definitions and their triggers.
-- **Project** — create, get, and delete projects; manage their checkout keys, environment variables, and settings.
-- **Rollback** — roll back a deployed component to a previous version.
-- **Trigger** — list, create, get, update, and delete pipeline definition triggers.
-- **Schedule** — get, list, create, update, and delete project schedules.
-- **Webhook** — get, list, create, update, and delete webhooks.
-- **Workflow** — get a workflow, list its jobs, cancel or rerun it, and approve a job.
+- **Context** — `getContext`, `listContexts`, `createContext`, `deleteContext`,
+  `listEnvironmentVariablesFromContext`, `addEnvironmentVariableToContext`,
+  `deleteEnvironmentVariableFromContext`, `getContextRestrictions`,
+  `createContextRestriction`, `deleteContextRestriction`.
+- **Deploy** — `listComponents`, `getComponent`, `listComponentVersions`,
+  `listEnvironments`, `getEnvironment`.
+- **Insights** — `getAllInsightsBranches`, `getFlakyTests`, `getJobTimeseries`,
+  `getOrgSummaryData`, `getProjectWorkflowsPageData`, `getProjectWorkflowMetrics`,
+  `getProjectWorkflowRuns`, `getProjectWorkflowJobMetrics`, `getWorkflowSummary`,
+  `getProjectWorkflowTestMetrics`.
+- **Job** — `getJobDetails`, `getJobArtifacts`, `getTests`, `cancelJob`, `cancelJobByJobId`.
+- **OIDC Token Management** — `getOrgClaims`, `patchOrgClaims`, `deleteOrgClaims`,
+  `getProjectClaims`, `patchProjectClaims`, `deleteProjectClaims`.
+- **Organization** — `createOrganization`, `getOrganization`, `deleteOrganization`,
+  `listUrlOrbAllowListEntries`, `createUrlOrbAllowListEntry`, `removeUrlOrbAllowListEntry`.
+- **Groups** — `getOrganizationGroups`, `createOrganizationGroup`, `getGroup`,
+  `deleteGroup`.
+- **Usage** — `createUsageExport`, `getUsageExport`.
+- **Policy Management** — `getDecisionLogs`, `makeDecision`, `getDecisionSettings`,
+  `setDecisionSettings`, `getDecisionLog`, `getDecisionLogPolicyBundle`, `getPolicyBundle`,
+  `createPolicyBundle`, `getPolicyDocument`.
+- **Pipeline** — `listPipelines`, `getPipelineById`, `getPipelineByNumber`,
+  `getPipelineConfigById`, `getPipelineValuesById`, `getPipelineWorkflows`,
+  `getProjectPipelines`, `getMyProjectPipelines`, `continuePipeline`, `triggerNewPipeline`,
+  `triggerPipelineRun`.
+- **Pipeline Definition** — `listPipelineDefinitions`, `createPipelineDefinition`,
+  `getPipelineDefinition`, `updatePipelineDefinition`, `deletePipelineDefinition`.
+- **Project** — `getProjectBySlug`, `deleteProjectBySlug`, `createProjectInOrg`,
+  `createProject`, `createProjectLegacy`, `getProjectCheckoutKeys`,
+  `createProjectCheckoutKey`, `getProjectCheckoutKey`, `deleteProjectCheckoutKey`,
+  `getProjectEnvironmentVariables`, `createProjectEnvironmentVariable`,
+  `getProjectEnvironmentVariable`, `deleteProjectEnvironmentVariable`, `getProjectSettings`,
+  `patchProjectSettings`.
+- **Rollback** — `rollbackProject`.
+- **Trigger** — `listPipelineDefinitionTriggers`, `createTrigger`, `getTrigger`,
+  `updateTrigger`, `deleteTrigger`.
+- **Schedule** — `getScheduleById`, `getProjectSchedules`, `createSchedule`,
+  `updateSchedule`, `deleteSchedule`.
+- **Webhook** — `getWebhookById`, `getWebhooks`, `createWebhook`, `updateWebhook`,
+  `deleteWebhook`.
+- **Workflow** — `getWorkflowById`, `getWorkflowJobs`, `cancelWorkflow`, `rerunWorkflow`,
+  `approveJob`.
 
 For the exact HTTP path and query parameters, follow the method to the overload
 that carries the Retrofit annotations. Some convenience overloads in the internal
-`CircleCIAPIClientV2Service` interface at the bottom of the same file delegate to
+`CircleCIAPIClientV2Service` interface at the end of `CircleCIAPIClientV2.kt` delegate to
 a shared route. For example, `getJobArtifacts(projectSlug, jobNumber)` calls the
 overload with `pageToken = null` to fetch the first page. Pass the response's
 `nextPageToken` to that overload to fetch the next page when a token is present.
