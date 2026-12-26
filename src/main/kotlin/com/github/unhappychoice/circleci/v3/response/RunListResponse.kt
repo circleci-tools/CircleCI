@@ -4,7 +4,7 @@ import com.google.gson.annotations.JsonAdapter
 import com.google.gson.annotations.SerializedName
 
 data class RunListResponse(val data: List<RunSummary>, val page: Page) {
-    @JsonAdapter(RunAttributesAdapterFactory::class)
+    @JsonAdapter(RunSummaryDeserializer::class, nullSafe = false)
     data class RunSummary(val id: String, val attributes: Attributes, val references: References?) {
         val branch: String? get() = vcs?.branch
         val tag: String? get() = vcs?.tag
