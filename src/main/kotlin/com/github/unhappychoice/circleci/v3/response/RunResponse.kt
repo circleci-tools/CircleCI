@@ -1,9 +1,14 @@
 package com.github.unhappychoice.circleci.v3.response
 
+import com.github.unhappychoice.circleci.StrictStringAdapter
 import com.google.gson.annotations.JsonAdapter
 
 data class RunResponse(val data: Data) {
-    data class Data(val id: String, val attributes: Attributes, val references: References? = null) {
+    data class Data(
+        @JsonAdapter(StrictStringAdapter::class) val id: String,
+        val attributes: Attributes,
+        val references: References? = null
+    ) {
         val branch: String? get() = vcs?.branch
         val tag: String? get() = vcs?.tag
         val revision: String? get() = vcs?.revision
