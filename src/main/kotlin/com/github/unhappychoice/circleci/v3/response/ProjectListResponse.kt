@@ -31,14 +31,18 @@ internal class ProjectSummaryDeserializer : JsonDeserializer<ProjectListResponse
         type: Type,
         context: JsonDeserializationContext
     ): ProjectListResponse.ProjectSummary {
-        val project = json as? JsonObject ?: throw JsonSyntaxException("Expected a project object")
+        val project = json as? JsonObject ?: throw JsonSyntaxException("Expected a project object with a project ID")
+        val id = project.get("id")
+        if (id !is JsonPrimitive || !id.isString || id.asString.isBlank()) {
+            throw JsonSyntaxException("Expected a nonblank string project ID")
+        }
         val attributes = project.get("attributes") as? JsonObject
         val isFollowed = attributes?.get("is_followed")
         if (isFollowed !is JsonPrimitive || !isFollowed.isBoolean) {
             throw JsonSyntaxException("Expected a boolean is_followed in project listing attributes")
         }
         return ProjectListResponse.ProjectSummary(
-            context.deserialize(project.get("id"), String::class.java),
+            id.asString,
             context.deserialize(attributes, ProjectListResponse.Attributes::class.java),
             context.deserialize(project.get("references"), ProjectListResponse.References::class.java)
         )
