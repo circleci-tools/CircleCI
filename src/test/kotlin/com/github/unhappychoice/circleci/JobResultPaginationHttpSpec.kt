@@ -103,6 +103,17 @@ object JobResultPaginationHttpSpec : Spek({
         }
     }
 
+    test("rejects a null artifact before emitting any item from the page") {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(page("""${artifact("valid.txt", 0)}, null"""))
+
+            server.client().jobArtifacts(slug, jobNumber).test().awaitDone(5, SECONDS)
+                .assertFailure(JsonParseException::class.java)
+                .assertError { it.message == "Expected an artifact object" }
+        }
+    }
+
     listOf("url", "path", "node_index").forEach { field ->
         listOf("missing", "null").forEach { state ->
             test("rejects a $state artifact $field before emitting a page or item") {
