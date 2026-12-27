@@ -46,6 +46,10 @@ object TriggerNewPipelineSpec : Spek({
         assertEquals(JsonParser.parseString(responseJson), Gson().toJsonTree(response))
     }
 
+    test("serializes a null creation response as JSON null") {
+        assertEquals("null", Gson().toJson(null, TriggerNewPipelineResponse::class.java))
+    }
+
     test("rejects a null creation response") {
         assertInvalidResponse("null")
     }
