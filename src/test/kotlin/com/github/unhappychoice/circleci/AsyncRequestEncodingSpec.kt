@@ -6,6 +6,7 @@ import com.github.unhappychoice.circleci.v2.request.ContinuePipelineRequest
 import com.github.unhappychoice.circleci.v2.response.MessageResponse
 import com.google.gson.JsonParser
 import io.reactivex.rxjava3.core.Observable
+import io.reactivex.rxjava3.disposables.SerialDisposable
 import io.reactivex.rxjava3.observers.TestObserver
 import java.io.IOException
 import java.io.InterruptedIOException
@@ -159,9 +160,12 @@ object AsyncRequestEncodingSpec : Spek({
             server.start()
             val api = CircleCIAPIClient.async("test-token", server.url("/api/").toString(), transport)
             val request = Request.Builder().url(server.url("/api/v2/pipeline/continue")).post(body).build()
-            call = api.okHttpV2.newCall(request)
+            // Keep the encoding task alive when the transport is canceled, as with an AsyncCallQueue tag.
+            val tagged = request.newBuilder().tag(SerialDisposable::class.java, SerialDisposable()).build()
+            call = api.okHttpV2.newCall(tagged)
 
             val error = assertThrows(IOException::class.java) { call.execute().close() }
+            assertEquals(IOException::class.java, error.javaClass)
             assertEquals("Canceled", error.message)
             assertEquals(0, server.requestCount)
         }
