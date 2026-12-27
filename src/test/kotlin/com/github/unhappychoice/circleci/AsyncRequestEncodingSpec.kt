@@ -6,6 +6,7 @@ import com.github.unhappychoice.circleci.v2.request.ContinuePipelineRequest
 import com.github.unhappychoice.circleci.v2.response.MessageResponse
 import com.google.gson.JsonParser
 import io.reactivex.rxjava3.core.Observable
+import io.reactivex.rxjava3.disposables.SerialDisposable
 import io.reactivex.rxjava3.observers.TestObserver
 import java.io.IOException
 import java.io.InterruptedIOException
@@ -142,28 +143,35 @@ object AsyncRequestEncodingSpec : Spek({
         }
     }
 
-    test("the async V2 transport stops before the next interceptor when encoding cancels the call") {
-        lateinit var call: Call
-        val body = object : RequestBody() {
-            override fun contentType() = "application/json".toMediaType()
+    // With a queue-owned tag, canceling the transport lets the encoder finish before the cancellation check.
+    mapOf("direct" to null, "tagged" to SerialDisposable()).forEach { (mode, pendingLookup) ->
+        test("the async V2 transport stops before the next interceptor when encoding cancels a $mode call") {
+            lateinit var call: Call
+            val body = object : RequestBody() {
+                override fun contentType() = "application/json".toMediaType()
 
-            override fun writeTo(sink: BufferedSink) {
-                sink.writeUtf8("{}")
-                call.cancel()
+                override fun writeTo(sink: BufferedSink) {
+                    sink.writeUtf8("{}")
+                    call.cancel()
+                }
             }
-        }
-        val transport = OkHttpClient.Builder()
-            .addInterceptor { error("A canceled call must not proceed after encoding") }
-            .build()
-        MockWebServer().use { server ->
-            server.start()
-            val api = CircleCIAPIClient.async("test-token", server.url("/api/").toString(), transport)
-            val request = Request.Builder().url(server.url("/api/v2/pipeline/continue")).post(body).build()
-            call = api.okHttpV2.newCall(request)
+            val transport = OkHttpClient.Builder()
+                .addInterceptor { error("A canceled call must not proceed after encoding") }
+                .build()
+            MockWebServer().use { server ->
+                server.start()
+                val api = CircleCIAPIClient.async("test-token", server.url("/api/").toString(), transport)
+                val request = Request.Builder()
+                    .url(server.url("/api/v2/pipeline/continue"))
+                    .tag(SerialDisposable::class.java, pendingLookup)
+                    .post(body)
+                    .build()
+                call = api.okHttpV2.newCall(request)
 
-            val error = assertThrows(IOException::class.java) { call.execute().close() }
-            assertEquals("Canceled", error.message)
-            assertEquals(0, server.requestCount)
+                val error = assertThrows(IOException::class.java) { call.execute().close() }
+                assertEquals("Canceled", error.message)
+                assertEquals(0, server.requestCount)
+            }
         }
     }
 
