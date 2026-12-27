@@ -56,6 +56,12 @@ object MutableRequestCollectionsHttpSpec : Spek({
             events.add("job-completed")
             client.updateWebhook("hook", request)
         },
+        "rerun with a job ID replaced by an empty string" to { client ->
+            val jobs = mutableListOf("job")
+            val request = RerunWorkflowRequest(jobs = jobs)
+            jobs[0] = ""
+            client.rerunWorkflow("workflow", request)
+        },
         "SSH rerun without jobs" to { client ->
             val jobs = mutableListOf("job")
             val request = RerunWorkflowRequest(jobs = jobs, enableSsh = true)

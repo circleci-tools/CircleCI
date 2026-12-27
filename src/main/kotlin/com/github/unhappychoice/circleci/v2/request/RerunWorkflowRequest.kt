@@ -4,6 +4,7 @@ import com.google.gson.annotations.JsonAdapter
 import com.google.gson.annotations.SerializedName
 
 /**
+ * @property jobs Job IDs selected for the rerun. Each ID must be nonblank.
  * @property fromFailed Reruns from the failed job. When enabled, omit [jobs].
  * @property sparseTree Uses sparse trees to rerun selected jobs. Requires at least one job ID when enabled.
  * @property enableSsh Enables SSH access for the triggering user on the rerun jobs.
@@ -20,6 +21,7 @@ data class RerunWorkflowRequest(
         require(fromFailed != true || jobs == null) { "Omit jobs when fromFailed is enabled." }
         require(enableSsh != true || !jobs.isNullOrEmpty()) { "SSH reruns require at least one job ID." }
         require(sparseTree != true || !jobs.isNullOrEmpty()) { "Sparse tree reruns require at least one job ID." }
+        require(jobs.orEmpty().all(String::isNotBlank)) { "Job IDs must not be blank." }
     }
 
     @Deprecated("Retained for JVM binary compatibility", level = DeprecationLevel.HIDDEN)

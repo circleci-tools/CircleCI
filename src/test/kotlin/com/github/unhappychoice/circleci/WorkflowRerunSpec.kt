@@ -64,6 +64,24 @@ object WorkflowRerunSpec : Spek({
         }
     }
 
+    test("rejects SSH reruns with a whitespace-only job ID") {
+        assertThrows(IllegalArgumentException::class.java) {
+            RerunWorkflowRequest(jobs = listOf("   "), enableSsh = true)
+        }
+    }
+
+    test("rejects sparse tree reruns with an empty job ID") {
+        assertThrows(IllegalArgumentException::class.java) {
+            RerunWorkflowRequest(jobs = listOf(""), sparseTree = true)
+        }
+    }
+
+    test("rejects a blank job ID among selected jobs without rerun options") {
+        assertThrows(IllegalArgumentException::class.java) {
+            RerunWorkflowRequest(jobs = listOf("job-id", "\t"))
+        }
+    }
+
     test("serializes explicit workflow rerun options") {
         assertRerun("""{"jobs":["job-id"],"from_failed":false,"sparse_tree":true}""") {
             it.rerunWorkflow(
