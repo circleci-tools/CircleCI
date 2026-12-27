@@ -26,6 +26,17 @@ object ResponseAdapterFactorySpec : Spek({
         assertEquals(TriggerRunResponse.Data("run"), gson.fromJson(json, TriggerRunResponse::class.java).data)
     }
 
+    test("skips event and project metadata before the triggered run's project ID") {
+        val json = """
+            {"data":{"id":"run","references":{
+              "event":{"id":"event"},
+              "project":{"attributes":{"id":"ignored"},"id":"project"}
+            }}}
+        """
+        val run = gson.fromJson(json, TriggerRunResponse::class.java)
+        assertEquals("project", run.data.references?.project?.id)
+    }
+
     test("skips unknown project and attribute fields without losing subsequent values") {
         val json = """
             {"meta":[{"id":"ignored"}],"id":"project",
