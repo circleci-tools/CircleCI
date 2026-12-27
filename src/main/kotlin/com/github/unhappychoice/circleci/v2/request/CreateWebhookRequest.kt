@@ -77,18 +77,25 @@ internal class CreateWebhookRequestAdapterFactory : TypeAdapterFactory {
     }
 
     private class WebhookInput(
-        val name: String,
-        val url: String,
-        @SerializedName("signing-secret") val signingSecret: String,
-        @SerializedName("scope") val scope: WebhookScopeRequest,
-        val events: List<String>,
-        @SerializedName("verify-tls") val verifyTls: Boolean?,
-        @SerializedName("is-enabled") val isEnabled: Boolean?
+        val name: String? = null,
+        val url: String? = null,
+        @SerializedName("signing-secret") val signingSecret: String? = null,
+        @SerializedName("scope") val scope: WebhookScopeRequest? = null,
+        val events: List<String>? = null,
+        @SerializedName("verify-tls") val verifyTls: Boolean? = null,
+        @SerializedName("is-enabled") val isEnabled: Boolean? = null
     ) {
-        fun toRequest() = if (verifyTls == null) {
-            CreateWebhookRequest(name, url, signingSecret, scope, events, isEnabled = isEnabled)
-        } else {
-            CreateWebhookRequest(name, url, signingSecret, scope, events, verifyTls, isEnabled)
+        fun toRequest(): CreateWebhookRequest {
+            requireNotNull(name)
+            requireNotNull(url)
+            requireNotNull(signingSecret)
+            requireNotNull(scope)
+            requireNotNull(events)
+            return if (verifyTls == null) {
+                CreateWebhookRequest(name, url, signingSecret, scope, events, isEnabled = isEnabled)
+            } else {
+                CreateWebhookRequest(name, url, signingSecret, scope, events, verifyTls, isEnabled)
+            }
         }
     }
 }
