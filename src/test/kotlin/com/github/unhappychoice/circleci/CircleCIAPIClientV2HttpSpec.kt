@@ -792,6 +792,18 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         }
     }
 
+    listOf(403 to "Forbidden", 404 to "Context not found").forEach { (status, message) ->
+        test("deleteContext exposes the HTTP $status status and error body") {
+            val body = """{"message":"$message"}"""
+            withResponse(body, "DELETE", "/context/context-id", status) { client ->
+                client.deleteContext("context-id").test()
+                    .assertNoValues().assertNotComplete().assertError { error ->
+                        error is HttpException && error.code() == status && error.response()?.errorBody()?.string() == body
+                    }
+            }
+        }
+    }
+
     test("decodes the same complete metadata for listings and updates even with an acknowledgment") {
         val response = """
             {
