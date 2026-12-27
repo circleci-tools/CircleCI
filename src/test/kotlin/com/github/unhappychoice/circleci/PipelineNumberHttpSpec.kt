@@ -15,7 +15,7 @@ object PipelineNumberHttpSpec : Spek({
     fun response(number: String) =
         """{"id":"pipeline-id","number":$number,"state":"pending","created_at":"2026-01-01T00:00:00Z"}"""
 
-    listOf("9223372036854775808", "-9223372036854775809", "9007199254740992.5").forEach { number ->
+    listOf("9223372036854775808", "-9223372036854775809", "9007199254740992.5", "\"42\"").forEach { number ->
         test("pipeline lookups and listings reject $number") {
             withPipelineServer { server, client ->
                 val item = response(number)
