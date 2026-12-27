@@ -2,8 +2,12 @@ package com.github.unhappychoice.circleci.v2.response
 
 import com.github.unhappychoice.circleci.Redacted
 import com.github.unhappychoice.circleci.redactedToString
+import com.google.gson.JsonParseException
+import com.google.gson.TypeAdapter
 import com.google.gson.annotations.JsonAdapter
 import com.google.gson.annotations.SerializedName
+import com.google.gson.stream.JsonReader
+import com.google.gson.stream.JsonWriter
 
 data class Pipeline(
     val id: String,
@@ -62,9 +66,33 @@ data class Pipeline(
     }
 }
 
+@JsonAdapter(ResultAdapterFactory::class, nullSafe = false)
 data class TriggerNewPipelineResponse(
     val number: Long,
     val state: String,
     val id: String,
     @SerializedName("created_at") val createdAt: String
 )
+
+internal fun TypeAdapter<PipelineRunBody>.readCreation(reader: JsonReader): TriggerNewPipelineResponse {
+    val body = read(reader) ?: throw JsonParseException("Expected a pipeline creation response")
+    return TriggerNewPipelineResponse(
+        number = body.number ?: throw JsonParseException("Expected a pipeline number"),
+        state = body.state ?: throw JsonParseException("Expected a pipeline state"),
+        id = body.id ?: throw JsonParseException("Expected a nonblank string pipeline ID"),
+        createdAt = body.createdAt ?: throw JsonParseException("Expected a pipeline creation timestamp")
+    )
+}
+
+internal fun JsonWriter.writeCreation(response: TriggerNewPipelineResponse?) {
+    if (response == null) {
+        nullValue()
+        return
+    }
+    beginObject()
+    name("number").value(response.number)
+    name("state").value(response.state)
+    name("id").value(response.id)
+    name("created_at").value(response.createdAt)
+    endObject()
+}
