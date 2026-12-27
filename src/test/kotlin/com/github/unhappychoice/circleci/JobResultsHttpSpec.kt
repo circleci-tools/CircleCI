@@ -29,11 +29,13 @@ object JobResultsHttpSpec : Spek({
             val firstPage = client.getJobArtifacts(projectSlug, jobNumber).blockingSingle()
             assertEquals(path, server.takeRequest(1, SECONDS)?.target)
             assertEquals("first.txt", firstPage.items.single().path)
+            assertEquals(0, firstPage.items.single().nodeIndex)
             assertEquals(token, firstPage.nextPageToken)
 
             val secondPage = client.getJobArtifacts(projectSlug, jobNumber, firstPage.nextPageToken).blockingSingle()
             assertEquals("$path?$encodedQuery", server.takeRequest(1, SECONDS)?.target)
             assertEquals("second.txt", secondPage.items.single().path)
+            assertEquals(1, secondPage.items.single().nodeIndex)
             assertNull(secondPage.nextPageToken)
         }
     }

@@ -1,5 +1,7 @@
 package com.github.unhappychoice.circleci
 
+import com.google.gson.JsonParseException
+import com.google.gson.JsonParser
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -101,11 +103,31 @@ object JobResultPaginationHttpSpec : Spek({
         }
     }
 
+    listOf("url", "path", "node_index").forEach { field ->
+        listOf("missing", "null").forEach { state ->
+            test("rejects a $state artifact $field before emitting a page or item") {
+                MockWebServer().use { server ->
+                    server.start()
+                    val item = JsonParser.parseString(artifact("junit.xml", 0)).asJsonObject
+                    if (state == "missing") item.remove(field) else item.add(field, null)
+                    repeat(2) { server.enqueue(page(item.toString())) }
+                    val client = server.client()
+                    val message = "Expected a non-null artifact field: $field"
+
+                    client.getJobArtifacts(slug, jobNumber).test().awaitDone(5, SECONDS)
+                        .assertFailure(JsonParseException::class.java).assertError { it.message == message }
+                    client.jobArtifacts(slug, jobNumber).test().awaitDone(5, SECONDS)
+                        .assertFailure(JsonParseException::class.java).assertError { it.message == message }
+                }
+            }
+        }
+    }
+
     test("stops requesting artifact pages when a matching item is found") {
         MockWebServer().use { server ->
             server.start()
-            server.enqueue(page("""{"path":"other.txt"}""", "next"))
-            server.enqueue(page("""{"path":"junit.xml"}""", "unused"))
+            server.enqueue(page(artifact("other.txt", 0), "next"))
+            server.enqueue(page(artifact("junit.xml", 1), "unused"))
 
             server.client().jobArtifacts(slug, jobNumber)
                 .map { it.path }.filter { it == "junit.xml" }.take(1)
@@ -120,7 +142,7 @@ object JobResultPaginationHttpSpec : Spek({
     test("waits for the first item request and completes after the final item") {
         MockWebServer().use { server ->
             server.start()
-            server.enqueue(page("""{"path":"junit.xml"}"""))
+            server.enqueue(page(artifact("junit.xml", 1)))
 
             val subscriber = server.client().jobArtifacts(slug, jobNumber, maxPages = 1).map { it.path }.test(0)
             assertEquals(null, server.takeRequest(1, SECONDS))
@@ -192,3 +214,6 @@ private fun page(items: String, next: String? = null): MockResponse {
     val token = next?.let { "\"$it\"" }
     return MockResponse(body = """{"items":[$items],"next_page_token":$token}""")
 }
+
+private fun artifact(path: String, nodeIndex: Int) =
+    """{"path":"$path","node_index":$nodeIndex,"url":"https://example.com/$path"}"""
