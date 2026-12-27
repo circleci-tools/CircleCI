@@ -31,7 +31,7 @@ internal fun TypeAdapter<PipelineRunBody>.readResult(reader: JsonReader): Pipeli
 internal class PipelineRunBody {
     @JsonAdapter(OutcomeStringAdapter::class) var id: String? = null
     @JsonAdapter(OutcomeStringAdapter::class) var message: String? = null
-    var number: Long? = null
+    @JsonAdapter(PipelineNumberAdapter::class) var number: Long? = null
     var state: String? = null
     @SerializedName("created_at") var createdAt: String? = null
 }
