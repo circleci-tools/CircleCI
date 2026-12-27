@@ -7,9 +7,11 @@ import com.github.unhappychoice.circleci.v3.response.RunResponse
 import com.github.unhappychoice.circleci.v3.response.TriggerRunResponse
 import com.google.gson.Gson
 import com.google.gson.JsonParser
+import com.google.gson.JsonSyntaxException
 import com.google.gson.reflect.TypeToken
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.spekframework.spek2.Spek
 
 object ResponseAdapterFactorySpec : Spek({
@@ -17,6 +19,38 @@ object ResponseAdapterFactorySpec : Spek({
 
     test("leaves run detail references to Gson") {
         assertNull(ResponseAdapterFactory().create(gson, TypeToken.get(RunResponse.References::class.java)))
+    }
+
+    test("skips unknown fields before run data and the run ID") {
+        val json = """{"meta":{"ids":[1]},"data":{"attributes":{"id":"ignored"},"id":"run"}}"""
+        assertEquals(TriggerRunResponse.Data("run"), gson.fromJson(json, TriggerRunResponse::class.java).data)
+    }
+
+    test("skips unknown project and attribute fields without losing subsequent values") {
+        val json = """
+            {"meta":[{"id":"ignored"}],"id":"project",
+             "attributes":{"name":"app","extra":{"is_followed":false},"is_followed":true},
+             "references":{"org":{"id":"org","attributes":{"name":"team"}}}}
+        """
+        val project = gson.fromJson(json, ProjectListResponse.ProjectSummary::class.java)
+        assertEquals("project", project.id)
+        assertEquals(ProjectListResponse.Attributes("app", true), project.attributes)
+        assertEquals("org", project.references.org.id)
+    }
+
+    val attributes = """"attributes":{"name":"app","is_followed":true}"""
+    val references = """"references":{"org":{"id":"org","attributes":{"name":"team"}}}"""
+    listOf(
+        "project ID" to """{$attributes,$references}""",
+        "attributes" to """{"id":"project",$references}""",
+        "project name" to """{"id":"project","attributes":{"is_followed":true},$references}""",
+        "references" to """{"id":"project",$attributes}"""
+    ).forEach { (field, json) ->
+        test("rejects a project missing $field") {
+            assertThrows(JsonSyntaxException::class.java) {
+                gson.fromJson(json, ProjectListResponse.ProjectSummary::class.java)
+            }
+        }
     }
 
     listOf(
