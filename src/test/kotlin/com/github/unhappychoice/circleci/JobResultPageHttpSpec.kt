@@ -17,6 +17,7 @@ object JobResultPageHttpSpec : Spek({
         Endpoint("job artifacts", { getJobArtifacts(slug, "123") }, { jobArtifacts(slug, "123") })
     )
     val invalidPages = listOf(
+        "[]" to "job result page",
         "{}" to "items",
         """{"items":null}""" to "items",
         """{"items":{}}""" to "items",
