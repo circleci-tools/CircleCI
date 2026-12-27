@@ -1,6 +1,7 @@
 package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v2.response.Artifact
+import com.github.unhappychoice.circleci.v2.response.JobResultPageAdapterFactory
 import com.github.unhappychoice.circleci.v2.response.PipelineValues
 import com.github.unhappychoice.circleci.v2.response.PipelineValuesAdapter
 import com.google.gson.FieldNamingPolicy
@@ -393,6 +394,7 @@ class CircleCIAPIClient private constructor(
     GsonBuilder()
       .setDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSSSS'Z'")
       .registerTypeAdapter(PipelineValues::class.java, PipelineValuesAdapter().nullSafe())
+      .registerTypeAdapterFactory(JobResultPageAdapterFactory())
       .registerTypeAdapterFactory(StringMapAdapterFactory())
       .registerTypeAdapter(
         OffsetDateTime::class.java,
