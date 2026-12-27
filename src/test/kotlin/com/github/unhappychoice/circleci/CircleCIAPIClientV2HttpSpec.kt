@@ -43,6 +43,7 @@ import com.github.unhappychoice.circleci.v2.response.URLOrbAllowListEntryList
 import com.github.unhappychoice.circleci.v2.response.User
 import com.github.unhappychoice.circleci.v2.response.Webhook
 import com.github.unhappychoice.circleci.v2.response.WebhookScope
+import com.google.gson.Gson
 import com.google.gson.JsonNull
 import com.google.gson.JsonParseException
 import com.google.gson.JsonParser
@@ -250,6 +251,32 @@ object CircleCIAPIClientV2HttpSpec : Spek({
             }
         """
         assertEquals(JsonParser.parseString(expected), JsonParser.parseString(body))
+    }
+
+    listOf(null, true, false).forEach { verifyTls ->
+        test("creates a decoded webhook with verify-tls ${verifyTls ?: "omitted"}") {
+            val fields = JsonParser.parseString(
+                """
+                {
+                    "name":"Build notifications",
+                    "url":"https://example.com/webhook",
+                    "signing-secret":"test-secret",
+                    "scope":{"type":"project","id":"project-id"},
+                    "events":["workflow-completed"],
+                    "is-enabled":false
+                }
+                """
+            ).asJsonObject
+            verifyTls?.let { fields.addProperty("verify-tls", it) }
+            val request = Gson().fromJson(fields, CreateWebhookRequest::class.java)
+            assertEquals(verifyTls ?: true, request.verifyTls)
+
+            val body = withResponse("""{"id":"webhook-id"}""", "POST", "/webhook", 201) { client ->
+                client.createWebhook(request).blockingSingle()
+            }
+            fields.addProperty("verify-tls", verifyTls ?: true)
+            assertEquals(fields, JsonParser.parseString(body))
+        }
     }
 
     test("creates a disabled webhook and decodes its settings") {

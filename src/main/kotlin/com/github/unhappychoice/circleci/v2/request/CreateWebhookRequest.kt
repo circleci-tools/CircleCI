@@ -3,10 +3,16 @@ package com.github.unhappychoice.circleci.v2.request
 import com.github.unhappychoice.circleci.Redacted
 import com.github.unhappychoice.circleci.WebhookCompletionKind
 import com.github.unhappychoice.circleci.redactedToString
+import com.google.gson.Gson
+import com.google.gson.TypeAdapter
+import com.google.gson.TypeAdapterFactory
 import com.google.gson.annotations.JsonAdapter
 import com.google.gson.annotations.SerializedName
+import com.google.gson.reflect.TypeToken
+import com.google.gson.stream.JsonReader
+import com.google.gson.stream.JsonWriter
 
-@JsonAdapter(ValidatedRequestAdapterFactory::class)
+@JsonAdapter(CreateWebhookRequestAdapterFactory::class)
 data class CreateWebhookRequest(
     val name: String,
     @Redacted val url: String,
@@ -56,4 +62,33 @@ internal fun requireWebhookEvents(events: List<String>) {
         "Webhook events must be ${WebhookCompletionKind.entries.joinToString(" or ") { it.wireName }}."
     }
     require(events.distinct().size == events.size) { "Webhook events must be unique." }
+}
+
+internal class CreateWebhookRequestAdapterFactory : TypeAdapterFactory {
+    override fun <T> create(gson: Gson, type: TypeToken<T>): TypeAdapter<T> {
+        val delegate = gson.getDelegateAdapter(this, type).withValidatedSnapshot()
+        val inputAdapter = gson.getAdapter(WebhookInput::class.java)
+        return object : TypeAdapter<T>() {
+            @Suppress("UNCHECKED_CAST")
+            override fun read(reader: JsonReader): T = inputAdapter.read(reader).toRequest() as T
+
+            override fun write(writer: JsonWriter, value: T) = delegate.write(writer, value)
+        }
+    }
+
+    private class WebhookInput(
+        val name: String,
+        val url: String,
+        @SerializedName("signing-secret") val signingSecret: String,
+        @SerializedName("scope") val scope: WebhookScopeRequest,
+        val events: List<String>,
+        @SerializedName("verify-tls") val verifyTls: Boolean?,
+        @SerializedName("is-enabled") val isEnabled: Boolean?
+    ) {
+        fun toRequest() = if (verifyTls == null) {
+            CreateWebhookRequest(name, url, signingSecret, scope, events, isEnabled = isEnabled)
+        } else {
+            CreateWebhookRequest(name, url, signingSecret, scope, events, verifyTls, isEnabled)
+        }
+    }
 }
