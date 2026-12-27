@@ -6,6 +6,7 @@ import com.github.unhappychoice.circleci.v2.request.ContinuePipelineRequest
 import com.github.unhappychoice.circleci.v2.response.MessageResponse
 import com.google.gson.JsonParser
 import io.reactivex.rxjava3.core.Observable
+import io.reactivex.rxjava3.disposables.SerialDisposable
 import io.reactivex.rxjava3.observers.TestObserver
 import java.io.IOException
 import java.io.InterruptedIOException
@@ -142,7 +143,7 @@ object AsyncRequestEncodingSpec : Spek({
         }
     }
 
-    test("the async V2 transport stops before the next interceptor when encoding cancels the call") {
+    fun cancelDuringEncoding(pendingLookup: SerialDisposable?): IOException {
         lateinit var call: Call
         val body = object : RequestBody() {
             override fun contentType() = "application/json".toMediaType()
@@ -158,13 +159,27 @@ object AsyncRequestEncodingSpec : Spek({
         MockWebServer().use { server ->
             server.start()
             val api = CircleCIAPIClient.async("test-token", server.url("/api/").toString(), transport)
-            val request = Request.Builder().url(server.url("/api/v2/pipeline/continue")).post(body).build()
+            val request = Request.Builder()
+                .url(server.url("/api/v2/pipeline/continue"))
+                .tag(SerialDisposable::class.java, pendingLookup)
+                .post(body)
+                .build()
             call = api.okHttpV2.newCall(request)
 
             val error = assertThrows(IOException::class.java) { call.execute().close() }
             assertEquals("Canceled", error.message)
             assertEquals(0, server.requestCount)
+            return error
         }
+    }
+
+    test("canceling an untagged V2 call interrupts JSON encoding") {
+        assertEquals(InterruptedIOException::class.java, cancelDuringEncoding(null).javaClass)
+    }
+
+    test("the async V2 transport checks cancellation after JSON encoding completes") {
+        // A queue-owned tag lets the encoder finish even when the underlying OkHttp call is canceled.
+        assertEquals(IOException::class.java, cancelDuringEncoding(SerialDisposable()).javaClass)
     }
 
     test("a V2 JSON encoding failure reaches the subscriber as an IOException") {
