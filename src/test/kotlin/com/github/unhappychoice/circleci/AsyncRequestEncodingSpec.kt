@@ -6,6 +6,7 @@ import com.github.unhappychoice.circleci.v2.request.ContinuePipelineRequest
 import com.github.unhappychoice.circleci.v2.response.MessageResponse
 import com.google.gson.JsonParser
 import io.reactivex.rxjava3.core.Observable
+import io.reactivex.rxjava3.disposables.SerialDisposable
 import io.reactivex.rxjava3.observers.TestObserver
 import java.io.IOException
 import java.io.InterruptedIOException
@@ -36,6 +37,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertThrowsExactly
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.spekframework.spek2.Spek
 
@@ -158,10 +160,15 @@ object AsyncRequestEncodingSpec : Spek({
         MockWebServer().use { server ->
             server.start()
             val api = CircleCIAPIClient.async("test-token", server.url("/api/").toString(), transport)
-            val request = Request.Builder().url(server.url("/api/v2/pipeline/continue")).post(body).build()
+            // Keep the encoding task alive so cancellation is observed after it returns.
+            val request = Request.Builder()
+                .url(server.url("/api/v2/pipeline/continue"))
+                .tag(SerialDisposable::class.java, SerialDisposable())
+                .post(body)
+                .build()
             call = api.okHttpV2.newCall(request)
 
-            val error = assertThrows(IOException::class.java) { call.execute().close() }
+            val error = assertThrowsExactly(IOException::class.java) { call.execute().close() }
             assertEquals("Canceled", error.message)
             assertEquals(0, server.requestCount)
         }
