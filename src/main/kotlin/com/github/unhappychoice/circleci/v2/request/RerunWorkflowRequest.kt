@@ -21,7 +21,9 @@ data class RerunWorkflowRequest(
         require(fromFailed != true || jobs == null) { "Omit jobs when fromFailed is enabled." }
         require(enableSsh != true || !jobs.isNullOrEmpty()) { "SSH reruns require at least one job ID." }
         require(sparseTree != true || !jobs.isNullOrEmpty()) { "Sparse tree reruns require at least one job ID." }
-        require(jobs.orEmpty().all(String::isNotBlank)) { "Job IDs must not be blank." }
+        jobs?.forEach { jobId ->
+            require(jobId.isNotBlank()) { "Job IDs must not be blank." }
+        }
     }
 
     @Deprecated("Retained for JVM binary compatibility", level = DeprecationLevel.HIDDEN)

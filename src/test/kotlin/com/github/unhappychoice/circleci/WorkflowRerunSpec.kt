@@ -42,6 +42,12 @@ object WorkflowRerunSpec : Spek({
         }
     }
 
+    test("preserves an explicit empty jobs array without rerun options") {
+        assertRerun("""{"jobs":[]}""") {
+            it.rerunWorkflow("workflow-id", RerunWorkflowRequest(jobs = emptyList()))
+        }
+    }
+
     test("rejects selected jobs combined with a rerun from the failed job") {
         assertThrows(IllegalArgumentException::class.java) {
             RerunWorkflowRequest(jobs = listOf("job-id"), fromFailed = true)
