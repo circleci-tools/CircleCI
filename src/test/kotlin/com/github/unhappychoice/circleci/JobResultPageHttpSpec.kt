@@ -12,6 +12,7 @@ object JobResultPageHttpSpec : Spek({
     val jobNumber = "123"
 
     mapOf(
+        "[]" to "job result page object",
         "{}" to "items",
         """{"items":null}""" to "items",
         """{"items":{}}""" to "items",
