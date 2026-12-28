@@ -1,5 +1,7 @@
 package com.github.unhappychoice.circleci
 
+import com.github.unhappychoice.circleci.v2.response.Job
+import com.google.gson.Gson
 import com.google.gson.JsonNull
 import com.google.gson.JsonParseException
 import com.google.gson.JsonParser
@@ -81,6 +83,14 @@ object WorkflowJobsHttpSpec : Spek({
             assertNull(jobs[2].canceledBy)
             assertEquals("/api/v2/workflow/workflow-id/job", server.takeRequest().target)
         }
+    }
+
+    test("preserves workflow job fields when serializing a decoded job") {
+        val gson = Gson()
+        val json = JsonParser.parseString(workflowJobJson("build"))
+        val job = gson.fromJson(json, Job::class.java)
+
+        assertEquals(json, gson.toJsonTree(job))
     }
 
     listOf("id", "name", "type", "status", "started_at", "dependencies").forEach { field ->
