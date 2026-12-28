@@ -28,6 +28,18 @@ object CreateTriggerRequestSpec : Spek({
         }
     }
 
+    test("decoding a schedule rejects an unsupported attribution actor") {
+        assertThrows(IllegalArgumentException::class.java) {
+            gson.fromJson("""{"attribution_actor":"unknown"}""", EventSource.Schedule::class.java)
+        }
+    }
+
+    test("decoding a schedule preserves supported attribution actors and allows omission") {
+        listOf(EventSource.Schedule(), schedule, EventSource.Schedule(attributionActor = "system")).forEach { settings ->
+            assertEquals(settings, gson.fromJson(gson.toJson(settings), EventSource.Schedule::class.java))
+        }
+    }
+
     val github = """{"provider":"github_app","repo":{"external_id":"repo-id"}}"""
     val oauth = """{"provider":"github_oauth","repo":{"external_id":"repo-id"}}"""
     listOf(
