@@ -1,5 +1,6 @@
 package com.github.unhappychoice.circleci.v2.request
 
+import com.google.gson.annotations.JsonAdapter
 import com.google.gson.annotations.SerializedName
 import java.time.Duration
 import java.time.OffsetDateTime
@@ -8,6 +9,7 @@ import java.time.format.DateTimeParseException
 import java.time.format.ResolverStyle
 import java.time.temporal.ChronoField.NANO_OF_SECOND
 
+@JsonAdapter(ScalarRequestAdapterFactory::class)
 data class CreateUsageExportRequest @JvmOverloads constructor(
     @SerializedName("start") val startDate: String,
     @SerializedName("end") val endDate: String,
