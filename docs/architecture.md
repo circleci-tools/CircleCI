@@ -12,9 +12,10 @@ interfaces describe the legacy endpoints behind the deprecated accessors.
 
 1. [`CircleCIAPIClientV2.kt`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/CircleCIAPIClientV2.kt)
    defines the public `CircleCIAPIClientV2` interface and the internal
-   `CircleCIAPIClientV2Service` that Retrofit implements. The Cloud client
-   exposes that service through `clientV2()`, and the Server client delegates
-   its V2 methods to the same service type configured for the instance.
+   `CircleCIAPIClientV2Service` that Retrofit implements. On Cloud, `clientV2()`
+   returns the Retrofit service for async calls and wraps it in
+   `SynchronousV2Client` for synchronous calls. The Server client delegates
+   to `clientV2()` configured for the instance.
    Retrofit annotations define the routes on either interface. For example,
    the public `getMe()` declaration maps to `GET /api/v2/me` and returns an
    RxJava 3 `Observable<User>`.
@@ -55,6 +56,29 @@ interfaces describe the legacy endpoints behind the deprecated accessors.
    replayed on eligible redirects. The interceptor passes legacy form bodies,
    such as those used by `addHerokuKey`, through unchanged.
 
+## How polling works
+
+[`WorkflowPolling.kt`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/WorkflowPolling.kt)
+defines `waitForWorkflow` and checks the status returned by `getWorkflowById`.
+[`RunPolling.kt`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/RunPolling.kt)
+defines `waitForRun` and checks the phase returned by `getRun`. Both pass
+their lookup and terminal condition to `pollUntilTerminal` in
+[`Polling.kt`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/Polling.kt), which
+manages the interval between lookups, the overall deadline, and cancellation.
+
+[`SynchronousPolling.kt`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/SynchronousPolling.kt)
+uses separate worker pools for subscribing to lookups and running blocking
+HTTP calls. `SynchronousV2Client` and `SynchronousV3Client` route lookups
+through `synchronousPoll` only during a wait. A standalone `getWorkflowById`
+or `getRun` call on a synchronous client still blocks the subscribing thread.
+For async V3 calls, `AsyncV3Client` passes the poll's stop condition to the
+subscription so the client can stop work when the wait ends.
+
+See [`WorkflowPollingSpec.kt`](https://github.com/circleci-tools/CircleCI/blob/master/src/test/kotlin/com/github/unhappychoice/circleci/WorkflowPollingSpec.kt)
+and [`RunPollingSpec.kt`](https://github.com/circleci-tools/CircleCI/blob/master/src/test/kotlin/com/github/unhappychoice/circleci/RunPollingSpec.kt)
+for the terminal conditions and [`SynchronousPollingSpec.kt`](https://github.com/circleci-tools/CircleCI/blob/master/src/test/kotlin/com/github/unhappychoice/circleci/SynchronousPollingSpec.kt)
+for how a stopped poll skips the HTTP request.
+
 ## Where to make changes
 
 For a v2 endpoint change, start with the public method and follow any
@@ -70,10 +94,6 @@ decoding against a local HTTP server.
 For v3 run endpoints, start with
 [`CircleCIAPIClientV3.kt`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/CircleCIAPIClientV3.kt)
 and [`CircleCIAPIClientV3HttpSpec.kt`](https://github.com/circleci-tools/CircleCI/blob/master/src/test/kotlin/com/github/unhappychoice/circleci/CircleCIAPIClientV3HttpSpec.kt).
-The `waitForRun` extension in
-[`RunPolling.kt`](https://github.com/circleci-tools/CircleCI/blob/master/src/main/kotlin/com/github/unhappychoice/circleci/RunPolling.kt)
-polls the `getRun` endpoint. Its tests live in
-[`RunPollingSpec.kt`](https://github.com/circleci-tools/CircleCI/blob/master/src/test/kotlin/com/github/unhappychoice/circleci/RunPollingSpec.kt).
 
 For shared HTTP behavior, start with `authenticatedClient` in
 `CircleCIAPIClient.kt` and
