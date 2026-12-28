@@ -14,6 +14,7 @@ internal class ResponseAdapterFactory : TypeAdapterFactory {
         val decode: (JsonReader) -> Any = when (type.rawType) {
             TriggerRunResponse::class.java -> gson.getAdapter(TriggerRunResponse.References::class.java)::readTrigger
             TriggerRunResponse.References::class.java -> JsonReader::readTriggerReferences
+            RunListResponse.RunSummary::class.java -> RunSummaryDeserializer(gson)::read
             RunListResponse.References::class.java -> gson.getAdapter(RunListResponse.Event::class.java)::readRunReferences
             ProjectListResponse.ProjectSummary::class.java ->
                 gson.getAdapter(ProjectListResponse.References::class.java)::readProject

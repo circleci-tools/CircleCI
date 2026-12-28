@@ -1,10 +1,18 @@
 package com.github.unhappychoice.circleci.v3.response
 
+import com.google.gson.JsonDeserializationContext
+import com.google.gson.JsonDeserializer
+import com.google.gson.JsonElement
+import com.google.gson.JsonObject
+import com.google.gson.JsonPrimitive
+import com.google.gson.JsonSyntaxException
 import com.google.gson.annotations.JsonAdapter
 import com.google.gson.annotations.SerializedName
+import java.lang.reflect.Type
 
+@JsonAdapter(ListResponseAdapterFactory::class)
 data class RunListResponse(val data: List<RunSummary>, val page: Page) {
-    @JsonAdapter(RunAttributesAdapterFactory::class)
+    @JsonAdapter(ResponseAdapterFactory::class, nullSafe = false)
     data class RunSummary(val id: String, val attributes: Attributes, val references: References?) {
         val branch: String? get() = vcs?.branch
         val tag: String? get() = vcs?.tag
@@ -83,6 +91,7 @@ data class RunListResponse(val data: List<RunSummary>, val page: Page) {
         @SerializedName("is_truncated") val isTruncated: Boolean
     )
 
+    @JsonAdapter(RunListingWorkflowDeserializer::class, nullSafe = false)
     data class Workflow(val id: String)
 
     @JsonAdapter(ResponseAdapterFactory::class)
@@ -104,4 +113,14 @@ data class RunListResponse(val data: List<RunSummary>, val page: Page) {
     data class Project(val id: String)
 
     data class Page(val next: String?, val prev: String?)
+}
+
+internal class RunListingWorkflowDeserializer : JsonDeserializer<RunListResponse.Workflow> {
+    override fun deserialize(json: JsonElement, type: Type, context: JsonDeserializationContext): RunListResponse.Workflow {
+        val id = (json as? JsonObject)?.get("id")
+        if (id !is JsonPrimitive || !id.isString || id.asString.isBlank()) {
+            throw JsonSyntaxException("Expected a nonblank string workflow ID")
+        }
+        return RunListResponse.Workflow(id.asString)
+    }
 }

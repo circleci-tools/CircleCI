@@ -2,6 +2,7 @@ package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v2.request.CreateContextRequest
 import com.github.unhappychoice.circleci.v2.request.CreateContextRequest.Owner
+import com.google.gson.Gson
 import com.google.gson.JsonParser
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -11,6 +12,7 @@ import org.spekframework.spek2.Spek
 import java.util.concurrent.TimeUnit.SECONDS
 
 object CreateContextHttpSpec : Spek({
+    val gson = Gson()
     val ownerId = "497f6eca-6276-4993-bfeb-53cbbbba6f08"
     val slug = "gh/example"
     val response = """{"id":"context-id","name":"example","created_at":"2025-01-02T03:04:05.042Z"}"""
@@ -21,6 +23,12 @@ object CreateContextHttpSpec : Spek({
         "account ID" to (Owner(id = ownerId, type = "account") to """{"id":"$ownerId","type":"account"}""")
     ).forEach { (variant, case) ->
         val (owner, ownerJson) = case
+        test("round-trips $variant alone and in a context request") {
+            val request = CreateContextRequest("example", owner)
+            assertEquals(owner, gson.fromJson(gson.toJson(owner), Owner::class.java))
+            assertEquals(request, gson.fromJson(gson.toJson(request), CreateContextRequest::class.java))
+        }
+
         test("creates a context using $variant") {
             MockWebServer().use { server ->
                 server.start()
@@ -37,6 +45,19 @@ object CreateContextHttpSpec : Spek({
                     JsonParser.parseString("""{"name":"example","owner":$ownerJson}"""),
                     JsonParser.parseString(checkNotNull(request.body).utf8())
                 )
+            }
+        }
+    }
+
+    mapOf(
+        "no identifier" to "{}",
+        "both identifiers" to """{"id":"$ownerId","slug":"$slug"}""",
+        "an account slug" to """{"slug":"$slug","type":"account"}"""
+    ).forEach { (variant, json) ->
+        test("rejects $variant when decoding a context owner") {
+            assertThrows(IllegalArgumentException::class.java) { gson.fromJson(json, Owner::class.java) }
+            assertThrows(IllegalArgumentException::class.java) {
+                gson.fromJson("""{"name":"example","owner":$json}""", CreateContextRequest::class.java)
             }
         }
     }

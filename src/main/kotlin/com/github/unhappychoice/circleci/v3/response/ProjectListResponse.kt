@@ -7,6 +7,7 @@ import com.google.gson.annotations.SerializedName
 import com.google.gson.stream.JsonReader
 import com.google.gson.stream.JsonToken
 
+@JsonAdapter(ListResponseAdapterFactory::class)
 data class ProjectListResponse(val data: List<ProjectSummary>, val page: Page) {
     @JsonAdapter(ResponseAdapterFactory::class, nullSafe = false)
     data class ProjectSummary(val id: String, val attributes: Attributes, val references: References)
@@ -23,6 +24,7 @@ data class ProjectListResponse(val data: List<ProjectSummary>, val page: Page) {
 }
 
 private const val FOLLOW_ERROR = "Expected a boolean is_followed in project listing attributes"
+private const val NAME_ERROR = "Expected a string project name in listing attributes"
 
 internal fun TypeAdapter<ProjectListResponse.References>.readProject(reader: JsonReader): ProjectListResponse.ProjectSummary {
     var id: String? = null
@@ -48,7 +50,10 @@ private fun JsonReader.readProjectAttributes(): ProjectListResponse.Attributes {
     var followed: Boolean? = null
     readObject(FOLLOW_ERROR) { field ->
         when (field) {
-            "name" -> name = nextString()
+            "name" -> {
+                if (peek() != JsonToken.STRING) throw JsonSyntaxException(NAME_ERROR)
+                name = nextString()
+            }
             "is_followed" -> {
                 if (peek() != JsonToken.BOOLEAN) throw JsonSyntaxException(FOLLOW_ERROR)
                 followed = nextBoolean()
@@ -57,7 +62,7 @@ private fun JsonReader.readProjectAttributes(): ProjectListResponse.Attributes {
         }
     }
     return ProjectListResponse.Attributes(
-        name ?: throw JsonSyntaxException("Expected a project name"),
+        name ?: throw JsonSyntaxException(NAME_ERROR),
         followed ?: throw JsonSyntaxException(FOLLOW_ERROR)
     )
 }

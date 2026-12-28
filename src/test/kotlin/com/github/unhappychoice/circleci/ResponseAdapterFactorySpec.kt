@@ -37,6 +37,17 @@ object ResponseAdapterFactorySpec : Spek({
         assertEquals("project", run.data.references?.project?.id)
     }
 
+    test("reads a run ID after unknown fields and nullable references") {
+        val json = """
+            {"attributes":{"phase":"queued","number":1,"created_at":"2025-01-02T03:04:05Z"},
+             "extra":[{"id":"ignored"}],"references":null,"id":"run"}
+        """
+        val run = gson.fromJson(json, RunListResponse.RunSummary::class.java)
+        assertEquals("run", run.id)
+        assertNull(run.references)
+        assertEquals(run, gson.fromJson(gson.toJson(run), RunListResponse.RunSummary::class.java))
+    }
+
     test("skips unknown project and attribute fields without losing subsequent values") {
         val json = """
             {"meta":[{"id":"ignored"}],"id":"project",
