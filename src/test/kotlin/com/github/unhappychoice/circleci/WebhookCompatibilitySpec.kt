@@ -12,23 +12,23 @@ object WebhookCompatibilitySpec : Spek({
     test("retains the original create webhook JVM constructors and copy methods") {
         val scope = WebhookScopeRequest("project", "project-id")
         val events = listOf("workflow-completed")
-        val request = CreateWebhookRequest("name", "url", "secret", scope, events, verifyTls = false)
+        val request = CreateWebhookRequest("name", "https://example.com/webhook", "secret", scope, events, verifyTls = false)
         val parameterTypes = arrayOf(
             String::class.java, String::class.java, String::class.java, WebhookScopeRequest::class.java,
             List::class.java, Boolean::class.javaPrimitiveType!!
         )
-        val arguments = arrayOf("name", "url", "secret", scope, events, false)
+        val arguments = arrayOf("name", "https://example.com/webhook", "secret", scope, events, false)
 
         assertLegacyMethods(request, request.copy(isEnabled = false), parameterTypes, arguments)
         assertLegacyDefaultConstructor(request.copy(verifyTls = true), parameterTypes, arguments, 0b100000)
     }
 
     test("retains the original update webhook JVM constructors and copy methods") {
-        val request = UpdateWebhookRequest("name", "url", "secret", emptyList(), false)
+        val request = UpdateWebhookRequest("name", "https://example.com/webhook", "secret", emptyList(), false)
         val parameterTypes = arrayOf(
             String::class.java, String::class.java, String::class.java, List::class.java, Boolean::class.javaObjectType
         )
-        val arguments = arrayOf("name", "url", "secret", emptyList<String>(), false)
+        val arguments = arrayOf("name", "https://example.com/webhook", "secret", emptyList<String>(), false)
 
         assertLegacyMethods(request, request.copy(isEnabled = false), parameterTypes, arguments)
         assertLegacyDefaultConstructor(UpdateWebhookRequest(), parameterTypes, arguments, 0b11111)

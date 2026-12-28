@@ -18,7 +18,7 @@ object PipelineTriggerParametersHttpSpec : Spek({
         }
 
         test("triggerPipelineRun preserves matching decoded $field references") {
-            val json = """{"definition_id":"id","config":$ref,"checkout":$ref}"""
+            val json = """{"definition_id":"id","config":$ref,"checkout":$ref,"parameters":{"marker":9007199254740993}}"""
             val request = Gson().fromJson(json, TriggerPipelineRunRequest::class.java)
             assertEquals(json, triggerBody { it.triggerPipelineRun("gh", "example", "project", request).blockingSingle() })
         }

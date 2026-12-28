@@ -5,6 +5,7 @@ import com.github.unhappychoice.circleci.redactedToString
 import com.google.gson.annotations.JsonAdapter
 import com.google.gson.annotations.SerializedName
 
+@JsonAdapter(TriggerRequestAdapterFactory::class)
 data class CreateTriggerRequest(
     @SerializedName("event_source")
     val eventSource: EventSource,
@@ -23,7 +24,11 @@ data class CreateTriggerRequest(
     override fun toString() = redactedToString(this)
 
     init {
-        val provider = eventSource.provider
+        requireValidTrigger()
+    }
+
+    internal fun requireValidTrigger() {
+        val provider = requireNotNull(eventSource) { "Specify event_source" }.provider
         require(provider == "schedule" || parameters == null) { "Only schedule triggers support parameters" }
         when (provider) {
             "webhook", "schedule" -> {
@@ -43,11 +48,12 @@ data class CreateTriggerRequest(
             else -> {
                 // EventSource only allows github_app and github_server beyond the cases above.
                 require(eventName == null) { "Omit event_name for $provider triggers" }
-                require(eventPreset == null || eventPreset in githubPresets) { "Unsupported event_preset for $provider triggers" }
+                require(isSupportedTriggerPreset(eventPreset)) { "Unsupported event_preset for $provider triggers" }
             }
         }
     }
 
+    @JsonAdapter(TriggerRequestAdapterFactory::class)
     data class EventSource(
         val provider: String,
         val repo: Repo? = null,
@@ -55,6 +61,11 @@ data class CreateTriggerRequest(
         val schedule: Schedule? = null
     ) {
         init {
+            requireValidSource()
+        }
+
+        internal fun requireValidSource() {
+            requireNotNull(provider) { "Specify provider" }
             require(provider == "webhook" || webhook == null) { "Only webhook triggers support webhook settings" }
             require(provider == "schedule" || schedule == null) { "Only schedule triggers support schedule settings" }
             when (provider) {
@@ -65,8 +76,7 @@ data class CreateTriggerRequest(
             }
             if (provider == "schedule") {
                 require(schedule != null) { "Specify schedule settings for schedule triggers" }
-                val actor = schedule.attributionActor
-                require(actor == null || actor == "current" || actor == "system") { "Unsupported attribution_actor" }
+                schedule.requireValidActor()
             }
         }
 
@@ -82,9 +92,21 @@ data class CreateTriggerRequest(
             val cronExpression: String? = null,
             @SerializedName("attribution_actor")
             val attributionActor: String? = null
-        )
+        ) {
+            init {
+                requireValidActor()
+            }
+
+            internal fun requireValidActor() {
+                require(attributionActor == null || attributionActor == "current" || attributionActor == "system") {
+                    "Unsupported attribution_actor"
+                }
+            }
+        }
     }
 }
+
+internal fun isSupportedTriggerPreset(preset: String?) = preset == null || preset in githubPresets
 
 private val githubPresets = setOf(
     "all-pushes", "only-tags", "default-branch-pushes", "only-build-prs", "only-open-prs",
