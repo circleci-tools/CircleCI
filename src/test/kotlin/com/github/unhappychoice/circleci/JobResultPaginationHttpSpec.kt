@@ -22,9 +22,9 @@ object JobResultPaginationHttpSpec : Spek({
             assertEquals(0, server.requestCount)
 
             repeat(2) {
-                server.enqueue(page("""{"name":"build"}""", "page + token"))
+                server.enqueue(page(workflowJobJson("build"), "page + token"))
                 server.enqueue(page("", "last"))
-                server.enqueue(page("""{"name":"test"}"""))
+                server.enqueue(page(workflowJobJson("test")))
                 jobs.test().awaitDone(5, SECONDS).assertResult("build", "test")
 
                 val path = "/api/v2/workflow/workflow-id/job"
@@ -55,7 +55,7 @@ object JobResultPaginationHttpSpec : Spek({
     test("signals an exhausted page budget after delivering the last requested item") {
         MockWebServer().use { server ->
             server.start()
-            server.enqueue(page("""{"name":"build"}, {"name":"test"}""", "next"))
+            server.enqueue(page(listOf("build", "test").joinToString { workflowJobJson(it) }, "next"))
             server.enqueue(MockResponse(code = 503))
 
             val subscriber = server.client().workflowJobs("workflow-id", maxPages = 1).map { it.name }.test(1)
@@ -86,7 +86,7 @@ object JobResultPaginationHttpSpec : Spek({
             MockWebServer().use { server ->
                 server.start()
                 tokens.forEach { server.enqueue(page("", it)) }
-                server.enqueue(page("""{"name":"build"}""", tokens.first()))
+                server.enqueue(page(workflowJobJson("build"), tokens.first()))
                 server.enqueue(MockResponse(code = 503))
 
                 server.client().workflowJobs("workflow-id").map { it.name }
