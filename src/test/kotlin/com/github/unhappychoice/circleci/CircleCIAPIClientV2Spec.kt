@@ -1005,7 +1005,10 @@ object CircleCIAPIClientV2Spec : Spek({
             }
 
             test("#createWebhook() should return response") {
-                val request = CreateWebhookRequest("name", "url", "secret", WebhookScopeRequest("project", "project-id"), listOf("workflow-completed"))
+                val request = CreateWebhookRequest(
+                    "name", "https://example.com/webhook", "secret",
+                    WebhookScopeRequest("project", "project-id"), listOf("workflow-completed")
+                )
                 val subscriber = client.createWebhook(request).test()
                 assertTrue(subscriber.isFinished())
 
@@ -1022,7 +1025,7 @@ object CircleCIAPIClientV2Spec : Spek({
             }
 
             test("#updateWebhook() should return response") {
-                val request = UpdateWebhookRequest("name", "url", "secret", listOf("workflow-completed"))
+                val request = UpdateWebhookRequest("name", "https://example.com/webhook", "secret", listOf("workflow-completed"))
                 val subscriber = client.updateWebhook("webhook-id", request).test()
                 assertTrue(subscriber.isFinished())
 
