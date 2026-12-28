@@ -1,10 +1,13 @@
 package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v2.response.PipelineListResponse
+import com.google.gson.Gson
+import com.google.gson.JsonParser
 import com.google.gson.JsonSyntaxException
 import io.reactivex.rxjava3.core.Observable
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.spekframework.spek2.Spek
 
 object PipelineListHttpSpec : Spek({
@@ -14,6 +17,12 @@ object PipelineListHttpSpec : Spek({
         "getProjectPipelines" to { it.getProjectPipelines(slug) },
         "getMyProjectPipelines" to { it.getMyProjectPipelines(slug) }
     )
+
+    test("serializes the pipeline list and continuation token with their API field names") {
+        val page = PipelineListResponse(emptyList(), "next")
+        val expected = JsonParser.parseString("""{"items":[],"next_page_token":"next"}""")
+        assertEquals(expected, Gson().toJsonTree(page))
+    }
 
     listings.forEach { (name, list) ->
         listOf(
