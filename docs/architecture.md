@@ -48,12 +48,14 @@ interfaces describe the legacy endpoints behind the deprecated accessors.
    For v3, Retrofit uses the default Gson converter with models in
    [`v3/request`](https://github.com/circleci-tools/CircleCI/tree/master/src/main/kotlin/com/github/unhappychoice/circleci/v3/request)
    and [`v3/response`](https://github.com/circleci-tools/CircleCI/tree/master/src/main/kotlin/com/github/unhappychoice/circleci/v3/response).
-   For asynchronous v1, v1.1, v2, and v3 calls with JSON request bodies,
-   Retrofit defers encoding until OkHttp starts the call. The shared
+   For both synchronous and asynchronous calls, Retrofit defers JSON encoding
+   until OkHttp starts the call. Encoding runs on a bounded pool so cancellation
+   or the call deadline can stop the wait even if an encoder stalls. The shared
    `encodeRequestBody` interceptor in `CircleCIAPIClient.kt` buffers the encoded
    bytes before sending the request, so the body has a known length and can be
-   replayed on eligible redirects. The interceptor passes legacy form bodies,
-   such as those used by `addHerokuKey`, through unchanged.
+   replayed on eligible redirects. The interceptor passes one-shot bodies,
+   duplex bodies, and legacy form bodies such as those used by `addHerokuKey`
+   through unchanged.
 
 ## Where to make changes
 
