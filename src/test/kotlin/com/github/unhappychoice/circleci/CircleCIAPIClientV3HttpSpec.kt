@@ -365,6 +365,21 @@ object CircleCIAPIClientV3HttpSpec : Spek({
         }
     }
 
+    test("rejects a pipeline number above Long.MAX_VALUE in run details and listings") {
+        MockWebServer().use { server ->
+            server.start()
+            val attributes = """{"phase":"ended","created_at":"2026-11-30T00:00:00Z","number":9223372036854775808}"""
+            val run = """{"id":"$runId","attributes":$attributes}"""
+            server.enqueue(MockResponse(body = """{"data":$run}"""))
+            repeat(2) { server.enqueue(MockResponse(body = """{"data":[$run],"page":{}}""")) }
+            val client = server.client()
+
+            client.getRun(runId).test().assertFailure(JsonSyntaxException::class.java)
+            client.listProjectRuns(projectId).test().assertFailure(JsonSyntaxException::class.java)
+            client.listMyRuns().test().assertFailure(JsonSyntaxException::class.java)
+        }
+    }
+
     test("ignores workflows in run details") {
         MockWebServer().use { server ->
             server.start()
@@ -518,8 +533,40 @@ object CircleCIAPIClientV3HttpSpec : Spek({
         }
     }
 
+    listOf("errors", "warnings").forEach { field ->
+        listOf(
+            Triple("missing type", """{"message":"Invalid workflow"}""", ".type"),
+            Triple("null type", """{"type":null,"message":"Invalid workflow"}""", ".type"),
+            Triple("missing message", """{"type":"config"}""", ".message"),
+            Triple("null message", """{"type":"config","message":null}""", ".message"),
+            Triple("null entry", "null", "")
+        ).forEach { (scenario, entry, suffix) ->
+            test("rejects $field with a $scenario in run details, polling and listings") {
+                MockWebServer().use { server ->
+                    server.start()
+                    val entries = """[{"type":"config","message":"First"},$entry]"""
+                    val errors = entries.takeIf { field == "errors" }
+                    val warnings = entries.takeIf { field == "warnings" }
+                    repeat(2) { server.enqueue(run("ended", "\"errored\"", errors, warnings)) }
+                    server.enqueue(runPage("null", "{}", errors, warnings))
+                    val client = server.client()
+                    val invalid = { error: Throwable ->
+                        error is JsonSyntaxException && error.message?.contains("$field[1]$suffix") == true
+                    }
+
+                    client.getRun(runId).test().assertNoValues().assertError(invalid)
+                    client.waitForRun(runId, 1.milliseconds, 5.seconds).test()
+                        .awaitDone(5, SECONDS).assertNoValues().assertError(invalid)
+                    client.listProjectRuns(projectId).test().assertNoValues().assertError(invalid)
+                    assertEquals(3, server.requestCount)
+                }
+            }
+        }
+    }
+
     listOf(
-        Triple("populated", workflowSummaryJson, workflowSummary),
+        Triple("populated", workflowSummaryJson(validWorkflow), workflowSummary),
+        Triple("truncated with no items", workflowSummaryJson(""), workflowSummary.copy(items = emptyList())),
         Triple(
             "empty",
             """{"items":[],"count_by_phase":{},"count_by_outcome":{},"total_count":0,"is_truncated":false}""",
@@ -540,10 +587,34 @@ object CircleCIAPIClientV3HttpSpec : Spek({
         }
     }
 
+    listOf(
+        "null",
+        "{}",
+        """{"id":null}""",
+        """{"id":""}""",
+        """{"id":"  "}""",
+        """{"id":123}""",
+        """{"id":true}""",
+        """{"id":[]}""",
+        """{"id":{}}"""
+    ).forEach { item ->
+        test("both run listings reject workflow entry $item after a valid entry") {
+            MockWebServer().use { server ->
+                server.start()
+                val workflows = workflowSummaryJson("$validWorkflow,$item")
+                repeat(2) { server.enqueue(runPage("null", "{}", workflows = workflows)) }
+                val client = server.client()
+
+                client.listProjectRuns(projectId).test().assertFailure(JsonSyntaxException::class.java)
+                client.listMyRuns().test().assertFailure(JsonSyntaxException::class.java)
+            }
+        }
+    }
+
     listOf("items", "count_by_phase", "count_by_outcome", "total_count", "is_truncated").forEach { field ->
         listOf("omitted", "null").forEach { scenario ->
             test("both run listings reject workflows with $scenario $field") {
-                val workflows = JsonParser.parseString(workflowSummaryJson).asJsonObject
+                val workflows = JsonParser.parseString(workflowSummaryJson(validWorkflow)).asJsonObject
                 if (scenario == "omitted") workflows.remove(field) else workflows.add(field, null)
                 MockWebServer().use { server ->
                     server.start()
@@ -618,6 +689,31 @@ object CircleCIAPIClientV3HttpSpec : Spek({
         }
     }
 
+    listOf(
+        "data" to """{"page":{}}""",
+        "data" to """{"data":null,"page":{}}""",
+        "page" to """{"data":[]}""",
+        "page" to """{"data":[],"page":null}"""
+    ).forEach { (field, body) ->
+        test("all V3 listings reject $body and identify the invalid $field field") {
+            MockWebServer().use { server ->
+                server.start()
+                val client = server.client()
+                listOf(
+                    client.listOrganizationProjects(organizationId),
+                    client.listFollowedProjects(),
+                    client.listProjectRuns(projectId),
+                    client.listMyRuns()
+                ).forEach { listing ->
+                    server.enqueue(MockResponse(body = body))
+                    listing.test().assertNoValues().assertNotComplete().assertError { error ->
+                        error is JsonSyntaxException && error.message.orEmpty().contains(field)
+                    }
+                }
+            }
+        }
+    }
+
     listOf("null", "[]").forEach { project ->
         test("both project listings reject a project of $project") {
             assertInvalidProject(project, "Expected a project object")
@@ -626,7 +722,6 @@ object CircleCIAPIClientV3HttpSpec : Spek({
 
     mapOf(
         "id" to "Expected a project ID",
-        "attributes" to "Expected a boolean is_followed in project listing attributes",
         "references" to "Expected an object at project.references",
         "references.org" to "Expected an object at project.references.org",
         "references.org.id" to "Expected a string at project.references.org.id",
@@ -650,6 +745,8 @@ object CircleCIAPIClientV3HttpSpec : Spek({
     }
 
     listOf(
+        "omitted attributes" to null,
+        "null attributes" to "null",
         "omitted is_followed" to """{"name":"my-project"}""",
         "null is_followed" to """{"name":"my-project","is_followed":null}""",
         "string is_followed" to """{"name":"my-project","is_followed":"false"}"""
@@ -667,6 +764,37 @@ object CircleCIAPIClientV3HttpSpec : Spek({
                 }
             }
         }
+    }
+
+    listOf(
+        "attributes.name is omitted" to """{"is_followed":true}""",
+        "attributes.name is null" to """{"name":null,"is_followed":true}""",
+        "attributes.name is 42" to """{"name":42,"is_followed":true}""",
+        "attributes.name is true" to """{"name":true,"is_followed":true}""",
+        "attributes.name is {}" to """{"name":{},"is_followed":true}""",
+        "attributes.name is []" to """{"name":[],"is_followed":true}"""
+    ).forEach { (description, attributes) ->
+        test("rejects project listings when $description") {
+            MockWebServer().use { server ->
+                server.start()
+                val client = server.client()
+                val listings = listOf(client.listOrganizationProjects(organizationId), client.listFollowedProjects())
+                listings.forEach { listing ->
+                    server.enqueue(projectPageWithAttributes(attributes, page = "{}"))
+
+                    listing.test().assertNoValues().assertNotComplete().assertError { error ->
+                        error is JsonSyntaxException && error.message.orEmpty().contains("project name")
+                    }
+                }
+            }
+        }
+    }
+
+    test("round-trips a project summary through Gson") {
+        val gson = Gson()
+        val project = expectedProject(isFollowed = true)
+
+        assertEquals(project, gson.fromJson(gson.toJson(project), ProjectListResponse.ProjectSummary::class.java))
     }
 
     test("lists organization projects and retains the organization filter on the next page") {
@@ -754,6 +882,32 @@ object CircleCIAPIClientV3HttpSpec : Spek({
             assertEquals(1, server.requestCount)
             val path = "/api/v3/runs?filter%5Bproject_id%5D=$projectId&page%5Blimit%5D=10"
             assertRequest(server.takeRequest(5, SECONDS)!!, "GET", path)
+        }
+    }
+
+    listOf(
+        "missing" to "",
+        "null" to """"id":null,""",
+        "empty" to """"id":"",""",
+        "blank" to """"id":"  ",""",
+        "numeric" to """"id":123,""",
+        "boolean" to """"id":true,"""
+    ).forEach { (scenario, idField) ->
+        test("both run listings reject a $scenario ID after a valid run") {
+            MockWebServer().use { server ->
+                server.start()
+                val attributes = """{"phase":"ended","created_at":"2026-01-01T00:00:00Z","number":1}"""
+                val body = """
+                    {"data":[{"id":"$runId","attributes":$attributes},
+                    {${idField}"attributes":$attributes}],"page":{}}
+                """.trimIndent()
+                val client = server.client()
+                listOf(client.listProjectRuns(projectId), client.listMyRuns()).forEach { response ->
+                    server.enqueue(MockResponse(body = body))
+                    val error = assertThrows(JsonSyntaxException::class.java) { response.blockingSingle() }
+                    assertEquals("Expected a nonblank string run ID", error.message)
+                }
+            }
         }
     }
 
@@ -951,12 +1105,12 @@ private fun expectedProject(isFollowed: Boolean) = ProjectListResponse.ProjectSu
 private fun projectPage(isFollowed: Boolean, page: String) =
     projectPageWithAttributes("""{"name": "my-project", "is_followed": $isFollowed}""", page)
 
-private fun projectPageWithAttributes(attributes: String, page: String) = MockResponse(
+private fun projectPageWithAttributes(attributes: String?, page: String) = MockResponse(
     body = """
         {
           "data": [{
             "id": "$projectId",
-            "attributes": $attributes,
+            ${attributes?.let { "\"attributes\": $it," }.orEmpty()}
             "references": {"org": {"id": "$organizationId", "attributes": {"name": "my-org"}}}
           }],
           "page": $page
@@ -1083,9 +1237,11 @@ private fun run(phase: String, outcome: String, errors: String? = null, warnings
 
 private const val workflowId = "77777777-7777-4777-8777-777777777777"
 
-private val workflowSummaryJson = """
+private const val validWorkflow = """{"id":"$workflowId"}"""
+
+private fun workflowSummaryJson(items: String) = """
     {
-      "items":[{"id":"$workflowId"}],
+      "items":[$items],
       "count_by_phase":{"ended":5,"running":1},
       "count_by_outcome":{"succeeded":4,"failed":1},
       "total_count":6,

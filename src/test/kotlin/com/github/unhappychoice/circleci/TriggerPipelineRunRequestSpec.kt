@@ -3,6 +3,7 @@ package com.github.unhappychoice.circleci
 import com.github.unhappychoice.circleci.v2.request.TriggerPipelineRunRequest
 import com.github.unhappychoice.circleci.v2.request.TriggerRequestAdapterFactory
 import com.google.gson.Gson
+import com.google.gson.GsonBuilder
 import com.google.gson.JsonParser
 import com.google.gson.reflect.TypeToken
 import okhttp3.OkHttpClient
@@ -19,6 +20,11 @@ import retrofit2.adapter.rxjava3.RxJava3CallAdapterFactory
 import retrofit2.converter.gson.GsonConverterFactory
 
 object TriggerPipelineRunRequestSpec : Spek({
+    test("the trigger adapter preserves JSON null when registered directly") {
+        val gson = GsonBuilder().registerTypeAdapterFactory(TriggerRequestAdapterFactory()).create()
+        assertNull(gson.fromJson("null", TriggerPipelineRunRequest::class.java))
+    }
+
     test("the trigger adapter preserves a null request without validating references") {
         val adapter = TriggerRequestAdapterFactory().create(Gson(), TypeToken.get(TriggerPipelineRunRequest::class.java))
         assertNull(adapter.fromJson("null"))
@@ -47,6 +53,7 @@ object TriggerPipelineRunRequestSpec : Spek({
         val gson = Gson()
         cases.forEach { (request, expected) ->
             assertEquals(JsonParser.parseString(expected), gson.toJsonTree(request))
+            assertEquals(request, gson.fromJson(expected, TriggerPipelineRunRequest::class.java))
         }
     }
 

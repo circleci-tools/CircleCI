@@ -18,8 +18,9 @@ import kotlin.time.Duration
  * The first poll is scheduled immediately and subsequent polls wait [pollInterval] after completion.
  * Run and workflow lookup subscriptions share eight workers and 256 pending slots across clients.
  * Synchronous HTTP requests use a separate pool with the same limits.
- * A full queue emits a [java.util.concurrent.RejectedExecutionException]. Under saturation,
- * the subscribing thread may run poll admission and deliver the rejection inline.
+ * All waits share 528 disposal slots until termination or completion of cancellation.
+ * A full queue or exhausted disposal slots emit a [java.util.concurrent.RejectedExecutionException].
+ * Under saturation, the subscribing thread may run poll admission and deliver the rejection inline.
  * If all 528 shared poll notification slots are reserved, a new wait emits the same error
  * on the subscribing thread before the first poll.
  * Both durations must be positive and finite. [timeout] includes queueing and requests.
@@ -32,7 +33,7 @@ fun CircleCIAPIClientV2.waitForWorkflow(workflowId: String, pollInterval: Durati
     waitForWorkflow(
         workflowId, pollInterval, timeout,
         requestScheduler = null, timerScheduler = pollTimerScheduler,
-        nanoTime = System::nanoTime
+        disposalPool = pollDisposals, nanoTime = System::nanoTime
     )
 
 internal fun CircleCIAPIClientV2.waitForWorkflow(
@@ -43,9 +44,10 @@ internal fun CircleCIAPIClientV2.waitForWorkflow(
     timerScheduler: Scheduler,
     timeoutScheduler: Scheduler = requestScheduler ?: Schedulers.io(),
     notifyScheduler: Scheduler? = requestScheduler,
+    disposalPool: DisposalPool? = null,
     nanoTime: () -> Long = { timerScheduler.now(NANOSECONDS) }
 ): Single<Workflow> = pollUntilTerminal(
-    pollInterval, timeout, requestScheduler, timerScheduler, timeoutScheduler, notifyScheduler, nanoTime,
+    pollInterval, timeout, requestScheduler, timerScheduler, timeoutScheduler, notifyScheduler, disposalPool, nanoTime,
     timeoutError = { TimeoutException("Workflow $workflowId did not finish within $timeout") },
     request = { pollingStopped -> workflowLookup(workflowId, pollingStopped) }
 ) { workflow ->

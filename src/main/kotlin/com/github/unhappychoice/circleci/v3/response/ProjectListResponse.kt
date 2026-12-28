@@ -10,6 +10,7 @@ import com.google.gson.annotations.JsonAdapter
 import com.google.gson.annotations.SerializedName
 import java.lang.reflect.Type
 
+@JsonAdapter(ListResponseAdapterFactory::class)
 data class ProjectListResponse(val data: List<ProjectSummary>, val page: Page) {
     @JsonAdapter(ProjectSummaryDeserializer::class, nullSafe = false)
     data class ProjectSummary(val id: String, val attributes: Attributes, val references: References)
@@ -36,6 +37,10 @@ internal class ProjectSummaryDeserializer : JsonDeserializer<ProjectListResponse
         val isFollowed = attributes?.get("is_followed")
         if (isFollowed !is JsonPrimitive || !isFollowed.isBoolean) {
             throw JsonSyntaxException("Expected a boolean is_followed in project listing attributes")
+        }
+        val name = attributes.get("name")
+        if (name !is JsonPrimitive || !name.isString) {
+            throw JsonSyntaxException("Expected a string project name in listing attributes")
         }
         return ProjectListResponse.ProjectSummary(
             context.deserialize<String>(project.get("id"), String::class.java)
