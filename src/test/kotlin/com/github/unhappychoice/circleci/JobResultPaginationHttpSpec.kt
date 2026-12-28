@@ -1,5 +1,8 @@
 package com.github.unhappychoice.circleci
 
+import com.google.gson.JsonNull
+import com.google.gson.JsonObject
+import com.google.gson.JsonSyntaxException
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -143,10 +146,39 @@ object JobResultPaginationHttpSpec : Spek({
         }
     }
 
+    listOf("name", "result", "run_time", "source", "file", "classname").forEach { field ->
+        listOf("missing", "null").forEach { problem ->
+            test("rejects a $problem $field before emitting any tests from the page") {
+                val entry = testEntry("second")
+                if (problem == "missing") entry.remove(field) else entry.add(field, JsonNull.INSTANCE)
+                MockWebServer().use { server ->
+                    server.start()
+                    repeat(2) { server.enqueue(page("${testEntry("first")}, $entry")) }
+                    val client = server.client()
+
+                    client.getTests(slug, jobNumber).test().assertFailure(JsonSyntaxException::class.java)
+                    client.jobTests(slug, jobNumber).test().awaitDone(5, SECONDS)
+                        .assertFailure(JsonSyntaxException::class.java)
+                }
+            }
+        }
+    }
+
+    test("streams explicit zero runtimes with null or omitted messages") {
+        MockWebServer().use { server ->
+            server.start()
+            val entry = testEntry("first").apply { add("message", JsonNull.INSTANCE) }
+            server.enqueue(page("$entry, ${testEntry("second")}"))
+
+            server.client().jobTests(slug, jobNumber).map { it.runTime to it.message }
+                .test().awaitDone(5, SECONDS).assertResult(0.0 to null, 0.0 to null)
+        }
+    }
+
     test("cancels at a page boundary without fetching the next page") {
         MockWebServer().use { server ->
             server.start()
-            server.enqueue(page("""{"name":"first"}""", "next"))
+            server.enqueue(page(testEntry("first").toString(), "next"))
             server.enqueue(page("", "unused"))
 
             val subscriber = server.client().jobTests(slug, jobNumber).map { it.name }.test(1)
@@ -162,7 +194,7 @@ object JobResultPaginationHttpSpec : Spek({
     test("waits at a page boundary and uses further demand across an empty page to an HTTP error") {
         MockWebServer().use { server ->
             server.start()
-            server.enqueue(page("""{"name":"first"}, {"name":"second"}""", "tests"))
+            server.enqueue(page("${testEntry("first")}, ${testEntry("second")}", "tests"))
             server.enqueue(page("", "error"))
             server.enqueue(MockResponse(code = 503))
 
@@ -191,4 +223,13 @@ private fun MockWebServer.client(): CircleCIAPIClientV2 =
 private fun page(items: String, next: String? = null): MockResponse {
     val token = next?.let { "\"$it\"" }
     return MockResponse(body = """{"items":[$items],"next_page_token":$token}""")
+}
+
+private fun testEntry(name: String) = JsonObject().apply {
+    addProperty("name", name)
+    addProperty("result", "success")
+    addProperty("run_time", 0.0)
+    addProperty("source", "junit")
+    addProperty("file", "ExampleTest.kt")
+    addProperty("classname", "ExampleTest")
 }
