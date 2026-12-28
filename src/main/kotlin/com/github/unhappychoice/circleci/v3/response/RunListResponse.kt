@@ -10,6 +10,7 @@ import com.google.gson.annotations.JsonAdapter
 import com.google.gson.annotations.SerializedName
 import java.lang.reflect.Type
 
+@JsonAdapter(ListResponseAdapterFactory::class)
 data class RunListResponse(val data: List<RunSummary>, val page: Page) {
     @JsonAdapter(RunSummaryDeserializer::class, nullSafe = false)
     data class RunSummary(val id: String, val attributes: Attributes, val references: References?) {
