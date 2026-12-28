@@ -3,6 +3,7 @@ package com.github.unhappychoice.circleci
 import com.github.unhappychoice.circleci.v2.request.RerunWorkflowRequest
 import com.github.unhappychoice.circleci.v2.response.WorkflowId
 import com.google.gson.JsonParser
+import com.google.gson.JsonSyntaxException
 import com.sun.net.httpserver.HttpServer
 import io.reactivex.rxjava3.core.Observable
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -13,6 +14,27 @@ import java.net.InetSocketAddress
 object WorkflowRerunSpec : Spek({
     test("reruns a workflow with an empty JSON object when options are omitted") {
         assertRerun("{}") { it.rerunWorkflow("workflow-id") }
+    }
+
+    test("preserves a nonblank workflow ID unchanged") {
+        withRerunResponse("{}", """{"workflow_id":" rerun-id "}""") {
+            it.rerunWorkflow("workflow-id").test().assertResult(WorkflowId(" rerun-id "))
+        }
+    }
+
+    listOf(
+        "{}",
+        """{"workflow_id":null}""",
+        """{"workflow_id":""}""",
+        """{"workflow_id":"  "}""",
+        """{"workflow_id":123}""",
+        """{"workflow_id":false}"""
+    ).forEach { response ->
+        test("rejects a rerun response with an unusable workflow ID: $response") {
+            withRerunResponse("{}", response) {
+                it.rerunWorkflow("workflow-id").test().assertFailure(JsonSyntaxException::class.java)
+            }
+        }
     }
 
     test("reruns a workflow with omitted options through the JVM compatibility bridge") {
@@ -129,6 +151,12 @@ private val legacyCopyWithDefaults = RerunWorkflowRequest::class.java.getMethod(
 )
 
 private fun assertRerun(expectedBody: String, rerun: (CircleCIAPIClientV2) -> Observable<WorkflowId>) {
+    withRerunResponse(expectedBody, """{"workflow_id":"rerun-id"}""") { client ->
+        rerun(client).test().assertResult(WorkflowId("rerun-id"))
+    }
+}
+
+private fun withRerunResponse(expectedBody: String, responseBody: String, verify: (CircleCIAPIClientV2) -> Unit) {
     val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
     server.createContext("/api/v2/workflow/workflow-id/rerun") { exchange ->
         exchange.use {
@@ -136,7 +164,7 @@ private fun assertRerun(expectedBody: String, rerun: (CircleCIAPIClientV2) -> Ob
             val matches = it.requestMethod == "POST" &&
                 it.requestURI.path == "/api/v2/workflow/workflow-id/rerun" &&
                 JsonParser.parseString(body) == JsonParser.parseString(expectedBody)
-            val response = """{"workflow_id":"rerun-id"}""".toByteArray()
+            val response = responseBody.toByteArray()
             it.responseHeaders.set("Content-Type", "application/json")
             it.sendResponseHeaders(if (matches) 202 else 400, response.size.toLong())
             it.responseBody.write(response)
@@ -145,7 +173,7 @@ private fun assertRerun(expectedBody: String, rerun: (CircleCIAPIClientV2) -> Ob
     server.start()
     try {
         val client = CircleCIAPIClient("test-token").clientV2("http://127.0.0.1:${server.address.port}/api/v2/")
-        rerun(client).test().assertResult(WorkflowId("rerun-id"))
+        verify(client)
     } finally {
         server.stop(0)
     }
