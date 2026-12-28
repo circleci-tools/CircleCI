@@ -5,7 +5,7 @@ import com.google.gson.annotations.JsonAdapter
 import com.google.gson.annotations.SerializedName
 
 data class Workflow(
-    val id: String,
+    @JsonAdapter(StrictStringAdapter::class) val id: String,
     val name: String,
     @SerializedName("project_slug") val projectSlug: String,
     @JsonAdapter(StrictStringAdapter::class) val status: String,
