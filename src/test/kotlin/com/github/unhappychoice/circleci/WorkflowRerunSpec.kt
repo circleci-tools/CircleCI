@@ -23,6 +23,8 @@ object WorkflowRerunSpec : Spek({
     }
 
     listOf(
+        "null",
+        "[]",
         "{}",
         """{"workflow_id":null}""",
         """{"workflow_id":""}""",
