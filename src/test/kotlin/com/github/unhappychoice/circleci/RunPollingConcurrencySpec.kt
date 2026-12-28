@@ -466,6 +466,32 @@ object RunPollingConcurrencySpec : Spek({
         slow.assertFailure(TimeoutException::class.java)
     }
 
+    test("repeated disposals bound workers and backlog without delaying an admitted deadline") {
+        val gate = DisposalGate()
+        val client = object : CircleCIAPIClientV3 by CircleCIAPIClient("test-token").clientV3() {
+            override fun getRun(id: String): Observable<RunResponse> = gate.source(id.toInt())
+        }
+
+        try {
+            repeat(DISPOSAL_CAPACITY - 1) { index ->
+                val wait = client.waitForRun(index.toString(), 1.minutes, 1.minutes).test()
+                gate.awaitSubscription()
+                wait.dispose()
+            }
+            val deadline = client.waitForRun((DISPOSAL_CAPACITY - 1).toString(), 1.minutes, 1.seconds).test()
+            gate.awaitSubscription()
+            deadline.awaitDone(5, SECONDS).assertFailure(TimeoutException::class.java)
+            repeat(10) {
+                client.waitForRun("999", 1.minutes, 1.minutes).test().awaitDone(5, SECONDS)
+                    .assertFailure(RejectedExecutionException::class.java)
+            }
+            gate.assertSaturated()
+        } finally {
+            gate.open()
+        }
+        gate.assertAllDisposedOnce()
+    }
+
     test("a blocked request disposal leaves another wait free to repeat and time out") {
         val disposalEntered = CountDownLatch(1)
         val releaseDisposal = CountDownLatch(1)
