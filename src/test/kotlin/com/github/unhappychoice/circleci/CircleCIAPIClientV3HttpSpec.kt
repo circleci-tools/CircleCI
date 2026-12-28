@@ -365,6 +365,21 @@ object CircleCIAPIClientV3HttpSpec : Spek({
         }
     }
 
+    test("rejects a pipeline number above Long.MAX_VALUE in run details and listings") {
+        MockWebServer().use { server ->
+            server.start()
+            val attributes = """{"phase":"ended","created_at":"2026-11-30T00:00:00Z","number":9223372036854775808}"""
+            val run = """{"id":"$runId","attributes":$attributes}"""
+            server.enqueue(MockResponse(body = """{"data":$run}"""))
+            repeat(2) { server.enqueue(MockResponse(body = """{"data":[$run],"page":{}}""")) }
+            val client = server.client()
+
+            client.getRun(runId).test().assertFailure(JsonSyntaxException::class.java)
+            client.listProjectRuns(projectId).test().assertFailure(JsonSyntaxException::class.java)
+            client.listMyRuns().test().assertFailure(JsonSyntaxException::class.java)
+        }
+    }
+
     test("ignores workflows in run details") {
         MockWebServer().use { server ->
             server.start()
