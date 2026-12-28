@@ -25,7 +25,6 @@ internal class AsyncRequestPreparation(
   // Once an HTTP rejection queues, only previously admitted preparations can add more.
   private val errorCapacity = MAX_CONCURRENT + maxPendingCalls.coerceAtMost(Int.MAX_VALUE - MAX_CONCURRENT)
   private val httpErrors = errorPool(LinkedBlockingQueue(errorCapacity))
-  private val httpErrorScheduler = Schedulers.from(httpErrors)
 
   // Keep cancellation attached when andThen switches from the gate to Retrofit.
   fun <T : Any> prepare(source: Observable<T>): Observable<T> = Observable.defer {
@@ -43,10 +42,17 @@ internal class AsyncRequestPreparation(
   // Retrofit emits at most one value. Schedule the result only once it is ready.
   private fun <T : Any> scheduleResult(source: Maybe<T>, scheduler: Scheduler): Maybe<T> {
     // A blocking retry cannot wait for the same overload pool that is running its handler.
-    val overloadScheduler = if (currentErrorPool.get() === httpErrors) scheduler else httpErrorScheduler
+    val retryFromHandler = currentErrorPool.get() === httpErrors
     return source.materialize().flatMap { result ->
-      val target = if (result.error is AsyncCallOverloadException) overloadScheduler else scheduler
-      Single.just(result).observeOn(target)
+      if (result.error is AsyncCallOverloadException && !retryFromHandler) {
+        Single.create { emitter ->
+          val task = PendingTask(httpErrors) { emitter.onSuccess(result) }
+          emitter.setCancellable(task::cancel)
+          task.submit()
+        }
+      } else {
+        Single.just(result).observeOn(scheduler)
+      }
     }.dematerialize { it }
   }
 
