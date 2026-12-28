@@ -14,6 +14,8 @@ internal class TriggerRequestAdapterFactory : TypeAdapterFactory {
         return object : TypeAdapter<T>() {
             override fun read(reader: JsonReader): T = delegate.read(reader).also { request ->
                 when (request) {
+                    is CreateTriggerRequest -> request.requireValidTrigger()
+                    is CreateTriggerRequest.EventSource -> request.requireValidSource()
                     is TriggerNewPipelineRequest -> requireTriggerReference(request.branch, request.tag, optional = true)
                     is TriggerPipelineRunRequest -> request.requireMatchingReferences()
                 }

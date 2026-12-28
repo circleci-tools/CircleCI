@@ -18,7 +18,8 @@ From the repository root, run the same Gradle tasks as CI:
 The build treats Kotlin compiler warnings as errors in both production and test code.
 Spotless checks trailing whitespace and final newlines. The ktlint CLI checks
 consecutive blank lines, unused imports, and unnecessary semicolons using
-`.editorconfig`. It also requires parentheses when mixing `&&` and `||`.
+`.editorconfig`. It requires parentheses when mixing `&&` and `||`.
+If one branch of an `if` expression uses braces, all branches must use them.
 Run `./gradlew spotlessCheck` for both checks or `./gradlew spotlessApply` to
 apply automatic fixes. Add parentheses manually to clarify the intended grouping.
 

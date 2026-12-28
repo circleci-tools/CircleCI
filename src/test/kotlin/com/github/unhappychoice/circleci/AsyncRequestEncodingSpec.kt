@@ -20,6 +20,7 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -37,6 +38,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertThrowsExactly
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.spekframework.spek2.Spek
 
@@ -160,18 +162,20 @@ object AsyncRequestEncodingSpec : Spek({
             server.start()
             val api = CircleCIAPIClient.async("test-token", server.url("/api/").toString(), transport)
             val request = Request.Builder().url(server.url("/api/v2/pipeline/continue")).post(body).build()
-            val queuedRequest = request.newBuilder().tag(SerialDisposable::class.java, SerialDisposable()).build()
+            call = api.okHttpV2.newCall(request)
+            val error = assertThrows(IOException::class.java) { call.execute().close() }
+            assertEquals("Canceled", error.message)
 
-            listOf(request, queuedRequest).forEach {
-                call = api.okHttpV2.newCall(it)
-                val error = assertThrows(IOException::class.java) { call.execute().close() }
-                assertEquals("Canceled", error.message)
-            }
+            // Keep the encoding task independent so the post-encoding cancellation check runs.
+            val queuedRequest = request.newBuilder().tag(SerialDisposable::class.java, SerialDisposable()).build()
+            call = api.okHttpV2.newCall(queuedRequest)
+            val queuedError = assertThrowsExactly(IOException::class.java) { call.execute().close() }
+            assertEquals("Canceled", queuedError.message)
             assertEquals(0, server.requestCount)
         }
     }
 
-    test("a V2 JSON encoding failure reaches the subscriber as an IOException") {
+    test("V2 preserves synchronous encoding failures and wraps asynchronous failures in IOException") {
         val failure = IllegalStateException("Cannot read pipeline parameters")
         val parameters = object : Map<String, Any> by mapOf("deploy" to true) {
             override val entries: Set<Map.Entry<String, Any>> get() = throw failure
@@ -179,9 +183,11 @@ object AsyncRequestEncodingSpec : Spek({
         val request = ContinuePipelineRequest("test-key", "version: 2.1", parameters)
         MockWebServer().use { server ->
             server.start()
-            val client = CircleCIAPIClient.async("test-token", server.url("/api/").toString()).clientV2()
+            val url = server.url("/api/").toString()
+            CircleCIAPIClient("test-token", url).clientV2().continuePipeline(request).test()
+                .assertError(failure).assertNoValues().assertNotComplete()
 
-            client.continuePipeline(request).test().awaitDone(5, SECONDS)
+            CircleCIAPIClient.async("test-token", url).clientV2().continuePipeline(request).test().awaitDone(5, SECONDS)
                 .assertError { it is IOException && it.message == "Failed to encode JSON request body" && it.cause === failure }
                 .assertNoValues()
                 .assertNotComplete()
@@ -317,6 +323,47 @@ object AsyncRequestEncodingSpec : Spek({
                 encoding.release()
                 subscriber.dispose()
                 executor.shutdownNow()
+            }
+        }
+    }
+
+    listOf(true, false).forEach { cancel ->
+        val reason = if (cancel) "cancellation" else "timeout"
+        test("synchronous $reason frees all await workers while JSON encoding remains paused") {
+            val transport = OkHttpClient.Builder().apply {
+                if (!cancel) callTimeout(500, MILLISECONDS)
+            }.build()
+            MockWebServer().use { server ->
+                server.start()
+                server.enqueue(MockResponse(body = """{"id":"user-id","login":"octocat","name":"The Octocat"}"""))
+                val client = CircleCIAPIClient("test-token", server.url("/api/").toString(), transport).clientV2()
+                val encodings = List(8) { PausedEncoding() }
+                runBlocking {
+                    val calls = encodings.map { encoding ->
+                        async(start = CoroutineStart.UNDISPATCHED) {
+                            runCatching { client.continuePipeline(encoding.request).await() }
+                        }
+                    }
+                    try {
+                        encodings.forEach { it.awaitStart() }
+                        val login = withTimeoutOrNull(5_000) {
+                            if (cancel) {
+                                calls.forEach { it.cancel() }
+                                calls.forEach { it.join() }
+                                assertTrue(calls.all { it.isCancelled })
+                            } else {
+                                calls.forEach { assertTrue(it.await().exceptionOrNull() is InterruptedIOException) }
+                            }
+                            client.getMe().await().login
+                        }
+                        assertEquals("octocat", login)
+                        assertEquals("/api/v2/me", server.takeRequest(5, SECONDS)?.target)
+                    } finally {
+                        encodings.forEach { it.release() }
+                    }
+                }
+                encodings.forEach { it.awaitResume() }
+                assertNull(server.takeRequest(250, MILLISECONDS))
             }
         }
     }
