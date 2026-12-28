@@ -146,22 +146,38 @@ object JobResultPaginationHttpSpec : Spek({
         }
     }
 
+    fun assertRejectedTest(entry: String) {
+        MockWebServer().use { server ->
+            server.start()
+            repeat(2) { server.enqueue(page("${testEntry("first")}, $entry")) }
+            val client = server.client()
+
+            client.getTests(slug, jobNumber).test().assertFailure(JsonSyntaxException::class.java)
+            client.jobTests(slug, jobNumber).test().awaitDone(5, SECONDS)
+                .assertFailure(JsonSyntaxException::class.java)
+        }
+    }
+
     listOf("name", "result", "run_time", "source", "file", "classname").forEach { field ->
         listOf("missing", "null").forEach { problem ->
             test("rejects a $problem $field before emitting any tests from the page") {
                 val entry = testEntry("second")
                 if (problem == "missing") entry.remove(field) else entry.add(field, JsonNull.INSTANCE)
-                MockWebServer().use { server ->
-                    server.start()
-                    repeat(2) { server.enqueue(page("${testEntry("first")}, $entry")) }
-                    val client = server.client()
-
-                    client.getTests(slug, jobNumber).test().assertFailure(JsonSyntaxException::class.java)
-                    client.jobTests(slug, jobNumber).test().awaitDone(5, SECONDS)
-                        .assertFailure(JsonSyntaxException::class.java)
-                }
+                assertRejectedTest(entry.toString())
             }
         }
+    }
+
+    test("rejects a non-object test entry before emitting any tests from the page") {
+        assertRejectedTest("null")
+    }
+
+    test("rejects a quoted runtime before emitting any tests from the page") {
+        assertRejectedTest(testEntry("second").apply { addProperty("run_time", "0") }.toString())
+    }
+
+    test("rejects a numeric name before emitting any tests from the page") {
+        assertRejectedTest(testEntry("second").apply { addProperty("name", 123) }.toString())
     }
 
     test("streams explicit zero runtimes with null or omitted messages") {
