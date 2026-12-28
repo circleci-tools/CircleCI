@@ -55,7 +55,7 @@ private fun <Item : Any> JsonReader.readItems(adapter: TypeAdapter<Item>): List<
     if (peek() != JsonToken.BEGIN_ARRAY) throw JsonSyntaxException("Expected an array at $path")
     beginArray()
     while (hasNext()) {
-        if (peek() != JsonToken.BEGIN_OBJECT) throw JsonSyntaxException("Expected an object at $path")
+        if (peek() != JsonToken.BEGIN_OBJECT) throw JsonSyntaxException("Expected a job result object at $path")
         add(adapter.read(this@readItems))
     }
     endArray()

@@ -16,7 +16,7 @@ object JobResultPageHttpSpec : Spek({
         "{}" to "items",
         """{"items":null}""" to "items",
         """{"items":{}}""" to "items",
-        """{"items":[{},null]}""" to "items[1]",
+        """{"items":[null]}""" to "items[0]",
         """{"items":[],"next_page_token":false}""" to "next_page_token",
         """{"items":[],"next_page_token":123}""" to "next_page_token",
         """{"items":[],"next_page_token":{}}""" to "next_page_token",

@@ -1,7 +1,16 @@
 package com.github.unhappychoice.circleci.v2.response
 
+import com.google.gson.Gson
+import com.google.gson.JsonParseException
+import com.google.gson.TypeAdapter
+import com.google.gson.TypeAdapterFactory
+import com.google.gson.annotations.JsonAdapter
 import com.google.gson.annotations.SerializedName
+import com.google.gson.reflect.TypeToken
+import com.google.gson.stream.JsonReader
+import com.google.gson.stream.JsonWriter
 
+@JsonAdapter(JobAdapterFactory::class, nullSafe = false)
 data class Job(
     val id: String,
     val name: String,
@@ -22,3 +31,32 @@ data class JobListResponse(
     val items: List<Job>,
     @SerializedName("next_page_token") val nextPageToken: String?
 )
+
+internal class JobAdapterFactory : TypeAdapterFactory {
+    override fun <T> create(gson: Gson, type: TypeToken<T>): TypeAdapter<T> {
+        val delegate = gson.getDelegateAdapter(this, type)
+        return object : TypeAdapter<T>() {
+            override fun read(reader: JsonReader): T {
+                val value = delegate.read(reader) ?: throw JsonParseException("Expected a non-null workflow job")
+                validate(value as Job)
+                return value
+            }
+
+            override fun write(writer: JsonWriter, value: T) = delegate.write(writer, value)
+        }
+    }
+
+    private fun validate(job: Job) {
+        required("id", job.id)
+        required("name", job.name)
+        required("type", job.type)
+        required("status", job.status)
+        required("started_at", job.startedAt)
+        val dependencies: List<String?> = required("dependencies", job.dependencies)
+        val index = dependencies.indexOf(null)
+        if (index >= 0) throw JsonParseException("Expected a non-null workflow job field: dependencies[$index]")
+    }
+
+    private fun <T : Any> required(field: String, value: T?): T =
+        value ?: throw JsonParseException("Expected a non-null workflow job field: $field")
+}

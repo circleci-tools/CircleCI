@@ -277,7 +277,7 @@ class CircleCIAPIClient private constructor(
         interceptors().add(0, Interceptor { chain ->
           val pendingLookup = chain.call().pendingDnsLookup()
           apiDeadlineDns.withTimeout(timeoutMillis, pendingLookup) { deadline ->
-            if (asynchronous) encodeRequestBody(chain, deadline) else chain.proceed(chain.request())
+            encodeRequestBody(chain, deadline)
           }
         })
       }
@@ -316,7 +316,7 @@ class CircleCIAPIClient private constructor(
   private fun encodeRequestBody(chain: Interceptor.Chain, deadline: CallDeadline): Response {
     val request = chain.request()
     val body = request.body ?: return chain.proceed(request)
-    if (body is FormBody) return chain.proceed(request)
+    if (body is FormBody || body.isOneShot() || body.isDuplex()) return chain.proceed(request)
     if (chain.call().isCanceled()) throw IOException("Canceled")
 
     // Buffer after admission so redirects can replay the body and the wire length stays known.
@@ -326,6 +326,7 @@ class CircleCIAPIClient private constructor(
         body.writeTo(bytes)
         bytes.readByteString().toRequestBody(body.contentType())
       } catch (e: RuntimeException) {
+        if (!asynchronous) throw e
         throw IOException("Failed to encode JSON request body", e)
       }
     }
@@ -352,7 +353,7 @@ class CircleCIAPIClient private constructor(
   private fun retrofitV3(baseUrl: String): Retrofit = Retrofit.Builder()
     .callFactory(apiCalls(okHttpV3))
     .baseUrl(baseUrl)
-    .addConverterFactory(GsonConverterFactory.create().withAsyncStreaming())
+    .addConverterFactory(GsonConverterFactory.create().withStreaming())
     .addCallAdapterFactory(callAdapterFactory)
     .build()
 
@@ -388,7 +389,7 @@ class CircleCIAPIClient private constructor(
       .setDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSXXX")
       .registerTypeAdapterFactory(StringMapAdapterFactory())
       .create()
-  ).withAsyncStreaming()
+  ).withStreaming()
 
   private fun converterV2() = GsonConverterFactory.create(
     GsonBuilder()
@@ -401,10 +402,7 @@ class CircleCIAPIClient private constructor(
         JsonDeserializer<OffsetDateTime> { json, _, _ -> OffsetDateTime.parse(json.asString) }
       )
       .create()
-  ).withAsyncStreaming()
-
-  private fun GsonConverterFactory.withAsyncStreaming(): GsonConverterFactory =
-    if (asynchronous) withStreaming() else this
+  ).withStreaming()
 }
 
 private const val CIRCLE_TOKEN_HEADER = "Circle-Token"
