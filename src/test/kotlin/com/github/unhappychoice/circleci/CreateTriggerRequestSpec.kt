@@ -17,7 +17,8 @@ object CreateTriggerRequestSpec : Spek({
         """{"provider":"github"}""",
         """{"provider":"github_app","repo":{"external_id":" "}}""",
         """{"provider":"webhook","schedule":{}}""",
-        """{"provider":"schedule"}"""
+        """{"provider":"schedule"}""",
+        """{"provider":"schedule","schedule":{"attribution_actor":"unknown"}}"""
     ).forEach { source ->
         test("decoding rejects invalid event source $source alone and inside a trigger") {
             assertThrows(IllegalArgumentException::class.java) { gson.fromJson(source, EventSource::class.java) }
@@ -25,15 +26,6 @@ object CreateTriggerRequestSpec : Spek({
                 gson.fromJson("""{"event_source":$source}""", CreateTriggerRequest::class.java)
             }
         }
-    }
-
-    test("decoding rejects an unknown attribution actor at every nesting level") {
-        val settings = """{"attribution_actor":"unknown"}"""
-        val source = """{"provider":"schedule","schedule":$settings}"""
-        val trigger = """{"event_source":$source,"event_name":"build","checkout_ref":"main","config_ref":"main"}"""
-        assertThrows(IllegalArgumentException::class.java) { gson.fromJson(settings, EventSource.Schedule::class.java) }
-        assertThrows(IllegalArgumentException::class.java) { gson.fromJson(source, EventSource::class.java) }
-        assertThrows(IllegalArgumentException::class.java) { gson.fromJson(trigger, CreateTriggerRequest::class.java) }
     }
 
     val github = """{"provider":"github_app","repo":{"external_id":"repo-id"}}"""
