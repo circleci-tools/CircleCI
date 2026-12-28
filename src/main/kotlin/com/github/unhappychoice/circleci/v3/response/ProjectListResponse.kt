@@ -37,6 +37,10 @@ internal class ProjectSummaryDeserializer : JsonDeserializer<ProjectListResponse
         if (isFollowed !is JsonPrimitive || !isFollowed.isBoolean) {
             throw JsonSyntaxException("Expected a boolean is_followed in project listing attributes")
         }
+        val name = attributes.get("name")
+        if (name !is JsonPrimitive || !name.isString) {
+            throw JsonSyntaxException("Expected a string project name in listing attributes")
+        }
         return ProjectListResponse.ProjectSummary(
             context.deserialize(project.get("id"), String::class.java),
             context.deserialize(attributes, ProjectListResponse.Attributes::class.java),
