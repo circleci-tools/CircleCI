@@ -34,7 +34,11 @@ internal class RunAttributesAdapterFactory : TypeAdapterFactory {
         decode: (W) -> T,
         encode: (T) -> W
     ): TypeAdapter<T> = object : TypeAdapter<T>() {
-        override fun read(reader: JsonReader): T = decode(this@adapt.read(reader))
+        override fun read(reader: JsonReader): T {
+            val value = this@adapt.read(reader)
+            if (value is RunAttributes) value.validateDiagnostics()
+            return decode(value)
+        }
 
         override fun write(writer: JsonWriter, value: T) = this@adapt.write(writer, encode(value))
     }
@@ -48,6 +52,11 @@ private open class RunAttributes(
     val errors: List<RunError>? = null,
     val warnings: List<RunWarning>? = null
 ) {
+    fun validateDiagnostics() {
+        errors?.validateEntries("errors", RunError::type, RunError::message)
+        warnings?.validateEntries("warnings", RunWarning::type, RunWarning::message)
+    }
+
     fun toDetail() = RunResponse.Attributes(
         phase = phase.orEmpty(),
         currentOutcome = currentOutcome,
@@ -56,6 +65,18 @@ private open class RunAttributes(
         createdAt = createdAt.orEmpty(),
         number = number ?: 0L
     )
+
+    private fun <T : Any> List<T?>.validateEntries(
+        field: String,
+        type: (T) -> String?,
+        message: (T) -> String?
+    ) {
+        forEachIndexed { index, entry ->
+            if (entry == null) throw JsonSyntaxException("Expected a diagnostic at $field[$index]")
+            if (type(entry) == null) throw JsonSyntaxException("Expected a string at $field[$index].type")
+            if (message(entry) == null) throw JsonSyntaxException("Expected a string at $field[$index].message")
+        }
+    }
 }
 
 private class RunListingAttributes(
