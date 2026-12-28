@@ -46,6 +46,24 @@ object RunAttributesAdapterSpec : Spek({
         assertEquals(attributes, gson.fromJson(json, RunListResponse.Attributes::class.java))
     }
 
+    test("round trips a run ID with listing metadata and references") {
+        val entry = JsonParser.parseString(
+            """{"id":"001","attributes":$json,"references":{"project":{"id":"project"}}}"""
+        )
+        val summary = gson.fromJson(entry, RunListResponse.RunSummary::class.java)
+
+        assertEquals("001", summary.id)
+        assertEquals(entry, gson.toJsonTree(summary))
+    }
+
+    listOf("null", """{"id":"run"}""", """{"id":"run","attributes":null}""").forEach { entry ->
+        test("rejects a listing entry without attributes in $entry") {
+            assertThrows(JsonSyntaxException::class.java) {
+                gson.fromJson(entry, RunListResponse.RunSummary::class.java)
+            }
+        }
+    }
+
     test("round trips a run summary with optional metadata and no references") {
         val attributes = RunListResponse.Attributes("ended", "errored", createdAt, 2147483648L, errors, warnings)
         val summary = RunListResponse.RunSummary("run-1", attributes, null)
