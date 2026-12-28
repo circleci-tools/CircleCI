@@ -2,12 +2,53 @@ package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v2.request.CreateTriggerRequest
 import com.github.unhappychoice.circleci.v2.request.CreateTriggerRequest.EventSource
+import com.google.gson.Gson
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.spekframework.spek2.Spek
 
 object CreateTriggerRequestSpec : Spek({
     val repo = EventSource.Repo("repo-id")
     val schedule = EventSource.Schedule(attributionActor = "current")
+
+    val gson = Gson()
+    listOf(
+        """{}""",
+        """{"provider":"github"}""",
+        """{"provider":"github_app","repo":{"external_id":" "}}""",
+        """{"provider":"webhook","schedule":{}}""",
+        """{"provider":"schedule"}""",
+        """{"provider":"schedule","schedule":{"attribution_actor":"unknown"}}"""
+    ).forEach { source ->
+        test("decoding rejects invalid event source $source alone and inside a trigger") {
+            assertThrows(IllegalArgumentException::class.java) { gson.fromJson(source, EventSource::class.java) }
+            assertThrows(IllegalArgumentException::class.java) {
+                gson.fromJson("""{"event_source":$source}""", CreateTriggerRequest::class.java)
+            }
+        }
+    }
+
+    val github = """{"provider":"github_app","repo":{"external_id":"repo-id"}}"""
+    val oauth = """{"provider":"github_oauth","repo":{"external_id":"repo-id"}}"""
+    listOf(
+        """{}""",
+        """{"event_source":null}""",
+        """{"event_source":$github,"parameters":{"replicas":2}}""",
+        """{"event_source":$github,"event_preset":"unknown"}""",
+        """{"event_source":$oauth,"event_preset":"all-pushes","disabled":false}""",
+        """{"event_source":{"provider":"webhook"},"event_name":"build","checkout_ref":"main"}"""
+    ).forEach { json ->
+        test("decoding rejects invalid trigger fields in $json") {
+            assertThrows(IllegalArgumentException::class.java) { gson.fromJson(json, CreateTriggerRequest::class.java) }
+        }
+    }
+
+    test("decoding and encoding preserves a valid GitHub trigger") {
+        val json = """{"event_source":$github,"event_preset":"only-tags","disabled":false}"""
+        val request = gson.fromJson(json, CreateTriggerRequest::class.java)
+        assertEquals(CreateTriggerRequest(EventSource("github_app", repo), eventPreset = "only-tags", disabled = false), request)
+        assertEquals(json, gson.toJson(request))
+    }
 
     test("rejects unsupported providers and invalid schedule settings") {
         assertThrows(IllegalArgumentException::class.java) { EventSource("unknown") }
