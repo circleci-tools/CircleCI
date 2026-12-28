@@ -1,5 +1,10 @@
 package com.github.unhappychoice.circleci
 
+import com.github.unhappychoice.circleci.v2.response.Job
+import com.google.gson.Gson
+import com.google.gson.JsonNull
+import com.google.gson.JsonParseException
+import com.google.gson.JsonParser
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import okhttp3.Headers.Companion.headersOf
@@ -42,6 +47,7 @@ object WorkflowJobsHttpSpec : Spek({
                           "id": "cleanup", "name": "cleanup", "type": "build", "status": "canceled",
                           "started_at": "2026-01-01T00:00:00Z",
                           "job_number": 2147483648,
+                          "project_slug": "gh/example/project", "approval_request_id": null,
                           "canceled_by": "a3349b77-90f7-4a39-b49b-7790f7da3943",
                           "dependencies": ["build"],
                           "requires": {"build": ["failed", "canceled"]}
@@ -63,6 +69,9 @@ object WorkflowJobsHttpSpec : Spek({
             assertEquals(3, jobs.size)
             assertEquals(2147483648L, jobs[1].jobNumber)
             assertNull(jobs[0].jobNumber)
+            assertNull(jobs[0].projectSlug)
+            assertEquals("gh/example/project", jobs[1].projectSlug)
+            assertNull(jobs[1].approvalRequestId)
             assertEquals(List(3) { listOf("build") }, jobs.map { it.dependencies })
             assertEquals(mapOf("build" to listOf("success")), jobs[0].requires)
             assertEquals(mapOf("build" to listOf("failed", "canceled")), jobs[1].requires)
@@ -76,18 +85,50 @@ object WorkflowJobsHttpSpec : Spek({
         }
     }
 
+    test("preserves workflow job fields when serializing a decoded job") {
+        val gson = Gson()
+        val json = JsonParser.parseString(workflowJobJson("build"))
+        val job = gson.fromJson(json, Job::class.java)
+
+        assertEquals(json, gson.toJsonTree(job))
+    }
+
+    listOf("id", "name", "type", "status", "started_at", "dependencies").forEach { field ->
+        test("rejects missing and null workflow job field $field before emitting the page or its jobs") {
+            val job = JsonParser.parseString(workflowJobJson("test")).asJsonObject
+            job.remove(field)
+            assertInvalidJob(job.toString(), field)
+            job.add(field, JsonNull.INSTANCE)
+            assertInvalidJob(job.toString(), field)
+        }
+    }
+
+    test("rejects a null dependency and identifies its index") {
+        val job = JsonParser.parseString(workflowJobJson("test")).asJsonObject
+        job.getAsJsonArray("dependencies").apply {
+            add("build")
+            add(JsonNull.INSTANCE)
+        }
+        assertInvalidJob(job.toString(), "dependencies[1]")
+    }
+
+    test("rejects a null workflow job") {
+        assertInvalidJob("null", "job")
+    }
+
     test("fetches the next workflow job page using the returned token") {
         MockWebServer().use { server ->
             server.start()
             val path = "/api/v2/workflow/workflow-id/job"
-            server.enqueue(MockResponse(body = """{"items":[{"id":"build"}],"next_page_token":"page + token"}"""))
-            server.enqueue(MockResponse(body = """{"items":[{"id":"test"}],"next_page_token":null}"""))
+            server.enqueue(MockResponse(body = """{"items":[${workflowJobJson("build")}],"next_page_token":"page + token"}"""))
+            server.enqueue(MockResponse(body = """{"items":[${workflowJobJson("test")}],"next_page_token":null}"""))
             server.enqueue(MockResponse(body = """{"items":[],"next_page_token":null}"""))
             val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
 
             val firstPage = client.getWorkflowJobs("workflow-id").blockingSingle()
             assertEquals(path, server.takeRequest(1, SECONDS)?.target)
             assertEquals("build", firstPage.items.single().id)
+            assertEquals(emptyList<String>(), firstPage.items.single().dependencies)
             assertEquals("page + token", firstPage.nextPageToken)
 
             val secondPage = client.getWorkflowJobs("workflow-id", firstPage.nextPageToken).blockingSingle()
@@ -100,3 +141,24 @@ object WorkflowJobsHttpSpec : Spek({
         }
     }
 })
+
+internal fun workflowJobJson(name: String) = """
+    {
+      "id": "$name", "name": "$name", "type": "build", "status": "success",
+      "started_at": "2026-01-01T00:00:00Z", "dependencies": []
+    }
+""".trimIndent()
+
+private fun assertInvalidJob(job: String, field: String) {
+    MockWebServer().use { server ->
+        server.start()
+        val body = """{"items":[${workflowJobJson("build")},$job],"next_page_token":null}"""
+        repeat(2) { server.enqueue(MockResponse(body = body)) }
+        val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
+
+        client.getWorkflowJobs("workflow-id").test().awaitDone(5, SECONDS)
+            .assertFailure(JsonParseException::class.java).assertError { it.message!!.contains(field) }
+        client.workflowJobs("workflow-id").test().awaitDone(5, SECONDS)
+            .assertFailure(JsonParseException::class.java).assertError { it.message!!.contains(field) }
+    }
+}

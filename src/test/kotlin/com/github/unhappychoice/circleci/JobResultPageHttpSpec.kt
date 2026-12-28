@@ -12,16 +12,24 @@ import java.util.concurrent.TimeUnit.SECONDS
 object JobResultPageHttpSpec : Spek({
     val slug = "gh/example/project"
     val endpoints = listOf(
-        Endpoint("workflow jobs", { getWorkflowJobs("workflow-id") }, { workflowJobs("workflow-id") }),
-        Endpoint("job tests", { getTests(slug, "123") }, { jobTests(slug, "123") }),
-        Endpoint("job artifacts", { getJobArtifacts(slug, "123") }, { jobArtifacts(slug, "123") })
+        Endpoint(
+            "workflow jobs", workflowJobJson("build"),
+            { getWorkflowJobs("workflow-id") }, { workflowJobs("workflow-id") }
+        ),
+        Endpoint(
+            "job tests", testEntry("first").toString(),
+            { getTests(slug, "123") }, { jobTests(slug, "123") }
+        ),
+        Endpoint(
+            "job artifacts", """{"url":"https://example.com","path":"file","node_index":0}""",
+            { getJobArtifacts(slug, "123") }, { jobArtifacts(slug, "123") }
+        )
     )
     val invalidPages = listOf(
         "[]" to "job result page",
         "{}" to "items",
         """{"items":null}""" to "items",
         """{"items":{}}""" to "items",
-        """{"items":[{},null]}""" to "items[1]",
         """{"items":[],"next_page_token":false}""" to "next_page_token",
         """{"items":[],"next_page_token":123}""" to "next_page_token",
         """{"items":[],"next_page_token":[]}""" to "next_page_token",
@@ -29,8 +37,10 @@ object JobResultPageHttpSpec : Spek({
     )
 
     endpoints.forEach { endpoint ->
-        invalidPages.forEach { (body, field) ->
-            test("${endpoint.name} rejects $body before emitting results or fetching another page") {
+        val nullItem = """{"items":[${endpoint.firstItem},null]}""" to "items[1]"
+        (invalidPages + nullItem).forEach { (body, field) ->
+            val description = if (field == "items[1]") "a null second item" else body
+            test("${endpoint.name} rejects $description before emitting results or fetching another page") {
                 MockWebServer().use { server ->
                     server.start()
                     val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
@@ -62,6 +72,7 @@ object JobResultPageHttpSpec : Spek({
 
 private class Endpoint(
     val name: String,
+    val firstItem: String,
     val page: CircleCIAPIClientV2.() -> Observable<*>,
     val stream: CircleCIAPIClientV2.() -> Flowable<*>
 )

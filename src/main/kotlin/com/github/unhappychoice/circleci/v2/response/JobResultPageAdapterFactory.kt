@@ -56,7 +56,7 @@ private class JobResultPageAdapter<P, I : Any>(
         if (reader.peek() != JsonToken.BEGIN_ARRAY) throw JsonSyntaxException("Expected an array at ${reader.path}")
         reader.beginArray()
         while (reader.hasNext()) {
-            if (reader.peek() == JsonToken.NULL) throw JsonSyntaxException("Expected a non-null item at ${reader.path}")
+            if (reader.peek() == JsonToken.NULL) throw JsonSyntaxException("Expected a non-null job result item at ${reader.path}")
             add(itemAdapter.read(reader))
         }
         reader.endArray()

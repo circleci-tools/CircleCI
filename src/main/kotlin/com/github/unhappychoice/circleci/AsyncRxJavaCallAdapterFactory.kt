@@ -4,6 +4,7 @@ import io.reactivex.rxjava3.core.Completable
 import io.reactivex.rxjava3.core.CompletableObserver
 import io.reactivex.rxjava3.core.Observable
 import io.reactivex.rxjava3.core.Observer
+import io.reactivex.rxjava3.disposables.SerialDisposable
 import retrofit2.Call
 import retrofit2.CallAdapter
 import retrofit2.Retrofit
@@ -23,19 +24,31 @@ internal class AsyncRxJavaCallAdapterFactory(maxPendingCalls: Int) : CallAdapter
 
       override fun adapt(call: Call<T>): Any {
         return when (val source = adapter.adapt(call)) {
-          is Observable<*> -> AsyncObservable(Observable.defer {
-            val pollingStopped = pollStopCondition.get()
-            val request = if (pollingStopped == null) source else Observable.unsafeCreate { observer ->
-              withPollStopCondition(pollingStopped) { source.subscribe(observer) }
-            }
-            preparation.prepare(request)
-          })
-          is Completable -> AsyncCompletable(preparation.prepare(source))
+          is Observable<*> -> AsyncObservable(prepare(source))
+          is Completable -> AsyncCompletable(prepare(source.toObservable<Unit>()).ignoreElements())
           else -> error("Unsupported async RxJava return type")
         }
       }
     }
+
+  private fun <T : Any> prepare(source: Observable<T>): Observable<T> = Observable.defer {
+    val pollingStopped = pollStopCondition.get()
+    val pending = SerialDisposable()
+    val request = Observable.unsafeCreate<T> { observer ->
+      val previous = pendingAdmission.get()
+      pendingAdmission.set(pending)
+      try {
+        if (pollingStopped == null) source.subscribe(observer)
+        else withPollStopCondition(pollingStopped) { source.subscribe(observer) }
+      } finally {
+        if (previous == null) pendingAdmission.remove() else pendingAdmission.set(previous)
+      }
+    }
+    preparation.prepare(request).doOnDispose(pending::dispose)
+  }
 }
+
+internal val pendingAdmission = ThreadLocal<SerialDisposable>()
 
 // Direct async sources schedule request creation and enqueue on the RxJava I/O scheduler.
 internal interface AsyncCallSource

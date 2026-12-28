@@ -173,10 +173,9 @@ jacocoTestCoverageVerification {
     violationRules {
         rule {
             limit {
-                // Current line coverage is around 96%; this guards against a regression below that.
                 counter = 'LINE'
                 value = 'COVEREDRATIO'
-                minimum = 0.90
+                minimum = 0.99
             }
         }
     }
