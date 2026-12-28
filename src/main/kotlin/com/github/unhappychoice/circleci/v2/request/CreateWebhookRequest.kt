@@ -11,6 +11,8 @@ import com.google.gson.annotations.SerializedName
 import com.google.gson.reflect.TypeToken
 import com.google.gson.stream.JsonReader
 import com.google.gson.stream.JsonWriter
+import java.net.URI
+import java.net.URISyntaxException
 
 @JsonAdapter(CreateWebhookRequestAdapterFactory::class)
 data class CreateWebhookRequest(
@@ -23,6 +25,7 @@ data class CreateWebhookRequest(
     @SerializedName("is-enabled") val isEnabled: Boolean? = null
 ) {
     init {
+        requireWebhookUrl(url)
         requireWebhookEvents(events)
     }
 
@@ -56,6 +59,17 @@ data class WebhookScopeRequest(
     val type: String,
     val id: String
 )
+
+internal fun requireWebhookUrl(url: String) {
+    val message = "Webhook URL must be a valid HTTPS URL."
+    val uri = try {
+        URI(url)
+    } catch (_: URISyntaxException) {
+        throw IllegalArgumentException(message)
+    }
+    require(uri.scheme.equals("https", ignoreCase = true) && uri.host != null &&
+        (uri.port == -1 || uri.port in 1..65535)) { message }
+}
 
 internal fun requireWebhookEvents(events: List<String>) {
     require(events.all { WebhookCompletionKind.fromWireName(it) != null }) {

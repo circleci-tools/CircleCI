@@ -35,7 +35,8 @@ object V2RequestParametersHttpSpec : Spek({
         }
 
         test("createTrigger preserves $description after decoding") {
-            val json = """{"event_source":{"provider":"github"}$parameters}"""
+            val source = """{"provider":"schedule","schedule":{"cron_expression":"0 2 * * *"}}"""
+            val json = """{"event_source":$source,"checkout_ref":"main","config_ref":"main","event_name":"nightly"$parameters}"""
             val request = Gson().fromJson(json, CreateTriggerRequest::class.java)
             assertParameters(request.parameters)
             assertEquals(json, requestBody("""{"id":"trigger-id"}""") {

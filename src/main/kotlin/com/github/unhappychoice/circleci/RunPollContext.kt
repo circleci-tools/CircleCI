@@ -30,7 +30,9 @@ fun forwardRunPoll(id: String, scheduler: Scheduler, request: () -> Observable<R
         val target = if (scheduler === Schedulers.io() && RunPollContext.stopConditionFor(id) != null) {
             // Subscribe directly on admission so disposal cancels its queued future.
             if (ioSlots.tryAcquire()) pollIoScheduler else pollAdmissionScheduler
-        } else scheduler
+        } else {
+            scheduler
+        }
         RunPollContext.forward(id, request).subscribeOn(target)
     }
 
