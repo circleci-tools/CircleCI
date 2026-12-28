@@ -6,13 +6,23 @@ import com.github.unhappychoice.circleci.v2.request.CreatePipelineDefinitionRequ
 import com.github.unhappychoice.circleci.v2.request.CreateUsageExportRequest
 import com.github.unhappychoice.circleci.v2.request.PatchClaimsRequest
 import com.github.unhappychoice.circleci.v2.request.PipelineDefinitionRepository
+import com.github.unhappychoice.circleci.v2.request.ScalarRequestAdapterFactory
 import com.google.gson.Gson
 import com.google.gson.JsonParser
+import com.google.gson.reflect.TypeToken
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.spekframework.spek2.Spek
 
 object ScalarRequestDecodingSpec : Spek({
+    test("rejects an unsupported type bound to the scalar request adapter") {
+        val adapter = ScalarRequestAdapterFactory().create(Gson(), TypeToken.get(PipelineDefinitionRepository::class.java))
+        val error = assertThrows(IllegalStateException::class.java) {
+            adapter.fromJson("""{"external_id":"repo-id"}""")
+        }
+        assertEquals("Unsupported request type", error.message)
+    }
+
     listOf("1hour", "1w2d3h4m5s6ms7ms8ms").forEach { ttl ->
         test("rejects TTL '$ttl' during construction and decoding") {
             assertRejected<PatchClaimsRequest>("""{"ttl":"$ttl"}""") { PatchClaimsRequest(ttl = ttl) }
