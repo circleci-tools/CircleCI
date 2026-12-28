@@ -17,9 +17,6 @@ internal class RunAttributesAdapterFactory : TypeAdapterFactory {
     @Suppress("UNCHECKED_CAST")
     override fun <T> create(gson: Gson, type: TypeToken<T>): TypeAdapter<T>? {
         val adapter = when (type.rawType) {
-            RunListResponse.RunSummary::class.java ->
-                gson.getDelegateAdapter(this, TypeToken.get(RunListResponse.RunSummary::class.java))
-                    .adapt(::validateSummary) { it }
             RunResponse.Attributes::class.java -> gson.getAdapter(RunAttributes::class.java).adapt(RunAttributes::toDetail) {
                 RunAttributes(it.phase, it.currentOutcome, it.createdAt, it.number, it.errors, it.warnings)
             }
@@ -35,17 +32,15 @@ internal class RunAttributesAdapterFactory : TypeAdapterFactory {
         return adapter as TypeAdapter<T>
     }
 
-    private fun validateSummary(summary: RunListResponse.RunSummary): RunListResponse.RunSummary {
-        val attributes: RunListResponse.Attributes? = summary.attributes
-        if (attributes == null) throw JsonSyntaxException("Expected attributes in run listing entry")
-        return summary
-    }
-
     private fun <W, T> TypeAdapter<W>.adapt(
         decode: (W) -> T,
         encode: (T) -> W
     ): TypeAdapter<T> = object : TypeAdapter<T>() {
-        override fun read(reader: JsonReader): T = decode(this@adapt.read(reader))
+        override fun read(reader: JsonReader): T {
+            val value = this@adapt.read(reader)
+            if (value is RunAttributes) value.validateDiagnostics()
+            return decode(value)
+        }
 
         override fun write(writer: JsonWriter, value: T) = this@adapt.write(writer, encode(value))
     }
@@ -55,10 +50,15 @@ private open class RunAttributes(
     @JsonAdapter(StrictStringAdapter::class) val phase: String? = null,
     @SerializedName("current_outcome") val currentOutcome: String? = null,
     @SerializedName("created_at") val createdAt: String? = null,
-    val number: Long? = null,
+    @JsonAdapter(PipelineNumberAdapter::class) val number: Long? = null,
     val errors: List<RunError>? = null,
     val warnings: List<RunWarning>? = null
 ) {
+    fun validateDiagnostics() {
+        errors?.validateEntries("errors", RunError::type, RunError::message)
+        warnings?.validateEntries("warnings", RunWarning::type, RunWarning::message)
+    }
+
     fun toDetail() = RunResponse.Attributes(
         phase = phase.orEmpty(),
         currentOutcome = currentOutcome,
@@ -67,6 +67,35 @@ private open class RunAttributes(
         createdAt = createdAt.orEmpty(),
         number = number ?: 0L
     )
+
+    private fun <T : Any> List<T?>.validateEntries(
+        field: String,
+        type: (T) -> String?,
+        message: (T) -> String?
+    ) {
+        forEachIndexed { index, entry ->
+            if (entry == null) throw JsonSyntaxException("Expected a diagnostic at $field[$index]")
+            if (type(entry) == null) throw JsonSyntaxException("Expected a string at $field[$index].type")
+            if (message(entry) == null) throw JsonSyntaxException("Expected a string at $field[$index].message")
+        }
+    }
+}
+
+private class PipelineNumberAdapter : TypeAdapter<Long>() {
+    override fun read(reader: JsonReader): Long {
+        val path = reader.path
+        val number = reader.nextString().toBigDecimalOrNull()
+            ?: throw JsonSyntaxException("Expected a pipeline number at $path")
+        return try {
+            number.longValueExact()
+        } catch (error: ArithmeticException) {
+            throw JsonSyntaxException("Expected a signed 64-bit pipeline number at $path", error)
+        }
+    }
+
+    override fun write(writer: JsonWriter, value: Long) {
+        writer.value(value)
+    }
 }
 
 private class RunListingAttributes(

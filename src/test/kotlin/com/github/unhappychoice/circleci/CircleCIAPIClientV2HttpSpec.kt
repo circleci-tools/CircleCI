@@ -24,6 +24,7 @@ import com.github.unhappychoice.circleci.v2.response.CheckoutKey
 import com.github.unhappychoice.circleci.v2.response.Collaboration
 import com.github.unhappychoice.circleci.v2.response.ComponentVersion
 import com.github.unhappychoice.circleci.v2.response.ComponentVersionListResponse
+import com.github.unhappychoice.circleci.v2.response.Context
 import com.github.unhappychoice.circleci.v2.response.ContextEnvironmentVariableUpdateResult
 import com.github.unhappychoice.circleci.v2.response.ContextProjectRestrictionsList
 import com.github.unhappychoice.circleci.v2.response.ContextRestriction
@@ -61,6 +62,7 @@ import retrofit2.HttpException
 import java.net.InetSocketAddress
 import java.net.URI
 import java.time.OffsetDateTime
+import java.time.format.DateTimeParseException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit.SECONDS
 
@@ -661,14 +663,24 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         }
     }
 
-    test("creates an organization with the requested name and VCS type") {
-        val response = """{"id":"org-id","name":"Example","slug":"gh/example","vcs_type":"github"}"""
-        val body = withResponse(response, "POST", "/organization", status = 201) { client ->
-            client.createOrganization(CreateOrganizationRequest("Example", "github")).test()
-                .assertResult(Organization("org-id", "Example", "gh/example", "github"))
+    listOf("github", "bitbucket", "circleci").forEach { vcsType ->
+        test("creates an organization with vcs_type $vcsType") {
+            val response = """{"id":"org-id","name":"Example","slug":"gh/example","vcs_type":"$vcsType"}"""
+            val body = withResponse(response, "POST", "/organization", status = 201) { client ->
+                client.createOrganization(CreateOrganizationRequest("Example", vcsType)).test()
+                    .assertResult(Organization("org-id", "Example", "gh/example", vcsType))
+            }
+            val expected = """{"name":"Example","vcs_type":"$vcsType"}"""
+            assertEquals(JsonParser.parseString(expected), JsonParser.parseString(body))
         }
-        val expected = """{"name":"Example","vcs_type":"github"}"""
-        assertEquals(JsonParser.parseString(expected), JsonParser.parseString(body))
+    }
+
+    test("rejects unsupported VCS types when constructing an organization request") {
+        listOf("vcs", "GitHub", "github ", "").forEach { vcsType ->
+            assertThrows(IllegalArgumentException::class.java) {
+                CreateOrganizationRequest("Example", vcsType)
+            }
+        }
     }
 
     test("exposes the HTTP status and error body when organization creation is forbidden") {
@@ -742,13 +754,25 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         }
     }
 
-    test("decodes the acknowledgment for creating a URL Orb allow-list entry") {
-        val response = """{"id":"entry-id","message":"Created."}"""
-        val path = "/organization/org-id/url-orb-allow-list"
-        val request = CreateURLOrbAllowListEntryRequest("Example", "https://example.com/", "none")
-        withResponse(response, "POST", path) { client ->
-            client.createUrlOrbAllowListEntry("org-id", request).test()
-                .assertResult(URLOrbAllowListEntryAcknowledgment("entry-id", "Created."))
+    listOf("github-oauth", "bitbucket-oauth", "github-app", "none").forEach { auth ->
+        test("creates a URL Orb allow-list entry with auth $auth and decodes the acknowledgment") {
+            val response = """{"id":"entry-id","message":"Created."}"""
+            val path = "/organization/org-id/url-orb-allow-list"
+            val request = CreateURLOrbAllowListEntryRequest("Example", "https://example.com/", auth)
+            val body = withResponse(response, "POST", path) { client ->
+                client.createUrlOrbAllowListEntry("org-id", request).test()
+                    .assertResult(URLOrbAllowListEntryAcknowledgment("entry-id", "Created."))
+            }
+            val expected = """{"name":"Example","prefix":"https://example.com/","auth":"$auth"}"""
+            assertEquals(JsonParser.parseString(expected), JsonParser.parseString(body))
+        }
+    }
+
+    test("rejects unsupported authentication when constructing a URL Orb allow-list request") {
+        listOf("auth", "github_app", "NONE", "none ", "").forEach { auth ->
+            assertThrows(IllegalArgumentException::class.java) {
+                CreateURLOrbAllowListEntryRequest("Example", "https://example.com/", auth)
+            }
         }
     }
 
@@ -761,10 +785,44 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         }
     }
 
+    test("gets a context by ID and preserves its creation time offset") {
+        val createdAt = "2025-01-02T03:04:05.042+05:30"
+        val response = """{"id":"context-id","name":"shared","created_at":"$createdAt"}"""
+        withResponse(response, "GET", "/context/context-id") { client ->
+            client.getContext("context-id").test()
+                .assertResult(Context("context-id", "shared", OffsetDateTime.parse(createdAt)))
+        }
+    }
+
+    test("rejects an invalid creation timestamp when getting a context") {
+        val response = """{"id":"context-id","name":"shared","created_at":"invalid"}"""
+        withResponse(response, "GET", "/context/context-id") { client ->
+            client.getContext("context-id").test().assertFailure(DateTimeParseException::class.java)
+        }
+    }
+
+    test("reports HTTP 404 when the requested context is missing") {
+        withResponse("""{"message":"Context not found"}""", "GET", "/context/missing", status = 404) { client ->
+            client.getContext("missing").test().assertNoValues().assertError { it is HttpException && it.code() == 404 }
+        }
+    }
+
     test("deletes a context") {
         withResponse("""{"message":"Context deleted"}""", "DELETE", "/context/context-id") { client ->
             val message: String = client.deleteContext("context-id").blockingSingle().message
             assertEquals("Context deleted", message)
+        }
+    }
+
+    listOf(403 to "Forbidden", 404 to "Context not found").forEach { (status, message) ->
+        test("deleteContext exposes the HTTP $status status and error body") {
+            val body = """{"message":"$message"}"""
+            withResponse(body, "DELETE", "/context/context-id", status) { client ->
+                client.deleteContext("context-id").test()
+                    .assertNoValues().assertNotComplete().assertError { error ->
+                        error is HttpException && error.code() == status && error.response()?.errorBody()?.string() == body
+                    }
+            }
         }
     }
 

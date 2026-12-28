@@ -124,6 +124,47 @@ object WorkflowHttpSpec : Spek({
         }
     }
 
+    listOf(
+        "null",
+        "{}",
+        """{"items":null}""",
+        """{"items":{}}""",
+        """{"items":[null]}""",
+        """{"items":[42]}""",
+        """{"items":[],"next_page_token":false}""",
+        """{"items":[],"next_page_token":42}""",
+        """{"items":[],"next_page_token":[]}""",
+        """{"items":[],"next_page_token":{}}"""
+    ).forEach { body ->
+        test("getPipelineWorkflows rejects $body") {
+            MockWebServer().use { server ->
+                server.enqueue(MockResponse(body = body))
+                server.start()
+                val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
+
+                client.getPipelineWorkflows("pipeline-id").test().assertFailure(JsonSyntaxException::class.java)
+            }
+        }
+    }
+
+    mapOf(
+        """{"items":[]}""" to null,
+        """{"items":[],"next_page_token":null}""" to null,
+        """{"items":[],"next_page_token":" a+/b== "}""" to " a+/b== "
+    ).forEach { (body, token) ->
+        test("getPipelineWorkflows preserves pagination for $body") {
+            MockWebServer().use { server ->
+                server.enqueue(MockResponse(body = body))
+                server.start()
+                val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
+
+                val page = client.getPipelineWorkflows("pipeline-id").blockingSingle()
+                assertEquals(0, page.items.size)
+                assertEquals(token, page.nextPageToken)
+            }
+        }
+    }
+
     test("getPipelineWorkflows decodes workflows with and without automatic rerun metadata") {
         MockWebServer().use { server ->
             server.start()

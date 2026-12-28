@@ -1,5 +1,6 @@
 package com.github.unhappychoice.circleci
 
+import io.reactivex.rxjava3.disposables.Disposable
 import io.reactivex.rxjava3.disposables.SerialDisposable
 import io.reactivex.rxjava3.schedulers.Schedulers
 import okhttp3.Call
@@ -100,6 +101,7 @@ internal class AsyncCallQueue(private val maxPendingCalls: Int, dispatcher: Disp
         private val requestHost = call.request().url.host
         @Volatile
         private var canceled = false
+        private var transportCancellationRequested = false
         private var pendingStart: PendingStart? = null
 
         override fun isExecuted(): Boolean = executed.get()
@@ -119,8 +121,11 @@ internal class AsyncCallQueue(private val maxPendingCalls: Int, dispatcher: Disp
                     notifyCanceled(responseCallback)
                     return
                 }
+                val pending = pendingAdmission.get()
                 val start: PendingStart = { cancellationsAtStart ->
+                    pending?.replace(null)
                     pendingStart = null
+                    if (pending?.isDisposed == true) canceled = true
                     if (shouldSkip(cancellationsAtStart)) {
                         notifyCanceled(responseCallback)
                     } else {
@@ -130,21 +135,31 @@ internal class AsyncCallQueue(private val maxPendingCalls: Int, dispatcher: Disp
                 pendingStart = start
                 // Consider the new call alongside older eligible calls before charging it a pending slot.
                 enqueuePending(requestHost, start, cancellations)
-                if (pendingCount <= maxPendingCalls) return
+                if (pendingCount <= maxPendingCalls) {
+                    if (pendingStart != null) pending?.set(Disposable.fromAction {
+                        withAdmission(::withdrawPending)
+                    })
+                    return
+                }
                 removePending(requestHost, start)
                 pendingStart = null
             }
             responseCallback.onFailure(this, AsyncCallOverloadException(maxPendingCalls))
         }
 
+        // Free the queue slot immediately. Retrofit and transport cancellation stay on the disposal pool.
+        private fun withdrawPending(cancellations: Cancellations) {
+            val start = pendingStart ?: return
+            canceled = true
+            removePending(requestHost, start)
+            start(cancellations)
+        }
+
         override fun cancel() {
             withAdmission { cancellations ->
-                if (canceled) return
+                if (transportCancellationRequested) return
                 markCanceled(cancellations)
-                pendingStart?.let { start ->
-                    removePending(requestHost, start)
-                    start(cancellations)
-                }
+                withdrawPending(cancellations)
             }
         }
 
@@ -160,6 +175,7 @@ internal class AsyncCallQueue(private val maxPendingCalls: Int, dispatcher: Disp
 
         private fun markCanceled(cancellations: Cancellations) {
             canceled = true
+            transportCancellationRequested = true
             cancellations.add(this)
         }
 
