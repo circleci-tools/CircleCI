@@ -145,32 +145,38 @@ object AsyncRequestEncodingSpec : Spek({
         }
     }
 
-    test("the async V2 transport stops before the next interceptor when encoding cancels the call") {
-        lateinit var call: Call
-        val body = object : RequestBody() {
-            override fun contentType() = "application/json".toMediaType()
+    // With the queue's tag, encoding can finish between call.cancel() and pendingLookup.dispose().
+    listOf("direct" to null, "tagged" to SerialDisposable()).forEach { (kind, pendingLookup) ->
+        test("the async V2 transport stops before the next interceptor when encoding cancels a $kind call") {
+            lateinit var call: Call
+            val body = object : RequestBody() {
+                override fun contentType() = "application/json".toMediaType()
 
-            override fun writeTo(sink: BufferedSink) {
-                sink.writeUtf8("{}")
-                call.cancel()
+                override fun writeTo(sink: BufferedSink) {
+                    sink.writeUtf8("{}")
+                    call.cancel()
+                }
             }
-        }
-        val transport = OkHttpClient.Builder()
-            .addInterceptor { error("A canceled call must not proceed after encoding") }
-            .build()
-        MockWebServer().use { server ->
-            server.start()
-            val api = CircleCIAPIClient.async("test-token", server.url("/api/").toString(), transport)
-            // Keep the encoding task independent so the post-encoding cancellation check runs.
-            val request = Request.Builder().url(server.url("/api/v2/pipeline/continue"))
-                .tag(SerialDisposable::class.java, SerialDisposable())
-                .post(body)
+            val transport = OkHttpClient.Builder()
+                .addInterceptor { error("A canceled call must not proceed after encoding") }
                 .build()
-            call = api.okHttpV2.newCall(request)
+            MockWebServer().use { server ->
+                server.start()
+                val api = CircleCIAPIClient.async("test-token", server.url("/api/").toString(), transport)
+                val request = Request.Builder().url(server.url("/api/v2/pipeline/continue"))
+                    .tag(SerialDisposable::class.java, pendingLookup)
+                    .post(body)
+                    .build()
+                call = api.okHttpV2.newCall(request)
 
-            val error = assertThrowsExactly(IOException::class.java) { call.execute().close() }
-            assertEquals("Canceled", error.message)
-            assertEquals(0, server.requestCount)
+                val error = if (pendingLookup == null) {
+                    assertThrows(IOException::class.java) { call.execute().close() }
+                } else {
+                    assertThrowsExactly(IOException::class.java) { call.execute().close() }
+                }
+                assertEquals("Canceled", error.message)
+                assertEquals(0, server.requestCount)
+            }
         }
     }
 
