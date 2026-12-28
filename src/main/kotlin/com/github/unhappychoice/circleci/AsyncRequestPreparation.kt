@@ -32,9 +32,9 @@ internal class AsyncRequestPreparation(
     val cancellation = SerialDisposable()
     // Retrofit may report the interrupt before asynchronous call cancellation acquires its lock.
     val request = source.onErrorComplete { it is InterruptedException && cancellation.isDisposed }
-      .unsubscribeOn(Schedulers.io())
+    val result = asyncDisposals.bind(request).singleElement()
     notifications.reserve { scheduler ->
-      ready(cancellation).andThen(scheduleResult(request.singleElement(), scheduler))
+      ready(cancellation).andThen(scheduleResult(result, scheduler))
     }.toObservable().doOnDispose(cancellation::dispose)
   }
 
