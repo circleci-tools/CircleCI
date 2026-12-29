@@ -22,10 +22,12 @@ object TriggerParametersSpec : Spek({
         Pipeline::class.java to "trigger_parameters"
     )
 
+    fun parametersJson(model: Class<*>, fields: String) =
+        if (model == Pipeline::class.java) requiredPipelineJson("$fields,") else "{$fields}"
+
     nullableModels.forEach { (model, field) ->
         test("${model.simpleName} preserves explicit nulls and omits absent fields") {
-            val number = if (model == Pipeline::class.java) """"number":1,""" else ""
-            val json = """{${number}"$field":{"marker":null,"deploy":{"region":null}}}"""
+            val json = parametersJson(model, """"$field":{"marker":null,"deploy":{"region":null}}""")
             val decoded = gson.fromJson(json, model)
             assertEquals(JsonParser.parseString(json), JsonParser.parseString(gson.toJson(decoded)))
         }
@@ -39,7 +41,7 @@ object TriggerParametersSpec : Spek({
         val duplicate = """{"replicas":2,"replicas":3}"""
         mapOf("an object" to duplicate, "an array" to "[$duplicate]").forEach { (location, value) ->
             test("${model.simpleName} rejects duplicate keys in $location") {
-                val json = """{"$field":{"deploy":$value}}"""
+                val json = parametersJson(model, """"$field":{"deploy":$value}""")
                 val error = assertThrows(JsonSyntaxException::class.java) { gson.fromJson(json, model) }
                 assertEquals("duplicate key", error.message)
             }
@@ -55,7 +57,7 @@ object TriggerParametersSpec : Spek({
 
         test("${model.simpleName} allows replacing null and preserves nested number precision") {
             val numbers = """"marker":9007199254740993,"threshold":0.1234567890123456789"""
-            val json = """{"$field":{"deploy":[{"marker":null,$numbers}]}}"""
+            val json = parametersJson(model, """"$field":{"deploy":[{"marker":null,$numbers}]}""")
             val decoded = gson.fromJson(json, model)
             val parameters = gson.toJsonTree(decoded).asJsonObject.get(field)
             assertEquals("""{"deploy":[{$numbers}]}""", parameters.toString())
