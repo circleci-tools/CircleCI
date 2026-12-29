@@ -656,10 +656,36 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         }
     }
 
-    test("decodes the authenticated user with a null avatar URL") {
+    listOf("/me", "/user/user-id").forEach { path ->
         val response = """{"id":"user-id","login":"test-login","name":"Test User","avatar_url":null}"""
-        withResponse(response, "GET", "/me") { client ->
-            client.getMe().test().assertResult(User("user-id", "test-login", "Test User", null))
+        fun CircleCIAPIClientV2.fetchUser() = if (path == "/me") getMe() else getUser("user-id")
+
+        test("decodes a user with a null avatar URL from $path") {
+            withResponse(response, "GET", path) { client ->
+                client.fetchUser().test().assertResult(User("user-id", "test-login", "Test User", null))
+            }
+        }
+
+        test("rejects a null user from $path") {
+            withResponse("null", "GET", path) { client ->
+                client.fetchUser().test().assertNoValues().assertNotComplete().assertError {
+                    it is JsonSyntaxException && it.message == "Expected a user object"
+                }
+            }
+        }
+
+        listOf("id", "login", "name").forEach { field ->
+            listOf(null, "null", "42", "false", "[]", "{}").forEach { value ->
+                test("rejects $field set to ${value ?: "missing"} from $path") {
+                    val user = JsonParser.parseString(response).asJsonObject
+                    if (value == null) user.remove(field) else user.add(field, JsonParser.parseString(value))
+                    withResponse(user.toString(), "GET", path) { client ->
+                        client.fetchUser().test().assertNoValues().assertNotComplete().assertError {
+                            it is JsonSyntaxException && it.message == "Expected a string $field in user"
+                        }
+                    }
+                }
+            }
         }
     }
 

@@ -130,7 +130,7 @@ object AuthenticatedTransportSpec : Spek({
         MockWebServer().use { origin ->
             origin.useHttps(serverTls.sslSocketFactory())
             origin.start()
-            origin.enqueue(MockResponse(body = """{"login":"test-user"}"""))
+            origin.enqueue(MockResponse(body = """{"id":"user-id","login":"test-user","name":"Test User"}"""))
             origin.enqueue(MockResponse(body = """{"data":{"id":"run-id","attributes":{"phase":"queued","created_at":"2026-11-30T00:00:00Z","number":1}}}"""))
             val client = CircleCIAPIClient("test-token", origin.url("/api/").toString(), OkHttpClient().withTestTls())
 
@@ -228,7 +228,7 @@ object AuthenticatedTransportSpec : Spek({
             origin.start()
             origin.enqueue(MockResponse(code = 302, headers = headersOf("Location", "/new-me")))
             val compressed = Buffer()
-            GzipSink(compressed).buffer().use { it.writeUtf8("""{"login":"test-user"}""") }
+            GzipSink(compressed).buffer().use { it.writeUtf8("""{"id":"user-id","login":"test-user","name":"Test User"}""") }
             origin.enqueue(MockResponse.Builder().addHeader("Content-Encoding", "gzip").body(compressed).build())
 
             val service = api.retrofitV2(origin.url("/").toString()).newBuilder()
