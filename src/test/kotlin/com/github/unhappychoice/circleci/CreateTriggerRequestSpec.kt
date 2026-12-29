@@ -12,6 +12,16 @@ object CreateTriggerRequestSpec : Spek({
     val schedule = EventSource.Schedule(attributionActor = "current")
 
     val gson = Gson()
+    test("decoding validates the schedule actor even without an event source") {
+        assertThrows(IllegalArgumentException::class.java) {
+            gson.fromJson("""{"attribution_actor":"unknown"}""", EventSource.Schedule::class.java)
+        }
+        listOf(null, "current", "system").forEach { actor ->
+            val settings = EventSource.Schedule(attributionActor = actor)
+            assertEquals(settings, gson.fromJson(gson.toJson(settings), EventSource.Schedule::class.java))
+        }
+    }
+
     listOf(
         """{}""",
         """{"provider":"github"}""",
