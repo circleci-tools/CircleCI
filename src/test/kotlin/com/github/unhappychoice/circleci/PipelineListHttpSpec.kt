@@ -1,13 +1,17 @@
 package com.github.unhappychoice.circleci
 
+import com.github.unhappychoice.circleci.v2.response.Pipeline
 import com.github.unhappychoice.circleci.v2.response.PipelineListResponse
 import com.google.gson.Gson
+import com.google.gson.GsonBuilder
+import com.google.gson.JsonDeserializer
 import com.google.gson.JsonParser
 import com.google.gson.JsonSyntaxException
 import io.reactivex.rxjava3.core.Observable
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.spekframework.spek2.Spek
 
 object PipelineListHttpSpec : Spek({
@@ -22,6 +26,16 @@ object PipelineListHttpSpec : Spek({
         val page = PipelineListResponse(emptyList(), "next")
         val expected = JsonParser.parseString("""{"items":[],"next_page_token":"next"}""")
         assertEquals(expected, Gson().toJsonTree(page))
+    }
+
+    test("rejects a null item returned by a custom pipeline deserializer") {
+        val gson = GsonBuilder()
+            .registerTypeAdapter(Pipeline::class.java, JsonDeserializer<Pipeline> { _, _, _ -> null })
+            .create()
+
+        assertThrows(JsonSyntaxException::class.java) {
+            gson.fromJson("""{"items":[{}]}""", PipelineListResponse::class.java)
+        }
     }
 
     listings.forEach { (name, list) ->

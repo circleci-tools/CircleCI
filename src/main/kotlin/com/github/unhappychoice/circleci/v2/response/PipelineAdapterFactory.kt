@@ -43,17 +43,17 @@ private class PipelineFields(
 ) {
     fun toPipeline() = Pipeline(
         id = id?.takeIf(String::isNotBlank) ?: throw JsonSyntaxException("Expected a non-blank pipeline id"),
-        errors = errors ?: missing("errors"),
-        projectSlug = projectSlug ?: missing("project_slug"),
+        errors = errors ?: throw missingField("errors"),
+        projectSlug = projectSlug ?: throw missingField("project_slug"),
         updatedAt = updatedAt,
-        number = number ?: missing("number"),
+        number = number ?: throw missingField("number"),
         triggerParameters = triggerParameters,
-        state = state ?: missing("state"),
-        createdAt = createdAt ?: missing("created_at"),
-        trigger = trigger ?: missing("trigger"),
+        state = state ?: throw missingField("state"),
+        createdAt = createdAt ?: throw missingField("created_at"),
+        trigger = trigger ?: throw missingField("trigger"),
         vcs = vcs,
         warnings = warnings
     )
 
-    private fun missing(field: String): Nothing = throw JsonSyntaxException("Expected $field in pipeline")
+    private fun missingField(field: String) = JsonSyntaxException("Expected $field in pipeline")
 }

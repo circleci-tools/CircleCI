@@ -54,6 +54,7 @@ internal fun requiredPipelineJson(extraFields: String = "") = """
 """.trimIndent()
 
 private fun invalidPipelines() = buildMap {
+    put("a null record", "null")
     put("an empty object", "{}")
     val record = JsonParser.parseString(requiredPipelineJson()).asJsonObject
     record.keySet().forEach { field ->
