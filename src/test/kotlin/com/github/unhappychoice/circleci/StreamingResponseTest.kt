@@ -3,6 +3,7 @@ package com.github.unhappychoice.circleci
 import com.github.unhappychoice.circleci.v2.response.ContextEnvironmentVariableUpdateResult
 import com.github.unhappychoice.circleci.v2.response.EnvironmentVariableListResponse
 import com.github.unhappychoice.circleci.v2.response.PipelineRunResult
+import com.github.unhappychoice.circleci.v2.response.TestsResponse
 import com.google.gson.Gson
 
 // Run in a separate JVM with a heap too small for a million Gson number nodes.
@@ -28,4 +29,16 @@ fun main() {
         EnvironmentVariableListResponse::class.java
     )
     check(listing.items.single().variable == "VAR")
+
+    val tests = gson.fromJson(
+        """
+            {"items":[{
+              "name":"example",$unused,"source":"junit","run_time":1.25,"file":"Example.kt",
+              "result":"failed","classname":"Example","message":"failure"
+            }],"next_page_token":"next"}
+        """,
+        TestsResponse::class.java
+    )
+    check(tests.items.single() == TestsResponse.Test("failure", "junit", 1.25, "Example.kt", "failed", "example", "Example"))
+    check(tests.nextPageToken == "next")
 }

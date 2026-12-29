@@ -1,5 +1,8 @@
 package com.github.unhappychoice.circleci
 
+import com.github.unhappychoice.circleci.v2.response.TestsResponse
+import com.google.gson.Gson
+import com.google.gson.GsonBuilder
 import com.google.gson.JsonNull
 import com.google.gson.JsonObject
 import com.google.gson.JsonSyntaxException
@@ -170,6 +173,15 @@ object JobResultPaginationHttpSpec : Spek({
 
     test("rejects a non-object test entry before emitting any tests from the page") {
         assertRejectedTest("null")
+    }
+
+    test("serializes job test fields using Gson's null handling") {
+        val entry = TestsResponse.Test(null, "junit", 0.0, "ExampleTest.kt", "success", "first", "ExampleTest")
+        val expected = testEntry("first")
+        assertEquals(expected, Gson().toJsonTree(entry))
+
+        expected.add("message", JsonNull.INSTANCE)
+        assertEquals(expected, GsonBuilder().serializeNulls().create().toJsonTree(entry))
     }
 
     test("rejects a quoted runtime before emitting any tests from the page") {
