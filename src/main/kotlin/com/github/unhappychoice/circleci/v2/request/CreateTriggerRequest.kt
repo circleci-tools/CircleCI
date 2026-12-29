@@ -75,7 +75,7 @@ data class CreateTriggerRequest(
                 else -> throw IllegalArgumentException("Unsupported trigger provider")
             }
             if (provider == "schedule") {
-                requireNotNull(schedule) { "Specify schedule settings for schedule triggers" }.requireValidSchedule()
+                require(schedule != null) { "Specify schedule settings for schedule triggers" }
             }
         }
 
@@ -93,10 +93,6 @@ data class CreateTriggerRequest(
             val attributionActor: String? = null
         ) {
             init {
-                requireValidSchedule()
-            }
-
-            internal fun requireValidSchedule() {
                 require(attributionActor == null || attributionActor == "current" || attributionActor == "system") {
                     "Unsupported attribution_actor"
                 }
