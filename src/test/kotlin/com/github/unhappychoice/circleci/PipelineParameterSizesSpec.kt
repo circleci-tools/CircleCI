@@ -1,10 +1,12 @@
 package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v2.request.ContinuePipelineRequest
+import com.github.unhappychoice.circleci.v2.request.SizeLimitedPipelineParametersAdapterFactory
 import com.github.unhappychoice.circleci.v2.request.TriggerNewPipelineRequest
 import com.github.unhappychoice.circleci.v2.request.TriggerPipelineRunRequest
 import com.google.gson.Gson
 import com.google.gson.JsonParser
+import com.google.gson.reflect.TypeToken
 import com.google.gson.stream.JsonWriter
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -19,6 +21,12 @@ object PipelineParameterSizesSpec : Spek({
         assertNull(TriggerNewPipelineRequest().parameters)
         assertNull(ContinuePipelineRequest("key", "version: 2.1").parameters)
         assertNull(TriggerPipelineRunRequest().parameters)
+    }
+
+    test("the size-limited parameters adapter writes null without Gson's null-safe wrapper") {
+        val type = object : TypeToken<Map<String, Any>?>() {}
+        val adapter = SizeLimitedPipelineParametersAdapterFactory().create(Gson(), type)
+        assertEquals("null", adapter.toJson(null))
     }
 
     test("continuation validates decoded parameters before serialization") {
