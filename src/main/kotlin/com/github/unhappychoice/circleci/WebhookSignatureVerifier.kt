@@ -16,8 +16,9 @@ private val v1Digest = Regex("[0-9a-fA-F]{64}")
  * [payload] bytes keyed by [signingSecret], and compares it, in constant time, against the `v1`
  * entry of the `circleci-signature` header
  * (https://circleci.com/docs/outbound-webhooks/#verifying-the-signature).
- * Returns false if [signingSecret] is empty or if the header is null, blank, malformed,
- * or missing a `v1` entry.
+ * [signatureHeader] must contain exactly one `v1` entry with 64 hexadecimal digits (either case).
+ * Returns `false` if [signingSecret] is empty, the header is null or blank, or any entry is
+ * malformed, even when another entry contains a matching signature.
  * [payload] must be the exact bytes CircleCI sent; re-encoding a parsed body can shift the digest.
  * A valid signature authenticates the body on every delivery. The receiver handles replay
  * protection by using the verified payload's top-level `id` as a durable idempotency key
