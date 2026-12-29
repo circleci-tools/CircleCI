@@ -1520,20 +1520,60 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         }
     }
 
-    test("serializes only dates when shared organization IDs are omitted and decodes the created job") {
-        val start = "2025-01-01T00:00:00Z"
-        val end = "2025-02-01T00:00:00Z"
-        val response = """
-            {
-              "usage_export_job_id": "$usageExportId",
-              "state": "created",
-              "start": "$start",
-              "end": "$end",
-              "download_urls": []
+    val usageExportRequest = CreateUsageExportRequest("2025-01-01T00:00:00Z", "2025-02-01T00:00:00Z")
+    val createdUsageExport = """
+        {
+          "usage_export_job_id": "$usageExportId",
+          "state": "created",
+          "start": "${usageExportRequest.startDate}",
+          "end": "${usageExportRequest.endDate}",
+          "download_urls": []
+        }
+    """.trimIndent()
+
+    fun assertInvalidUsageExport(response: String, field: String) {
+        withResponse(response, "POST", usageExportPath, status = 201) { client ->
+            val error = assertThrows(JsonParseException::class.java) {
+                client.createUsageExport("org-id", usageExportRequest).blockingSingle()
             }
-        """.trimIndent()
-        val body = withResponse(response, "POST", usageExportPath, status = 201) { client ->
-            val job = client.createUsageExport("org-id", CreateUsageExportRequest(start, end)).blockingSingle()
+            assertTrue(error.message.orEmpty().contains(field))
+        }
+        if (field == "start" || field == "end") return
+        withResponse(response, "GET", "$usageExportPath/$usageExportId") { client ->
+            val error = assertThrows(JsonParseException::class.java) {
+                client.getUsageExport("org-id", usageExportId).blockingSingle()
+            }
+            assertTrue(error.message.orEmpty().contains(field))
+        }
+    }
+
+    listOf("usage_export_job_id", "state", "download_urls", "start", "end").forEach { field ->
+        test("rejects usage export responses without $field") {
+            val response = JsonParser.parseString(createdUsageExport).asJsonObject
+            response.remove(field)
+            assertInvalidUsageExport(response.toString(), field)
+        }
+
+        test("rejects usage export responses with a null $field") {
+            val response = JsonParser.parseString(createdUsageExport).asJsonObject
+            response.add(field, JsonNull.INSTANCE)
+            assertInvalidUsageExport(response.toString(), field)
+        }
+    }
+
+    test("identifies the null download URL by index in usage export responses") {
+        val response = JsonParser.parseString(createdUsageExport).asJsonObject
+        response.getAsJsonArray("download_urls").apply {
+            add("https://example.com/report")
+            add(JsonNull.INSTANCE)
+        }
+        assertInvalidUsageExport(response.toString(), "download_urls[1]")
+    }
+
+    test("serializes only dates when shared organization IDs are omitted and decodes the created job") {
+        val (start, end) = usageExportRequest
+        val body = withResponse(createdUsageExport, "POST", usageExportPath, status = 201) { client ->
+            val job = client.createUsageExport("org-id", usageExportRequest).blockingSingle()
             assertEquals(usageExportId, job.id)
             assertEquals("created", job.state)
             assertEquals(start, job.start)
