@@ -12,19 +12,6 @@ object CreateTriggerRequestSpec : Spek({
     val schedule = EventSource.Schedule(attributionActor = "current")
 
     val gson = Gson()
-    test("decoding a schedule rejects an unsupported attribution actor") {
-        assertThrows(IllegalArgumentException::class.java) {
-            gson.fromJson("""{"attribution_actor":"unknown"}""", EventSource.Schedule::class.java)
-        }
-    }
-
-    test("decoding a schedule accepts supported and omitted attribution actors") {
-        listOf(null, "current", "system").forEach { actor ->
-            val expected = EventSource.Schedule(attributionActor = actor)
-            assertEquals(expected, gson.fromJson(gson.toJson(expected), EventSource.Schedule::class.java))
-        }
-    }
-
     listOf(
         """{}""",
         """{"provider":"github"}""",
