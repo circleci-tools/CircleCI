@@ -180,6 +180,15 @@ object CircleCIAPIClientV2HttpSpec : Spek({
                 }
             }
 
+            test("rejects a numeric $field in a checkout key list") {
+                val key = JsonParser.parseString(response).asJsonObject.apply { addProperty(field, 1) }
+                withResponse("""{"items":[$response,$key]}""", "GET", collection) { client ->
+                    client.getProjectCheckoutKeys(projectSlug).test().assertNoValues().assertError {
+                        it is JsonSyntaxException && it.message.orEmpty().contains(field)
+                    }
+                }
+            }
+
             test("rejects a null $field on creation") {
                 val key = JsonParser.parseString(response).asJsonObject.apply { add(field, JsonNull.INSTANCE) }
                 withResponse(key.toString(), "POST", collection, 201) { client ->
@@ -192,8 +201,7 @@ object CircleCIAPIClientV2HttpSpec : Spek({
 
         mapOf(
             "a null entry" to "null",
-            "a string preferred value" to response.replace("true", "\"false\""),
-            "a numeric preferred value" to response.replace("true", "1")
+            "a string preferred value" to response.replace("true", "\"false\"")
         ).forEach { (description, entry) ->
             test("rejects $description in a checkout key list") {
                 withResponse("""{"items":[$response,$entry]}""", "GET", collection) { client ->
