@@ -28,13 +28,27 @@ internal class WorkflowListAdapterFactory : TypeAdapterFactory {
                 val page = delegate.read(reader)
                 if (page !is WorkflowListResponse) throw JsonSyntaxException("Expected a workflow listing object")
                 val items: List<Workflow?>? = page.items
-                if (items == null || null in items) {
-                    throw JsonSyntaxException("Expected an items array of non-null workflows")
-                }
+                if (items == null) throw JsonSyntaxException("Expected a workflow items array")
+                items.forEachIndexed(::validateWorkflow)
                 return page
             }
 
             override fun write(writer: JsonWriter, value: T) = delegate.write(writer, value)
         }
+    }
+
+    private fun validateWorkflow(index: Int, workflow: Workflow?) {
+        if (workflow == null) throw JsonSyntaxException("Expected a workflow at items[$index]")
+        fun requireField(field: String, value: String?, nonblank: Boolean = false) {
+            if (value == null || (nonblank && value.isBlank())) {
+                throw JsonSyntaxException("Invalid or missing items[$index].$field")
+            }
+        }
+        requireField("id", workflow.id, nonblank = true)
+        requireField("status", workflow.status, nonblank = true)
+        requireField("name", workflow.name)
+        requireField("project_slug", workflow.projectSlug)
+        requireField("created_at", workflow.createdAt)
+        requireField("started_by", workflow.startedBy)
     }
 }

@@ -1,5 +1,6 @@
 package com.github.unhappychoice.circleci
 
+import com.google.gson.JsonParser
 import com.google.gson.JsonSyntaxException
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -147,6 +148,27 @@ object WorkflowHttpSpec : Spek({
         }
     }
 
+    listOf("id", "status", "name", "project_slug", "created_at", "started_by").forEach { field ->
+        val invalidValues = mutableMapOf("missing" to null, "null" to "null")
+        if (field == "id" || field == "status") {
+            invalidValues["empty"] = "\"\""
+            invalidValues["blank"] = "\" \\t\""
+        }
+        invalidValues.forEach { (description, value) ->
+            test("getPipelineWorkflows rejects a $description $field in a later workflow") {
+                MockWebServer().use { server ->
+                    val invalid = JsonParser.parseString(workflowJson("second")).asJsonObject
+                    if (value == null) invalid.remove(field) else invalid.add(field, JsonParser.parseString(value))
+                    server.enqueue(MockResponse(body = """{"items":[${workflowJson("first")},$invalid]}"""))
+                    server.start()
+                    val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
+
+                    client.getPipelineWorkflows("pipeline-id").test().assertFailure(JsonSyntaxException::class.java)
+                }
+            }
+        }
+    }
+
     mapOf(
         """{"items":[]}""" to null,
         """{"items":[],"next_page_token":null}""" to null,
@@ -170,13 +192,14 @@ object WorkflowHttpSpec : Spek({
             server.start()
             val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
             val rerunJson = workflowJson("rerun", includeRerunMetadata = true)
-            val originalJson = workflowJson("original")
+            val originalJson = workflowJson("original", statusJson = "\"future_status\"")
             server.enqueue(MockResponse(body = """{"items":[$rerunJson,$originalJson],"next_page_token":null}"""))
 
             val workflows = client.getPipelineWorkflows("pipeline-id").blockingSingle().items
             assertEquals(listOf("rerun", "original"), workflows.map { it.id })
             assertEquals(1L, workflows[0].autoRerunNumber)
             assertEquals(5L, workflows[0].maxAutoReruns)
+            assertEquals("future_status", workflows[1].status)
             assertNull(workflows[1].autoRerunNumber)
             assertNull(workflows[1].maxAutoReruns)
             assertEquals("/api/v2/pipeline/pipeline-id/workflow", server.takeRequest().target)
