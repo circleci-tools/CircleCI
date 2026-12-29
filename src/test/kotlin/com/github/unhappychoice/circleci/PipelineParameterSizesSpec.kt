@@ -4,10 +4,15 @@ import com.github.unhappychoice.circleci.v2.request.ContinuePipelineRequest
 import com.github.unhappychoice.circleci.v2.request.TriggerNewPipelineRequest
 import com.github.unhappychoice.circleci.v2.request.TriggerPipelineRunRequest
 import com.google.gson.Gson
+import com.google.gson.JsonParser
+import com.google.gson.stream.JsonWriter
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.spekframework.spek2.Spek
+import java.io.StringWriter
+import java.util.concurrent.ConcurrentHashMap
 
 object PipelineParameterSizesSpec : Spek({
     test("pipeline requests allow omitted parameters") {
@@ -44,6 +49,26 @@ object PipelineParameterSizesSpec : Spek({
             val request = create(parameters)
             parameters["key"] = "x".repeat(513)
             assertThrows(IllegalArgumentException::class.java) { Gson().toJson(request) }
+        }
+
+        test("$name writes the validated parameters even if the caller replaces a value during encoding") {
+            val parameters = ConcurrentHashMap(mapOf("branch" to "main"))
+            val request = create(parameters)
+            val output = StringWriter()
+            val writer = object : JsonWriter(output) {
+                private var objects = 0
+
+                override fun beginObject(): JsonWriter {
+                    // The parameters object starts after validation and before Gson iterates its entries.
+                    if (++objects == 2) parameters["branch"] = "x".repeat(513)
+                    return super.beginObject()
+                }
+            }
+
+            Gson().toJson(request, request.javaClass, writer)
+            assertEquals(513, parameters.getValue("branch").length)
+            val encoded = JsonParser.parseString(output.toString()).asJsonObject.getAsJsonObject("parameters")
+            assertEquals("main", encoded.get("branch").asString)
         }
 
         val oversized = mapOf(

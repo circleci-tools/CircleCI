@@ -27,9 +27,10 @@ internal class SizeLimitedScalarPipelineParametersAdapterFactory : TypeAdapterFa
 private fun <T> TypeAdapter<T>.validateOnWrite(): TypeAdapter<T> = object : TypeAdapter<T>() {
     override fun read(reader: JsonReader): T = this@validateOnWrite.read(reader)
 
+    @Suppress("UNCHECKED_CAST")
     override fun write(writer: JsonWriter, value: T) {
-        @Suppress("UNCHECKED_CAST")
-        requirePipelineParameterSizes(value as Map<String, Any>?)
-        this@validateOnWrite.write(writer, value)
+        val snapshot = (value as Map<String, Any>?)?.let(::LinkedHashMap)
+        requirePipelineParameterSizes(snapshot)
+        this@validateOnWrite.write(writer, snapshot as T)
     }
 }
