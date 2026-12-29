@@ -5,6 +5,7 @@ import com.github.unhappychoice.circleci.redactedToString
 import com.google.gson.annotations.JsonAdapter
 import com.google.gson.annotations.SerializedName
 
+@JsonAdapter(PipelineAdapterFactory::class, nullSafe = false)
 data class Pipeline(
     val id: String,
     val errors: List<PipelineError>,
