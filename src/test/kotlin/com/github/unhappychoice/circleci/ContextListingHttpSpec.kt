@@ -1,5 +1,6 @@
 package com.github.unhappychoice.circleci
 
+import com.google.gson.JsonSyntaxException
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -37,6 +38,39 @@ object ContextListingHttpSpec : Spek({
             assertEquals("$firstTarget&page-token=page%20%2B%20token", server.takeRequest(1, SECONDS)?.target)
             assertEquals(emptyList<Nothing>(), lastPage.items)
             assertNull(lastPage.nextPageToken)
+        }
+    }
+
+    test("accepts an empty context page without a continuation token") {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse(body = """{"items":[]}"""))
+
+            val page = server.contextListingClient().listContexts("org-id", null, "organization").blockingSingle()
+
+            assertEquals(emptyList<Nothing>(), page.items)
+            assertNull(page.nextPageToken)
+        }
+    }
+
+    mapOf(
+        "a null page" to "null",
+        "missing items" to "{}",
+        "null items" to """{"items":null}""",
+        "non-array items" to """{"items":{}}""",
+        "a null context" to """{"items":[null]}""",
+        "a non-object context" to """{"items":[42]}""",
+        "a boolean token" to """{"items":[],"next_page_token":false}""",
+        "a numeric token" to """{"items":[],"next_page_token":123}"""
+    ).forEach { (variant, body) ->
+        test("rejects $variant when listing contexts") {
+            MockWebServer().use { server ->
+                server.start()
+                server.enqueue(MockResponse(body = body))
+
+                server.contextListingClient().listContexts("org-id", null, "organization").test()
+                    .assertFailure(JsonSyntaxException::class.java)
+            }
         }
     }
 
