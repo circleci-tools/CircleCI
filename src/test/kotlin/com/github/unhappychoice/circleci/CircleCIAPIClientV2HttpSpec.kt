@@ -2,6 +2,7 @@ package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v2.request.AddEnvironmentVariableRequest
 import com.github.unhappychoice.circleci.v2.request.ContinuePipelineRequest
+import com.github.unhappychoice.circleci.v2.request.CreateCheckoutKeyRequest
 import com.github.unhappychoice.circleci.v2.request.CreateContextRestrictionRequest
 import com.github.unhappychoice.circleci.v2.request.CreateOrganizationRequest
 import com.github.unhappychoice.circleci.v2.request.CreatePipelineDefinitionRequest
@@ -151,16 +152,67 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         }
     }
 
-    group("project checkout keys by fingerprint") {
+    group("project checkout keys") {
         val projectSlug = "gh/my-org/my-repo"
         val fingerprint = "SHA256:abc/def+ghi"
-        val path = "/project/gh%2Fmy-org%2Fmy-repo/checkout-key/SHA256:abc%2Fdef+ghi"
+        val collection = "/project/gh%2Fmy-org%2Fmy-repo/checkout-key"
+        val path = "$collection/SHA256:abc%2Fdef+ghi"
+        val response = """
+            {"public-key":"ssh-rsa example","type":"deploy-key","fingerprint":"$fingerprint",
+             "preferred":true,"created-at":"2025-01-02T03:04:05Z"}
+        """.trimIndent()
+        val request = CreateCheckoutKeyRequest("deploy-key")
+
+        test("decodes an explicitly non-preferred key on creation") {
+            val key = JsonParser.parseString(response).asJsonObject.apply { addProperty("preferred", false) }
+            withResponse(key.toString(), "POST", collection, 201) { client ->
+                assertFalse(client.createProjectCheckoutKey(projectSlug, request).blockingSingle().preferred)
+            }
+        }
+
+        listOf("public-key", "type", "fingerprint", "preferred", "created-at").forEach { field ->
+            test("rejects a missing $field on lookup") {
+                val key = JsonParser.parseString(response).asJsonObject.apply { remove(field) }
+                withResponse(key.toString(), "GET", path) { client ->
+                    client.getProjectCheckoutKey(projectSlug, fingerprint).test().assertNoValues().assertError {
+                        it is JsonSyntaxException && it.message.orEmpty().contains(field)
+                    }
+                }
+            }
+
+            test("rejects a numeric $field in a checkout key list") {
+                val key = JsonParser.parseString(response).asJsonObject.apply { addProperty(field, 1) }
+                withResponse("""{"items":[$response,$key]}""", "GET", collection) { client ->
+                    client.getProjectCheckoutKeys(projectSlug).test().assertNoValues().assertError {
+                        it is JsonSyntaxException && it.message.orEmpty().contains(field)
+                    }
+                }
+            }
+
+            test("rejects a null $field on creation") {
+                val key = JsonParser.parseString(response).asJsonObject.apply { add(field, JsonNull.INSTANCE) }
+                withResponse(key.toString(), "POST", collection, 201) { client ->
+                    client.createProjectCheckoutKey(projectSlug, request).test().assertNoValues().assertError {
+                        it is JsonSyntaxException && it.message.orEmpty().contains(field)
+                    }
+                }
+            }
+        }
+
+        mapOf(
+            "a null entry" to "null",
+            "a string preferred value" to response.replace("true", "\"false\"")
+        ).forEach { (description, entry) ->
+            test("rejects $description in a checkout key list") {
+                withResponse("""{"items":[$response,$entry]}""", "GET", collection) { client ->
+                    client.getProjectCheckoutKeys(projectSlug).test().assertNoValues().assertError {
+                        it is JsonSyntaxException && it.message.orEmpty().contains("checkout key")
+                    }
+                }
+            }
+        }
 
         test("fetches a checkout key with the fingerprint in a single path segment") {
-            val response = """
-                {"public-key":"ssh-rsa example","type":"deploy-key","fingerprint":"$fingerprint",
-                 "preferred":true,"created-at":"2025-01-02T03:04:05Z"}
-            """.trimIndent()
             withResponse(response, "GET", path) { client ->
                 client.getProjectCheckoutKey(projectSlug, fingerprint).test().assertResult(
                     CheckoutKey("ssh-rsa example", "deploy-key", fingerprint, true, OffsetDateTime.parse("2025-01-02T03:04:05Z"))
