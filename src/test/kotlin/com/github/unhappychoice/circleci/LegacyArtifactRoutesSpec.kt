@@ -1,6 +1,7 @@
 package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v1.response.Artifact
+import com.google.gson.JsonSyntaxException
 import io.reactivex.rxjava3.core.Observable
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -34,6 +35,25 @@ object LegacyArtifactRoutesSpec : Spek({
       assertEquals(path, request.target)
     }
   }
+
+  fun checkMalformedArtifacts(endpoint: String, getArtifacts: (CircleCIAPIClient) -> Observable<List<Artifact>>) {
+    test("$endpoint rejects an invalid second node index without emitting a partial list") {
+      val first = """{"node_index":0,"path":"log","pretty_path":"log","url":"https://example.com/log"}"""
+      val second = """{"node_index":"invalid","path":"report","pretty_path":"report","url":"https://example.com/report"}"""
+      MockWebServer().use { server ->
+        server.start()
+        server.enqueue(MockResponse(body = "[$first,$second]"))
+        val client = CircleCIAPIClient("test-token", server.url("/api/").toString())
+
+        getArtifacts(client).test().assertFailure(JsonSyntaxException::class.java)
+      }
+    }
+  }
+
+  checkMalformedArtifacts("V1 getArtifacts") { it.client().getArtifacts("owner", "repo", 42) }
+  checkMalformedArtifacts("V1 getLatestArtifacts") { it.client().getLatestArtifacts("owner", "repo") }
+  checkMalformedArtifacts("V1.1 getArtifacts") { it.client1_1().getArtifacts("github", "owner", "repo", 42) }
+  checkMalformedArtifacts("V1.1 getLatestArtifacts") { it.client1_1().getLatestArtifacts("github", "owner", "repo") }
 
   test("V1 GET requests and decodes build artifacts") {
     assertArtifactRoute("/api/v1/project/example-org/example-project/42/artifacts") {
