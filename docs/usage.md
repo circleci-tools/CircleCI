@@ -178,10 +178,15 @@ authenticates the raw request body. Pass the original secret and the
 responses (for example, `********`), and `Webhook.signingSecret` contains that mask.
 See the [CircleCI API v2 webhook response](https://circleci.com/docs/api/v2/#operation/getWebhookById).
 
-The verifier computes the HMAC-SHA256 digest of `payload` using `signingSecret`.
-It parses the header's comma-separated `key=value` pairs and compares the `v1`
-entry in constant time. A null, blank, or malformed header, or one with no `v1`
-entry, returns `false`. Pass the exact bytes CircleCI sent, before any re-encoding.
+Pass the exact bytes CircleCI sent, before any re-encoding. The verifier computes
+the HMAC-SHA256 digest of `payload` using `signingSecret` and compares it with
+the decoded `v1` digest in constant time. An empty secret returns `false`.
+
+Pass the entire `circleci-signature` header. It must contain exactly one `v1`
+entry with 64 hexadecimal digits (uppercase or lowercase). Other comma-separated
+`key=value` pairs are allowed. A missing or blank header, a duplicate `v1`
+entry, or any malformed entry returns `false`. For example, a trailing comma
+creates an empty entry and invalidates even a matching signature.
 
 The verifier accepts the same valid delivery on every call, so the receiver must
 handle replay protection. CircleCI can deliver an event more than once. Use the
