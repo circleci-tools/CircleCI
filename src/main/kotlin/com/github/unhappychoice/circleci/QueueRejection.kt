@@ -1,5 +1,6 @@
 package com.github.unhappychoice.circleci
 
+import io.reactivex.rxjava3.core.Observable
 import io.reactivex.rxjava3.core.Scheduler
 import io.reactivex.rxjava3.core.Single
 import io.reactivex.rxjava3.schedulers.Schedulers
@@ -35,9 +36,23 @@ internal fun <T : Any> Single<T>.notifyResult(scheduler: Scheduler, polling: Boo
     )
 }
 
+// subscribeOn cannot expose its queued future for disposal until scheduleDirect returns.
+internal fun <T : Any> Observable<T>.subscribeOnAdmission(stopped: () -> Boolean): Observable<T> =
+    Observable.unsafeCreate { observer ->
+        val previous = admissionStop.get()
+        admissionStop.set(stopped)
+        try {
+            subscribeOn(pollAdmissionScheduler).subscribe(observer)
+        } finally {
+            if (previous == null) admissionStop.remove() else admissionStop.set(previous)
+        }
+    }
+
+private val admissionStop = ThreadLocal<() -> Boolean>()
+
 // Bound the producers too: a caller-runs fallback on Schedulers.io() would still
 // allocate a new I/O worker for every blocked poll rejection.
-internal val pollAdmissionScheduler = Schedulers.from(object : BoundedExecutor(::PollAdmissionThread) {
+internal val pollAdmissionScheduler = Schedulers.from(object : BoundedExecutor(::PollAdmissionThread, admissionStop) {
     override fun execute(task: Runnable) {
         // All admission workers may be waiting for blocking retries from inline rejection callbacks.
         if (Thread.currentThread() is PollAdmissionThread) task.run() else super.execute(task)
@@ -57,7 +72,10 @@ internal open class CircleCIWorker(task: Runnable, name: String) : Thread(task, 
 
 internal class PollTimerThread(task: Runnable) : CircleCIWorker(task, "CircleCI-poll-timer")
 
-internal open class BoundedExecutor(threadFactory: (Runnable) -> Thread) : ThreadPoolExecutor(
+internal open class BoundedExecutor(
+    threadFactory: (Runnable) -> Thread,
+    stopCondition: ThreadLocal<() -> Boolean>? = null
+) : ThreadPoolExecutor(
     REJECTION_WORKERS, REJECTION_WORKERS, 0L, MILLISECONDS, ArrayBlockingQueue(REJECTION_PENDING_LIMIT),
     { task -> threadFactory(task).apply { isDaemon = true } },
     { task, pool ->
@@ -66,7 +84,7 @@ internal open class BoundedExecutor(threadFactory: (Runnable) -> Thread) : Threa
             is PollTimerThread -> pollTimerScheduler.scheduleDirect({
                 if (task !is Future<*> || !task.isCancelled) pool.execute(task)
             }, 10, MILLISECONDS)
-            is CircleCIWorker -> pool.enqueueWithoutRunningCallback(task)
+            is CircleCIWorker -> pool.enqueueWithoutRunningCallback(task, stopCondition?.get())
             else -> task.run()
         }
     }
@@ -87,15 +105,19 @@ internal open class BoundedExecutor(threadFactory: (Runnable) -> Thread) : Threa
 }
 
 // A nested subscription from another pool must not run subscriber code on its worker.
-private fun ThreadPoolExecutor.enqueueWithoutRunningCallback(task: Runnable) {
+private fun ThreadPoolExecutor.enqueueWithoutRunningCallback(task: Runnable, stopped: (() -> Boolean)?) {
     var interrupted = false
-    while (true) {
-        try {
-            queue.put(task)
-            if (interrupted) Thread.currentThread().interrupt()
-            return
-        } catch (_: InterruptedException) {
-            interrupted = true
+    try {
+        while (stopped == null || !stopped()) {
+            try {
+                if (stopped == null) return queue.put(task)
+                if (queue.offer(task, 10, MILLISECONDS)) return
+            } catch (_: InterruptedException) {
+                interrupted = true
+            }
         }
+        (task as? Future<*>)?.cancel(false)
+    } finally {
+        if (interrupted) Thread.currentThread().interrupt()
     }
 }
