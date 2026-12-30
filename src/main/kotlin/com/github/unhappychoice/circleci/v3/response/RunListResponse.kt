@@ -1,11 +1,10 @@
 package com.github.unhappychoice.circleci.v3.response
 
+import com.github.unhappychoice.circleci.requireIdentifier
 import com.google.gson.JsonDeserializationContext
 import com.google.gson.JsonDeserializer
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
-import com.google.gson.JsonPrimitive
-import com.google.gson.JsonSyntaxException
 import com.google.gson.annotations.JsonAdapter
 import com.google.gson.annotations.SerializedName
 import java.lang.reflect.Type
@@ -117,10 +116,7 @@ data class RunListResponse(val data: List<RunSummary>, val page: Page) {
 
 internal class RunListingWorkflowDeserializer : JsonDeserializer<RunListResponse.Workflow> {
     override fun deserialize(json: JsonElement, type: Type, context: JsonDeserializationContext): RunListResponse.Workflow {
-        val id = (json as? JsonObject)?.get("id")
-        if (id !is JsonPrimitive || !id.isString || id.asString.isBlank()) {
-            throw JsonSyntaxException("Expected a nonblank string workflow ID")
-        }
-        return RunListResponse.Workflow(id.asString)
+        val id = (json as? JsonObject).requireIdentifier("id", "workflow")
+        return RunListResponse.Workflow(id)
     }
 }
