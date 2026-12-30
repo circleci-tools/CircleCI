@@ -28,6 +28,12 @@ object CreateTriggerRequestSpec : Spek({
         }
     }
 
+    test("decoding validates the schedule attribution actor after reading its fields") {
+        val invalid = """{"attribution_actor":"unknown"}"""
+        assertThrows(IllegalArgumentException::class.java) { gson.fromJson(invalid, EventSource.Schedule::class.java) }
+        assertEquals(schedule, gson.fromJson("""{"attribution_actor":"current"}""", EventSource.Schedule::class.java))
+    }
+
     val github = """{"provider":"github_app","repo":{"external_id":"repo-id"}}"""
     val oauth = """{"provider":"github_oauth","repo":{"external_id":"repo-id"}}"""
     listOf(

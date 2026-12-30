@@ -236,7 +236,7 @@ object CircleCIAPIClientV2HttpSpec : Spek({
             events = listOf("workflow-completed"),
             verifyTls = false
         )
-        val body = withResponse("""{"id":"webhook-id"}""", "POST", "/webhook", 201) { client ->
+        val body = withResponse(webhookResponse(), "POST", "/webhook", 201) { client ->
             client.createWebhook(request).blockingSingle()
         }
         val expected = """
@@ -261,9 +261,7 @@ object CircleCIAPIClientV2HttpSpec : Spek({
             events = listOf("workflow-completed"),
             isEnabled = false
         )
-        val response = """
-            {"id":"webhook-id","signing_secret":"********","is_enabled":false,"verify_tls":true,"auto_disabled_at":null}
-        """.trimIndent()
+        val response = webhookResponse(false, true)
         val body = withResponse(response, "POST", "/webhook", 201) { client ->
             val webhook = client.createWebhook(request).blockingSingle()
             assertEquals("********", webhook.signingSecret)
@@ -276,7 +274,7 @@ object CircleCIAPIClientV2HttpSpec : Spek({
 
     test("updates a webhook to disabled and decodes its auto-disable timestamp") {
         val timestamp = "2025-01-02T03:04:05Z"
-        val response = """{"id":"webhook-id","is_enabled":false,"verify_tls":false,"auto_disabled_at":"$timestamp"}"""
+        val response = webhookResponse(false, false, timestamp)
         val body = withResponse(response, "PUT", "/webhook/webhook-id") { client ->
             val webhook = client.updateWebhook("webhook-id", UpdateWebhookRequest(isEnabled = false)).blockingSingle()
             assertEquals(false, webhook.isEnabled)
@@ -287,7 +285,7 @@ object CircleCIAPIClientV2HttpSpec : Spek({
     }
 
     test("updates a webhook without sending an omitted enablement setting") {
-        val response = """{"id":"webhook-id","is_enabled":true,"verify_tls":true}"""
+        val response = webhookResponse(true, true)
         val body = withResponse(response, "PUT", "/webhook/webhook-id") { client ->
             val webhook = client.updateWebhook("webhook-id", UpdateWebhookRequest(name = "Renamed")).blockingSingle()
             assertEquals(true, webhook.isEnabled)
@@ -1398,21 +1396,7 @@ object CircleCIAPIClientV2HttpSpec : Spek({
     }
 
     test("retrieves a webhook by ID and decodes its settings") {
-        val response = """
-            {
-              "id": "webhook-id",
-              "name": "Build notifications",
-              "url": "https://example.com/webhook",
-              "created_at": "2026-01-01T00:00:00Z",
-              "updated_at": "2026-01-02T00:00:00Z",
-              "signing_secret": "********",
-              "scope": {"type": "project", "id": "project-id"},
-              "events": ["workflow-completed", "job-completed"],
-              "is_enabled": false,
-              "verify_tls": true,
-              "auto_disabled_at": "2026-01-02T00:00:00Z"
-            }
-        """.trimIndent()
+        val response = webhookResponse(false, true, "2026-01-02T00:00:00Z")
         val expected = Webhook(
             id = "webhook-id",
             name = "Build notifications",
@@ -1431,10 +1415,50 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         }
     }
 
-    test("rejects a webhook response with an invalid events field") {
-        val response = """{"id":"webhook-id","events":"workflow-completed"}"""
-        withResponse(response, "GET", "/webhook/webhook-id") { client ->
-            client.getWebhookById("webhook-id").test().assertFailure(JsonSyntaxException::class.java)
+    test("rejects incomplete webhook creation and update responses") {
+        val request = CreateWebhookRequest(
+            "Build notifications", "https://example.com/webhook", "test-secret",
+            WebhookScopeRequest("project", "project-id"), listOf("workflow-completed")
+        )
+        withResponse("""{"id":"webhook-id"}""", "POST", "/webhook", 201) { client ->
+            client.createWebhook(request).test().assertFailure(JsonSyntaxException::class.java)
+        }
+        withResponse("""{"id":"webhook-id"}""", "PUT", "/webhook/webhook-id") { client ->
+            client.updateWebhook("webhook-id", UpdateWebhookRequest()).test().assertFailure(JsonSyntaxException::class.java)
+        }
+    }
+
+    val completeWebhook = JsonParser.parseString(webhookResponse()).asJsonObject
+    completeWebhook.keySet().forEach { field ->
+        test("rejects a webhook without $field") {
+            val response = completeWebhook.deepCopy().apply { remove(field) }
+            withResponse(response.toString(), "GET", "/webhook/webhook-id") { client ->
+                client.getWebhookById("webhook-id").test().assertFailure(JsonSyntaxException::class.java)
+            }
+        }
+    }
+
+    listOf(
+        "scope" to """{"id":"project-id"}""",
+        "scope" to """{"type":"project","id":null}""",
+        "events" to """"workflow-completed"""",
+        "events" to """["workflow-completed",null]""",
+        "events" to "[42]",
+        "signing_secret" to "null"
+    ).forEach { (field, value) ->
+        test("rejects a webhook with $field set to $value") {
+            val response = completeWebhook.deepCopy().apply { add(field, JsonParser.parseString(value)) }
+            withResponse(response.toString(), "GET", "/webhook/webhook-id") { client ->
+                client.getWebhookById("webhook-id").test().assertFailure(JsonSyntaxException::class.java)
+            }
+        }
+    }
+
+    listOf("[]", "{}", """{"items":[$completeWebhook,null]}""", """{"items":[$completeWebhook,{}]}""").forEachIndexed { index, body ->
+        test("rejects malformed webhook listing $index without emitting a page") {
+            withResponse(body, "GET", "/webhook?scope-id=project-id&scope-type=project") { client ->
+                client.getWebhooks("project-id", "project").test().assertFailure(JsonSyntaxException::class.java)
+            }
         }
     }
 
@@ -1450,8 +1474,13 @@ object CircleCIAPIClientV2HttpSpec : Spek({
 
     test("lists all webhooks when the enabled filter is omitted") {
         val path = "/webhook?scope-id=project-id&scope-type=project"
-        withResponse("""{"items":[]}""", "GET", path) { client ->
-            client.getWebhooks("project-id", "project").blockingSingle()
+        withResponse("""{"items":[$completeWebhook]}""", "GET", path) { client ->
+            val webhook = client.getWebhooks("project-id", "project").blockingSingle().items.single()
+            assertEquals("project-id", webhook.scope.id)
+            assertEquals(listOf("workflow-completed", "job-completed"), webhook.events)
+            assertNull(webhook.isEnabled)
+            assertNull(webhook.verifyTls)
+            assertNull(webhook.autoDisabledAt)
         }
     }
 
@@ -1905,4 +1934,23 @@ private fun withResponse(
     } finally {
         server.stop(0)
     }
+}
+
+internal fun webhookResponse(enabled: Boolean? = null, tls: Boolean? = null, disabledAt: String? = null): String {
+    val webhook = JsonParser.parseString("""
+            {
+              "id": "webhook-id",
+              "name": "Build notifications",
+              "url": "https://example.com/webhook",
+              "created_at": "2026-01-01T00:00:00Z",
+              "updated_at": "2026-01-02T00:00:00Z",
+              "signing_secret": "********",
+              "scope": {"type": "project", "id": "project-id"},
+              "events": ["workflow-completed", "job-completed"]
+            }
+        """).asJsonObject
+    enabled?.let { webhook.addProperty("is_enabled", it) }
+    tls?.let { webhook.addProperty("verify_tls", it) }
+    if (enabled != null) webhook.addProperty("auto_disabled_at", disabledAt)
+    return webhook.toString()
 }
