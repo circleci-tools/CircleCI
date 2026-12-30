@@ -1,7 +1,9 @@
 package com.github.unhappychoice.circleci.v2.response
 
+import com.google.gson.annotations.JsonAdapter
 import com.google.gson.annotations.SerializedName
 
+@JsonAdapter(JobTimeseriesAdapterFactory::class, nullSafe = false)
 data class JobTimeseriesResponse(
     val items: List<JobTimeseriesItem>,
     @SerializedName("next_page_token") val next_page_token: String?
