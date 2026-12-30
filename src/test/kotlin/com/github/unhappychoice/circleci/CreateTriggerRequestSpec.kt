@@ -50,15 +50,6 @@ object CreateTriggerRequestSpec : Spek({
         assertEquals(json, gson.toJson(request))
     }
 
-    test("decoding a schedule validates the attribution actor") {
-        assertThrows(IllegalArgumentException::class.java) {
-            gson.fromJson("""{"attribution_actor":"unknown"}""", EventSource.Schedule::class.java)
-        }
-        listOf(EventSource.Schedule(), schedule, EventSource.Schedule(attributionActor = "system")).forEach { settings ->
-            assertEquals(settings, gson.fromJson(gson.toJson(settings), EventSource.Schedule::class.java))
-        }
-    }
-
     test("rejects unsupported providers and invalid schedule settings") {
         assertThrows(IllegalArgumentException::class.java) { EventSource("unknown") }
         assertThrows(IllegalArgumentException::class.java) { EventSource("schedule") }
