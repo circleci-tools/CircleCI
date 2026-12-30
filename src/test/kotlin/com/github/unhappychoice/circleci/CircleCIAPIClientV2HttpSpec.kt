@@ -31,6 +31,7 @@ import com.github.unhappychoice.circleci.v2.response.ContextRestriction
 import com.github.unhappychoice.circleci.v2.response.EnvironmentVariable
 import com.github.unhappychoice.circleci.v2.response.FlakyTests.FlakyTest
 import com.github.unhappychoice.circleci.v2.response.JobDetails
+import com.github.unhappychoice.circleci.v2.response.MessageResponse
 import com.github.unhappychoice.circleci.v2.response.Organization
 import com.github.unhappychoice.circleci.v2.response.PipelineDefinition
 import com.github.unhappychoice.circleci.v2.response.PipelineListResponse
@@ -49,6 +50,7 @@ import com.google.gson.JsonParser
 import com.google.gson.JsonSyntaxException
 import com.sun.net.httpserver.Headers
 import com.sun.net.httpserver.HttpServer
+import io.reactivex.rxjava3.core.Observable
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -710,6 +712,27 @@ object CircleCIAPIClientV2HttpSpec : Spek({
             client.getOrganization("org-id").test().assertResult(
                 Organization("org-id", "CircleCI", "gh/circleci", "github", null)
             )
+        }
+    }
+
+    val deletions = mapOf<String, (CircleCIAPIClientV2) -> Observable<MessageResponse>>(
+        "/organization/gh%2Fexample" to { it.deleteOrganization("gh/example") },
+        "/project/gh%2Fexample%2Frepo" to { it.deleteProjectBySlug("gh/example/repo") }
+    )
+    deletions.forEach { (path, delete) ->
+        test("DELETE $path encodes the slug as one segment and returns the confirmation") {
+            withResponse("""{"message":"Deletion confirmed"}""", "DELETE", path) { client ->
+                delete(client).test().assertResult(MessageResponse("Deletion confirmed"))
+            }
+        }
+
+        test("DELETE $path preserves the HTTP status and body when permission is denied") {
+            val body = """{"message":"Forbidden"}"""
+            withResponse(body, "DELETE", path, status = 403) { client ->
+                delete(client).test().assertNoValues().assertNotComplete().assertError { error ->
+                    error is HttpException && error.code() == 403 && error.response()?.errorBody()?.string() == body
+                }
+            }
         }
     }
 
