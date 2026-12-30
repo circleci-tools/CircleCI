@@ -1,12 +1,11 @@
 package com.github.unhappychoice.circleci.v2.response
 
 import com.github.unhappychoice.circleci.StrictStringAdapter
+import com.github.unhappychoice.circleci.requireIdentifier
 import com.google.gson.JsonDeserializationContext
 import com.google.gson.JsonDeserializer
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
-import com.google.gson.JsonPrimitive
-import com.google.gson.JsonSyntaxException
 import com.google.gson.annotations.JsonAdapter
 import com.google.gson.annotations.SerializedName
 import java.lang.reflect.Type
@@ -35,10 +34,7 @@ data class WorkflowId(
 
 internal class WorkflowIdDeserializer : JsonDeserializer<WorkflowId> {
     override fun deserialize(json: JsonElement, type: Type, context: JsonDeserializationContext): WorkflowId {
-        val id = (json as? JsonObject)?.get("workflow_id")
-        if (id !is JsonPrimitive || !id.isString || id.asString.isBlank()) {
-            throw JsonSyntaxException("Expected a nonblank string workflow ID")
-        }
-        return WorkflowId(id.asString)
+        val id = (json as? JsonObject).requireIdentifier("workflow_id", "workflow")
+        return WorkflowId(id)
     }
 }

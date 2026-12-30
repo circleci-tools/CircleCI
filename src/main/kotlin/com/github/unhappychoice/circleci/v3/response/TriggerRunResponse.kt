@@ -1,5 +1,6 @@
 package com.github.unhappychoice.circleci.v3.response
 
+import com.github.unhappychoice.circleci.requireIdentifier
 import com.google.gson.JsonDeserializationContext
 import com.google.gson.JsonDeserializer
 import com.google.gson.JsonElement
@@ -26,7 +27,7 @@ internal class TriggerRunResponseDeserializer : JsonDeserializer<TriggerRunRespo
         val data = (json as? JsonObject)?.get("data") as? JsonObject
             ?: throw JsonSyntaxException("Expected run data to be an object")
 
-        data.requireRunId()
+        data.requireIdentifier("id", "run")
         return TriggerRunResponse(context.deserialize(data, TriggerRunResponse.Data::class.java))
     }
 }
