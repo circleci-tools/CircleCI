@@ -3,9 +3,12 @@ package com.github.unhappychoice.circleci
 import com.github.unhappychoice.circleci.v2.response.JobMetricsResponse
 import com.github.unhappychoice.circleci.v2.response.WorkflowMetricsResponse
 import com.github.unhappychoice.circleci.v2.response.WorkflowRunsResponse
+import com.google.gson.Gson
+import com.google.gson.JsonParser
 import com.google.gson.JsonSyntaxException
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.spekframework.spek2.Spek
 
 object InsightsPageHttpSpec : Spek({
@@ -26,6 +29,18 @@ object InsightsPageHttpSpec : Spek({
                 client.getProjectWorkflowRuns(project, "ci").test().assertFailure(JsonSyntaxException::class.java)
                 client.getProjectWorkflowJobMetrics(project, "ci").test().assertFailure(JsonSyntaxException::class.java)
             }
+        }
+    }
+
+    test("serializes empty Insights pages with their continuation token") {
+        val gson = Gson()
+        val expected = JsonParser.parseString("""{"items":[],"next_page_token":"next"}""")
+        listOf(
+            WorkflowMetricsResponse(emptyList(), "next"),
+            WorkflowRunsResponse(emptyList(), "next"),
+            JobMetricsResponse(emptyList(), "next")
+        ).forEach { page ->
+            assertEquals(expected, gson.toJsonTree(page))
         }
     }
 
