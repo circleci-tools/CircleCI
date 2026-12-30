@@ -1,7 +1,9 @@
 package com.github.unhappychoice.circleci.v2.response
 
+import com.google.gson.annotations.JsonAdapter
 import com.google.gson.annotations.SerializedName
 
+@JsonAdapter(OrgSummaryDataAdapterFactory::class, nullSafe = false)
 data class OrgSummaryData(
     @SerializedName("org_data") val org_data: OrgData,
     @SerializedName("org_project_data") val org_project_data: List<OrgProjectData>,
