@@ -1,7 +1,9 @@
 package com.github.unhappychoice.circleci.v2.response
 
+import com.google.gson.annotations.JsonAdapter
 import com.google.gson.annotations.SerializedName
 
+@JsonAdapter(JobDetailsAdapterFactory::class, nullSafe = false)
 data class JobDetails(
     val name: String,
     val number: Long,
