@@ -83,10 +83,20 @@ same pool. A running callback holds its slot until it returns.
 
 ## Why do I get `AsyncCallOverloadException`?
 
-On master, `async()` and `serverAsync()` signal this error when an API call
-cannot start immediately and the client's queue is full. The client rejects
-the call before sending it. An HTTP 429 response comes from the server
-and may include a `Retry-After` header.
+On master, `async()` and `serverAsync()` signal this error before sending
+the request. An HTTP 429 response comes from the server and may include a
+`Retry-After` header.
+
+Each client has two queues. Subscriptions can wait for a worker to prepare the
+request. Prepared calls can then wait for HTTP capacity. If a call cannot
+proceed at either stage and that stage's queue is full, the client rejects
+it. `maxPendingCalls` limits each queue separately.
+
+Even with room in both queues, the client rejects new subscriptions while
+earlier HTTP admission errors are queued for delivery. Keep error handlers
+short so those errors can drain. If all five shared workers that report
+preparation rejections are busy, your error handler can run on the
+subscribing thread before `subscribe()` returns.
 
 Limit how many requests you subscribe to at once. Dispose of queued
 subscriptions you no longer need to free their slots. If you need to absorb
