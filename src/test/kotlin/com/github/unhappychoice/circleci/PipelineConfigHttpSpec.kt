@@ -50,6 +50,7 @@ object PipelineConfigHttpSpec : Spek({
     }
 
     mapOf(
+        "an array response" to """["dummy-token"]""",
         "missing source" to """{"compiled":"dummy-token"}""",
         "null source" to """{"source":null,"compiled":"dummy-token"}""",
         "object source" to """{"source":{},"compiled":"dummy-token"}""",
