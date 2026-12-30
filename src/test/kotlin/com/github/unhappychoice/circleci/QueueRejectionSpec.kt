@@ -20,15 +20,7 @@ object QueueRejectionSpec : Spek({
     }
 
     test("disposing forwarded run polls releases every admission slot while I/O workers are busy") {
-        val submit: Submit = { action ->
-            RunPollContext.wrap("run", { false }) { id ->
-                forwardRunPoll(id, Schedulers.io()) {
-                    action()
-                    Observable.empty()
-                }
-            }.test()
-        }
-        withBlockedWorkers(submit) { assertReleasedSlots(submit) }
+        withBlockedWorkers(::submitForwardedPoll) { assertReleasedSlots(::submitForwardedPoll) }
     }
 
     test("disposing queued rejection notifications releases every slot before workers resume") {
@@ -76,15 +68,83 @@ object QueueRejectionSpec : Spek({
                     submitted.complete(Thread.currentThread().isInterrupted)
                 }, "nested-poll")
                 worker.start()
-                val deadline = System.nanoTime() + SECONDS.toNanos(5)
-                while (worker.state != Thread.State.WAITING && worker.isAlive && System.nanoTime() < deadline) {
-                    Thread.sleep(1)
-                }
-                assertEquals(Thread.State.WAITING, worker.state)
+                awaitQueueWait(worker)
                 assertFalse(submitted.isDone)
             }
             assertEquals(interrupted, submitted.get(5, SECONDS))
             assertEquals("CircleCI-poll-admission", callback.get(5, SECONDS))
+        }
+    }
+
+    test("a live poll resumes on an admission worker when space becomes available") {
+        val waiting = CountDownLatch(1)
+        val callback = CompletableFuture<String>()
+        withFullAdmissionQueue {
+            CircleCIWorker({
+                Observable.fromCallable { Thread.currentThread().name }
+                    .subscribeOnAdmission {
+                        waiting.countDown()
+                        false
+                    }
+                    .subscribe(callback::complete, callback::completeExceptionally)
+            }, "live-poll").start()
+            assertTrue(waiting.await(5, SECONDS))
+            assertFalse(callback.isDone)
+        }
+        assertEquals("CircleCI-poll-admission", callback.get(5, SECONDS))
+    }
+
+    test("an executor without a stop condition waits for a free queue slot") {
+        val callback = CountDownLatch(1)
+        BoundedExecutor(::Thread).use { executor ->
+            val scheduler = Schedulers.from(executor)
+            withBlockedWorkers({ scheduler.scheduleDirect(it) }) {
+                repeat(REJECTION_PENDING_LIMIT) { executor.execute {} }
+                val worker = CircleCIWorker({
+                    executor.execute { callback.countDown() }
+                }, "nested-worker")
+                worker.start()
+                awaitQueueWait(worker)
+                assertEquals(1L, callback.count)
+            }
+            assertTrue(callback.await(5, SECONDS))
+        }
+    }
+
+    test("a stopped worker drops a plain runnable when the queue is full") {
+        val stopped = ThreadLocal.withInitial<() -> Boolean> { { true } }
+        val ran = CountDownLatch(1)
+        BoundedExecutor(::Thread, stopped).use { executor ->
+            withBlockedWorkers({ Schedulers.from(executor).scheduleDirect(it) }) {
+                repeat(REJECTION_PENDING_LIMIT) { executor.execute {} }
+                val submitted = CompletableFuture<Unit>()
+                CircleCIWorker({
+                    executor.execute { ran.countDown() }
+                    submitted.complete(Unit)
+                }, "stopped-poll").start()
+                submitted.get(5, SECONDS)
+            }
+        }
+        assertEquals(1L, ran.count)
+    }
+
+    test("a stopped poll skips its request during nested inline admission") {
+        withBlockedWorkers(::submitForwardedPoll) {
+            withFullAdmissionQueue {
+                var checked = false
+                val poll = RunPollContext.wrap("run", {
+                    checked = true
+                    true
+                }) { id ->
+                    forwardRunPoll(id, Schedulers.io()) { error("Unexpected request") }
+                }.subscribeOnAdmission { false }.test()
+                try {
+                    assertTrue(checked)
+                    poll.assertEmpty()
+                } finally {
+                    poll.dispose()
+                }
+            }
         }
     }
 
@@ -108,6 +168,22 @@ object QueueRejectionSpec : Spek({
         }
     }
 })
+
+private fun awaitQueueWait(worker: Thread) {
+    val deadline = System.nanoTime() + SECONDS.toNanos(5)
+    while (worker.state != Thread.State.WAITING && worker.isAlive && System.nanoTime() < deadline) {
+        Thread.sleep(1)
+    }
+    assertEquals(Thread.State.WAITING, worker.state)
+}
+
+private fun submitForwardedPoll(action: () -> Unit): Disposable =
+    RunPollContext.wrap("run", { false }) { id ->
+        forwardRunPoll(id, Schedulers.io()) {
+            action()
+            Observable.empty()
+        }
+    }.test()
 
 private fun withFullAdmissionQueue(action: () -> Unit) {
     withBlockedWorkers({ pollAdmissionScheduler.scheduleDirect(it) }) {
