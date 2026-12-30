@@ -64,11 +64,13 @@ object InsightsFilterRequestSpec : Spek({
             val startDate = "2025-01-01T00:00:00Z"
             val endDate = "2025-01-03T00:00:00Z"
             val token = "next+/=&page"
-            server.enqueue(MockResponse(body = """{"items":[{"name":"build"}],"next_page_token":"$token"}"""))
-            server.enqueue(MockResponse(body = """{"items":[{"name":"test"}],"next_page_token":null}"""))
+            server.enqueue(MockResponse(body = """{"items":[${jobTimeseriesItem("build")}],"next_page_token":"$token"}"""))
+            server.enqueue(MockResponse(body = """{"items":[${jobTimeseriesItem("test")}],"next_page_token":null}"""))
 
             val first = client.getJobTimeseries(projectSlug, "ci", branch, granularity, startDate, endDate).blockingSingle()
             assertEquals("build", first.items.single().name)
+            assertEquals(0L, first.items.single().metrics.totalRuns)
+            assertNull(first.items.single().metrics.durationMetrics.median)
             assertEquals(token, first.nextPageToken)
             val second = client.getJobTimeseries(
                 projectSlug, "ci", branch, granularity, startDate, endDate, pageToken = first.nextPageToken
