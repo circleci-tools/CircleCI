@@ -128,6 +128,28 @@ The overall `timeout` includes queueing and HTTP requests. Expiry signals a
 `TimeoutException`. Request errors end the wait without a retry. Disposing
 the subscription stops polling without canceling the workflow.
 
+### Triggering and continuing V2 pipelines on master
+
+The V2 request constructors throw `IllegalArgumentException` for invalid
+reference combinations or pipeline parameters before any HTTP request is sent.
+
+- `triggerNewPipeline(projectSlug, request)` takes a `TriggerNewPipelineRequest`.
+  Set `branch` or `tag`, or omit both. To use all defaults, call
+  `triggerNewPipeline(projectSlug)`.
+- `triggerPipelineRun(provider, organization, project, request)` takes a
+  `TriggerPipelineRunRequest`. Its optional `config` and `checkout` fields each
+  take a `TriggerPipelineRunRequest.Ref` with exactly one of `branch` or `tag`.
+  If you supply both refs, use two branches or two tags. Their names can differ.
+- `continuePipeline(request)` takes a `ContinuePipelineRequest` with a
+  `continuationKey` and `configuration`.
+
+All three requests accept an optional `parameters` map with up to 100 entries.
+Keys can contain up to 128 Unicode code points and string values up to 512.
+The client checks these limits again when serializing the request.
+`TriggerNewPipelineRequest` and `ContinuePipelineRequest` also restrict values
+to strings, booleans, and integers. For example, use `mapOf("retries" to 3)`
+instead of `mapOf("retries" to 3.0)`.
+
 ### V2 pipeline numbers on master
 
 `Pipeline.number` and the number returned by `triggerNewPipeline` are `Long`
