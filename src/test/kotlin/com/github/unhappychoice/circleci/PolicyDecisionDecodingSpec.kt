@@ -2,6 +2,7 @@ package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v2.request.MakeDecisionRequest
 import com.github.unhappychoice.circleci.v2.response.Decision
+import com.google.gson.JsonParseException
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
@@ -107,6 +108,32 @@ object PolicyDecisionDecodingSpec : Spek({
         val metadataLog = """{"metadata":[["marker",null],["marker",9007199254740993]]}"""
         val result = decisionClient(metadataLog).getDecisionLog("owner-id", "config", logId).blockingFirst()
         assertEquals("9007199254740993", (result.metadata?.get("marker") as Number).toString())
+    }
+
+    val invalidDecisions = listOf("{}", """{"status":null}""") + listOf("hard_failures", "soft_failures").flatMap { field ->
+        listOf(
+            "null",
+            "{}",
+            """{"rule":"require_tests"}""",
+            """{"reason":"Missing tests"}""",
+            """{"rule":null,"reason":"Missing tests"}""",
+            """{"rule":"require_tests","reason":null}"""
+        ).map { failure -> """{"status":"HARD_FAIL","$field":[$failure]}""" }
+    }
+
+    invalidDecisions.forEach { json ->
+        test("rejects an incomplete direct decision $json") {
+            decisionClient(json).makeDecision("owner-id", "config", request)
+                .test().assertNoValues().assertError(JsonParseException::class.java)
+        }
+
+        test("rejects an incomplete nested decision $json") {
+            val body = """{"decision":$json}"""
+            decisionClient(body).getDecisionLog("owner-id", "config", logId)
+                .test().assertNoValues().assertError(JsonParseException::class.java)
+            decisionClient("[$body]").getDecisionLogs("owner-id", "config")
+                .test().assertNoValues().assertError(JsonParseException::class.java)
+        }
     }
 
     test("decodes a direct decision with rule failures") {
