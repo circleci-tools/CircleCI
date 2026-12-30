@@ -124,7 +124,8 @@ object InsightsFilterRequestSpec : Spek({
                 val projects = listOf("frontend", "backend").take(count)
                 val branches = listOf("main", "release/v1").take(count)
                 val workflows = listOf("build", "deploy").take(count)
-                repeat(2) { server.enqueue(MockResponse(body = "{}")) }
+                server.enqueue(MockResponse(body = orgSummaryJson))
+                server.enqueue(MockResponse(body = "{}"))
 
                 client.getOrgSummaryData(orgSlug, projectNames = projects).blockingFirst()
                 client.getProjectWorkflowsPageData(projectSlug, branches = branches, workflowNames = workflows)
@@ -143,7 +144,8 @@ object InsightsFilterRequestSpec : Spek({
         MockWebServer().use { server ->
             server.start()
             val client = server.client()
-            repeat(2) { server.enqueue(MockResponse(body = "{}")) }
+            server.enqueue(MockResponse(body = orgSummaryJson))
+            server.enqueue(MockResponse(body = "{}"))
 
             client.getOrgSummaryData(orgSlug).blockingFirst()
             client.getProjectWorkflowsPageData(projectSlug).blockingFirst()
