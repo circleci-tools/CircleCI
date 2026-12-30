@@ -42,7 +42,7 @@ object InsightsBranchFilterSpec : Spek({
                 server.start()
                 val client = CircleCIAPIClient("token", server.url("/api/").toString()).clientV2()
                 client.requests(allBranches, branch).forEach { request ->
-                    server.enqueue(MockResponse(body = "{}"))
+                    server.enqueue(MockResponse(body = """{"items":[]}"""))
                     request.blockingSingle()
                     val url = server.takeRequest().url
                     assertEquals(listOfNotNull(allBranches?.toString()), url.queryParameterValues("all-branches"))

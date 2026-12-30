@@ -1,5 +1,6 @@
 package com.github.unhappychoice.circleci.v2.response
 
+import com.google.gson.annotations.JsonAdapter
 import com.google.gson.annotations.SerializedName
 import java.util.Objects
 
@@ -38,6 +39,7 @@ data class SummaryTrends(
     val successRate: Float get() = success_rate
 }
 
+@JsonAdapter(InsightsPageAdapterFactory::class, nullSafe = false)
 data class WorkflowMetricsResponse(
     val items: List<WorkflowMetric>,
     @SerializedName("next_page_token") val nextPageToken: String?
@@ -63,6 +65,7 @@ data class WorkflowMetricsResponse(
     )
 }
 
+@JsonAdapter(InsightsPageAdapterFactory::class, nullSafe = false)
 data class WorkflowRunsResponse(
     val items: List<WorkflowRunItem>,
     @SerializedName("next_page_token") val nextPageToken: String?
@@ -79,6 +82,7 @@ data class WorkflowRunsResponse(
     )
 }
 
+@JsonAdapter(InsightsPageAdapterFactory::class, nullSafe = false)
 data class JobMetricsResponse(
     val items: List<JobMetric>,
     @SerializedName("next_page_token") val nextPageToken: String?
