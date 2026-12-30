@@ -4,6 +4,7 @@ import com.google.gson.JsonSyntaxException
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.spekframework.spek2.Spek
 import retrofit2.HttpException
 import java.util.concurrent.TimeUnit.SECONDS
@@ -36,12 +37,34 @@ object PipelineConfigHttpSpec : Spek({
         }
     }
 
-    test("getPipelineConfigById fails when the response has an invalid source field") {
-        val body = """{"source":{},"compiled":"version: 2"}"""
+    test("getPipelineConfigById accepts empty configurations without setup fields") {
+        val body = """{"source":"","compiled":""}"""
 
         withConfigResponse(MockResponse(body = body)) { client, _ ->
-            client.getPipelineConfigById("pipeline-id").test()
-                .assertFailure(JsonSyntaxException::class.java)
+            val config = client.getPipelineConfigById("pipeline-id").blockingSingle()
+            assertEquals("", config.source)
+            assertEquals("", config.compiled)
+            assertNull(config.setupConfig)
+            assertNull(config.compiledSetupConfig)
+        }
+    }
+
+    mapOf(
+        "an array response" to """["dummy-token"]""",
+        "missing source" to """{"compiled":"dummy-token"}""",
+        "null source" to """{"source":null,"compiled":"dummy-token"}""",
+        "object source" to """{"source":{},"compiled":"dummy-token"}""",
+        "missing compiled" to """{"source":"dummy-token"}""",
+        "null compiled" to """{"source":"dummy-token","compiled":null}""",
+        "numeric compiled" to """{"source":"dummy-token","compiled":42}"""
+    ).forEach { (description, body) ->
+        test("getPipelineConfigById rejects $description without exposing configuration contents") {
+            withConfigResponse(MockResponse(body = body)) { client, _ ->
+                client.getPipelineConfigById("pipeline-id").test()
+                    .assertNoValues()
+                    .assertNotComplete()
+                    .assertError { it is JsonSyntaxException && !it.stackTraceToString().contains("dummy-token") }
+            }
         }
     }
 
