@@ -1,6 +1,7 @@
 package com.github.unhappychoice.circleci.v2.response
 
 import com.github.unhappychoice.circleci.Redacted
+import com.github.unhappychoice.circleci.StrictStringAdapter
 import com.github.unhappychoice.circleci.redactedToString
 import com.google.gson.Gson
 import com.google.gson.JsonParseException
@@ -35,9 +36,10 @@ data class Project(
     )
 }
 
+@JsonAdapter(ProjectAdapterFactory::class, nullSafe = false)
 data class ProjectEnvironmentVariable @JvmOverloads constructor(
-    val name: String,
-    @Redacted val value: String,
+    @JsonAdapter(StrictStringAdapter::class) val name: String,
+    @Redacted @JsonAdapter(StrictStringAdapter::class) val value: String,
     @SerializedName("created-at") val createdAt: String? = null
 ) {
     @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
@@ -47,6 +49,7 @@ data class ProjectEnvironmentVariable @JvmOverloads constructor(
     override fun toString() = redactedToString(this)
 }
 
+@JsonAdapter(ProjectAdapterFactory::class, nullSafe = false)
 data class ProjectEnvironmentVariableListResponse(
     val items: List<ProjectEnvironmentVariable>,
     @SerializedName("next_page_token") val nextPageToken: String?
@@ -58,7 +61,15 @@ internal class ProjectAdapterFactory : TypeAdapterFactory {
         return object : TypeAdapter<T>() {
             override fun read(reader: JsonReader): T {
                 val value = delegate.read(reader)
-                validate(value as Project)
+                when (value) {
+                    is Project -> validate(value)
+                    is ProjectEnvironmentVariable -> {
+                        required("name", value.name)
+                        required("value", value.value)
+                    }
+                    is ProjectEnvironmentVariableListResponse -> required("items", value.items)
+                    else -> throw JsonParseException("Expected a non-null project response")
+                }
                 return value
             }
 
