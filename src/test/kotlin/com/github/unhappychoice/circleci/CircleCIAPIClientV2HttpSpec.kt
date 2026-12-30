@@ -1454,7 +1454,7 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         }
     }
 
-    listOf("{}", """{"items":[$completeWebhook,null]}""", """{"items":[$completeWebhook,{}]}""").forEachIndexed { index, body ->
+    listOf("[]", "{}", """{"items":[$completeWebhook,null]}""", """{"items":[$completeWebhook,{}]}""").forEachIndexed { index, body ->
         test("rejects malformed webhook listing $index without emitting a page") {
             withResponse(body, "GET", "/webhook?scope-id=project-id&scope-type=project") { client ->
                 client.getWebhooks("project-id", "project").test().assertFailure(JsonSyntaxException::class.java)
