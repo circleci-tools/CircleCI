@@ -183,13 +183,13 @@ object V2RequestBodiesHttpSpec : Spek({
     }
 
     test("updateWebhook sends the supplied fields and omits unspecified fields") {
-        assertRequest("PUT", "/api/v2/webhook/webhook-id", """{"name":"Build events","verify-tls":false}""") {
+        assertRequest("PUT", "/api/v2/webhook/webhook-id", """{"name":"Build events","verify-tls":false}""", MockResponse(body = webhookResponse())) {
             it.updateWebhook("webhook-id", UpdateWebhookRequest(name = "Build events", verifyTls = false))
         }
     }
 
     test("updateWebhook sends an empty JSON object when all fields are omitted") {
-        assertRequest("PUT", "/api/v2/webhook/webhook-id", "{}") {
+        assertRequest("PUT", "/api/v2/webhook/webhook-id", "{}", MockResponse(body = webhookResponse())) {
             it.updateWebhook("webhook-id", UpdateWebhookRequest())
         }
     }
