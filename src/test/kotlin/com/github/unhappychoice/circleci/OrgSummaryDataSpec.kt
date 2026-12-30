@@ -1,5 +1,7 @@
 package com.github.unhappychoice.circleci
 
+import com.github.unhappychoice.circleci.v2.response.OrgSummaryData
+import com.google.gson.Gson
 import com.google.gson.JsonNull
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
@@ -43,6 +45,19 @@ object OrgSummaryDataSpec : Spek({
     requiredFields("", "org_data", "org_project_data") { it }
     requiredFields("org_data.", "metrics", "trends") { it.getAsJsonObject("org_data") }
     requiredFields("org_project_data[0].", "metrics", "trends") { it.getAsJsonArray("org_project_data")[0].asJsonObject }
+
+    test("rejects a null organization summary without emitting a value") {
+        MockWebServer().use { server ->
+            server.summary("null").test().assertFailure(JsonSyntaxException::class.java)
+        }
+    }
+
+    test("preserves the organization summary JSON when serialized") {
+        val gson = Gson()
+        val json = JsonParser.parseString(orgSummaryJson)
+        val summary = gson.fromJson(json, OrgSummaryData::class.java)
+        assertEquals(json, gson.toJsonTree(summary))
+    }
 
     test("rejects a null entry after a valid project") {
         val json = JsonParser.parseString(orgSummaryJson).asJsonObject
