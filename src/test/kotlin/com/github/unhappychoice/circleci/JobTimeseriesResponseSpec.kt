@@ -1,10 +1,13 @@
 package com.github.unhappychoice.circleci
 
+import com.github.unhappychoice.circleci.v2.response.JobTimeseriesResponse
+import com.google.gson.GsonBuilder
 import com.google.gson.JsonNull
 import com.google.gson.JsonParser
 import com.google.gson.JsonSyntaxException
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.spekframework.spek2.Spek
 
 object JobTimeseriesResponseSpec : Spek({
@@ -23,6 +26,27 @@ object JobTimeseriesResponseSpec : Spek({
         """{"items":[],"next_page_token":42}"""
     ).forEach { body ->
         test("rejects malformed job time series page $body") { assertInvalid(body) }
+    }
+
+    test("round-trips a job time series page with both numeric and null durations") {
+        val gson = GsonBuilder().serializeNulls().create()
+        val item = jobTimeseriesItem("build")
+        item.getAsJsonObject("metrics").getAsJsonObject("duration_metrics").addProperty("max", 42)
+        val page = JsonParser.parseString("""{"items":[$item],"next_page_token":null}""")
+        val response = gson.fromJson(page, JobTimeseriesResponse::class.java)
+        assertEquals(page, gson.toJsonTree(response))
+    }
+
+    listOf(
+        "throughput" to "\"0.5\"",
+        "total_runs" to "\"1\"",
+        "total_runs" to "1.5"
+    ).forEach { (key, value) ->
+        test("rejects $value for job time series metric $key") {
+            val item = jobTimeseriesItem("build")
+            item.getAsJsonObject("metrics").add(key, JsonParser.parseString(value))
+            assertInvalid("""{"items":[$item],"next_page_token":null}""")
+        }
     }
 
     val fields = mapOf(
