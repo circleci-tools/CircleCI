@@ -23,26 +23,26 @@ internal class JobDetailsAdapterFactory : TypeAdapterFactory {
     }
 }
 
-private class JobDetailsBody(
-    val name: String?,
-    val number: Long?,
-    val status: String?,
-    val duration: Long?,
-    @SerializedName("web_url") val webUrl: String?,
-    val project: JobDetails.Project?,
-    val executor: JobDetails.Executor?,
-    val parallelism: Long?,
-    @SerializedName("parallel_runs") val parallelRuns: List<ParallelRunBody?>?,
-    @SerializedName("latest_workflow") val latestWorkflow: JobDetails.LatestWorkflow?,
-    val pipeline: JobDetails.Pipeline?,
-    val organization: JobDetails.Organization?,
-    val contexts: List<JobDetails.Context?>?,
-    val messages: List<JobDetails.Message?>?,
-    @SerializedName("created_at") val createdAt: String?,
-    @SerializedName("queued_at") val queuedAt: String?,
-    @SerializedName("started_at") val startedAt: String?,
-    @SerializedName("stopped_at") val stoppedAt: String?
-) {
+private class JobDetailsBody {
+    private var name: String? = null
+    private var number: Long? = null
+    private var status: String? = null
+    private var duration: Long? = null
+    @SerializedName("web_url") private var webUrl: String? = null
+    private var project: JobDetails.Project? = null
+    private var executor: JobDetails.Executor? = null
+    private var parallelism: Long? = null
+    @SerializedName("parallel_runs") private var parallelRuns: List<ParallelRunBody?>? = null
+    @SerializedName("latest_workflow") private var latestWorkflow: JobDetails.LatestWorkflow? = null
+    private var pipeline: JobDetails.Pipeline? = null
+    private var organization: JobDetails.Organization? = null
+    private var contexts: List<JobDetails.Context?>? = null
+    private var messages: List<JobDetails.Message?>? = null
+    @SerializedName("created_at") private var createdAt: String? = null
+    @SerializedName("queued_at") private var queuedAt: String? = null
+    @SerializedName("started_at") private var startedAt: String? = null
+    @SerializedName("stopped_at") private var stoppedAt: String? = null
+
     fun toJobDetails() = JobDetails(
         name = required("name", name),
         number = required("number", number),
@@ -83,7 +83,10 @@ private class JobDetailsBody(
     )
 }
 
-private class ParallelRunBody(val index: Long?, val status: String?)
+private class ParallelRunBody {
+    var index: Long? = null
+    var status: String? = null
+}
 
 private fun <T : Any, R> requiredItems(field: String, items: List<T?>?, decode: (String, T) -> R): List<R> =
     required(field, items).mapIndexed { index, item ->
