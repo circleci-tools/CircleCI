@@ -2,7 +2,9 @@ package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v2.request.MakeDecisionRequest
 import com.github.unhappychoice.circleci.v2.response.Decision
+import com.google.gson.Gson
 import com.google.gson.JsonParseException
+import com.google.gson.JsonParser
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
@@ -134,6 +136,10 @@ object PolicyDecisionDecodingSpec : Spek({
             decisionClient("[$body]").getDecisionLogs("owner-id", "config")
                 .test().assertNoValues().assertError(JsonParseException::class.java)
         }
+    }
+
+    test("serializes a decision with hard and soft failures using the API field names") {
+        assertEquals(JsonParser.parseString(failingDecision), Gson().toJsonTree(failed))
     }
 
     test("decodes a direct decision with rule failures") {
