@@ -44,6 +44,7 @@ import com.github.unhappychoice.circleci.v2.response.User
 import com.github.unhappychoice.circleci.v2.response.Webhook
 import com.github.unhappychoice.circleci.v2.response.WebhookScope
 import com.google.gson.JsonNull
+import com.google.gson.JsonObject
 import com.google.gson.JsonParseException
 import com.google.gson.JsonParser
 import com.google.gson.JsonSyntaxException
@@ -523,81 +524,86 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         }
     }
 
-    val jobDetailsJson = """
-        {
-          "web_url": "https://app.circleci.com/jobs/123",
-          "project": {
-            "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
-            "slug": "$projectSlug",
-            "name": "api-preview-docs",
-            "external_url": "https://github.com/CircleCI-Public/api-preview-docs"
-          },
-          "parallel_runs": [{"index": 0, "status": "success"}],
-          "started_at": "2020-01-13T18:51:40Z",
-          "latest_workflow": {"id": "8469d90e-f7b9-4642-80da-8aa6244431ac", "name": "build-and-test"},
-          "name": "build",
-          "executor": {"type": "docker", "resource_class": "medium"},
-          "parallelism": 1,
-          "status": "success",
-          "number": 123,
-          "pipeline": {"id": "5034460f-c7c4-4c43-9457-de07e2029e7b"},
-          "duration": 42000,
-          "created_at": "2020-01-13T18:51:38Z",
-          "messages": [{"type": "info", "message": "Job completed", "reason": "success"}],
-          "contexts": [{"name": "build-context"}],
-          "organization": {"name": "CircleCI-Public"},
-          "queued_at": "2020-01-13T18:51:39Z",
-          "stopped_at": "2020-01-13T18:52:22Z"
+    val jobDetailsJson = jobDetailsJson(projectSlug)
+    listOf("sync" to false, "async" to true).forEach { (mode, asynchronous) ->
+        test("decodes job details using the CircleCI response schema in $mode mode") {
+            withResponse(jobDetailsJson, "GET", jobPath, asynchronous = asynchronous) { client ->
+                val details = client.getJobDetails(projectSlug, "123").blockingSingle()
+                val expected = JobDetails(
+                    name = "build",
+                    number = 123,
+                    status = "success",
+                    duration = 42000,
+                    webUrl = "https://app.circleci.com/jobs/123",
+                    project = JobDetails.Project(
+                        id = "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+                        slug = projectSlug,
+                        name = "api-preview-docs",
+                        externalUrl = "https://github.com/CircleCI-Public/api-preview-docs"
+                    ),
+                    executor = JobDetails.Executor(type = "docker", resourceClass = "medium"),
+                    parallelism = 1,
+                    parallelRuns = listOf(JobDetails.ParallelRun(0, "success")),
+                    latestWorkflow = JobDetails.LatestWorkflow("8469d90e-f7b9-4642-80da-8aa6244431ac", "build-and-test"),
+                    pipeline = JobDetails.Pipeline("5034460f-c7c4-4c43-9457-de07e2029e7b"),
+                    organization = JobDetails.Organization("CircleCI-Public"),
+                    contexts = listOf(JobDetails.Context("build-context")),
+                    messages = listOf(JobDetails.Message("info", "Job completed", "success")),
+                    createdAt = "2020-01-13T18:51:38Z",
+                    queuedAt = "2020-01-13T18:51:39Z",
+                    startedAt = "2020-01-13T18:51:40Z",
+                    stoppedAt = "2020-01-13T18:52:22Z"
+                )
+                assertEquals(expected, details)
+            }
         }
-    """.trimIndent()
 
-    test("decodes job details using the CircleCI response schema") {
-        withResponse(jobDetailsJson, "GET", jobPath) { client ->
-            val details = client.getJobDetails(projectSlug, "123").blockingSingle()
-            val expected = JobDetails(
-                name = "build",
-                number = 123,
-                status = "success",
-                duration = 42000,
-                webUrl = "https://app.circleci.com/jobs/123",
-                project = JobDetails.Project(
-                    id = "497f6eca-6276-4993-bfeb-53cbbbba6f08",
-                    slug = projectSlug,
-                    name = "api-preview-docs",
-                    externalUrl = "https://github.com/CircleCI-Public/api-preview-docs"
-                ),
-                executor = JobDetails.Executor(type = "docker", resourceClass = "medium"),
-                parallelism = 1,
-                parallelRuns = listOf(JobDetails.ParallelRun(0, "success")),
-                latestWorkflow = JobDetails.LatestWorkflow("8469d90e-f7b9-4642-80da-8aa6244431ac", "build-and-test"),
-                pipeline = JobDetails.Pipeline("5034460f-c7c4-4c43-9457-de07e2029e7b"),
-                organization = JobDetails.Organization("CircleCI-Public"),
-                contexts = listOf(JobDetails.Context("build-context")),
-                messages = listOf(JobDetails.Message("info", "Job completed", "success")),
-                createdAt = "2020-01-13T18:51:38Z",
-                queuedAt = "2020-01-13T18:51:39Z",
-                startedAt = "2020-01-13T18:51:40Z",
-                stoppedAt = "2020-01-13T18:52:22Z"
-            )
-            assertEquals(expected, details)
+        test("decodes job details with null and omitted fields in $mode mode") {
+            val response = JsonParser.parseString(jobDetailsJson).asJsonObject.apply {
+                add("duration", JsonNull.INSTANCE)
+                add("status", JsonNull.INSTANCE)
+                remove("queued_at")
+                add("started_at", JsonNull.INSTANCE)
+                remove("stopped_at")
+                getAsJsonObject("project").remove("id")
+                getAsJsonArray("messages")[0].asJsonObject.remove("reason")
+            }
+            withResponse(response.toString(), "GET", jobPath, asynchronous = asynchronous) { client ->
+                val details = client.getJobDetails(projectSlug, "123").blockingSingle()
+                assertNull(details.duration)
+                assertNull(details.status)
+                assertNull(details.queuedAt)
+                assertNull(details.startedAt)
+                assertNull(details.stoppedAt)
+                assertNull(details.project.id)
+                assertNull(details.messages.single().reason)
+            }
         }
-    }
 
-    test("decodes job details with null and omitted fields") {
-        val response = JsonParser.parseString(jobDetailsJson).asJsonObject.apply {
-            add("duration", JsonNull.INSTANCE)
-            add("status", JsonNull.INSTANCE)
-            remove("stopped_at")
-            getAsJsonObject("project").remove("id")
-            getAsJsonArray("messages")[0].asJsonObject.remove("reason")
-        }
-        withResponse(response.toString(), "GET", jobPath) { client ->
-            val details = client.getJobDetails(projectSlug, "123").blockingSingle()
-            assertNull(details.duration)
-            assertNull(details.status)
-            assertNull(details.stoppedAt)
-            assertNull(details.project.id)
-            assertNull(details.messages.single().reason)
+        val invalidDetails = mapOf<String, JsonObject.() -> Unit>(
+            "number" to { remove("number") },
+            "parallelism" to { add("parallelism", JsonNull.INSTANCE) },
+            "project" to { remove("project") },
+            "project.slug" to { getAsJsonObject("project").remove("slug") },
+            "executor.resource_class" to { getAsJsonObject("executor").add("resource_class", JsonNull.INSTANCE) },
+            "latest_workflow.id" to { getAsJsonObject("latest_workflow").remove("id") },
+            "pipeline.id" to { getAsJsonObject("pipeline").remove("id") },
+            "organization.name" to { getAsJsonObject("organization").remove("name") },
+            "parallel_runs[0].index" to { getAsJsonArray("parallel_runs")[0].asJsonObject.remove("index") },
+            "contexts[1]" to { getAsJsonArray("contexts").add(JsonNull.INSTANCE) },
+            "messages" to { add("messages", JsonNull.INSTANCE) },
+            "messages[0].message" to { getAsJsonArray("messages")[0].asJsonObject.remove("message") }
+        )
+        invalidDetails.forEach { (field, invalidate) ->
+            test("rejects incomplete job details at $field in $mode mode") {
+                val response = JsonParser.parseString(jobDetailsJson).asJsonObject.apply(invalidate)
+                withResponse(response.toString(), "GET", jobPath, asynchronous = asynchronous) { client ->
+                    client.getJobDetails(projectSlug, "123").test().awaitDone(5, SECONDS)
+                        .assertNoValues().assertNotComplete().assertError { error ->
+                            error is JsonParseException && error.message.orEmpty().contains(field)
+                        }
+                }
+            }
         }
     }
 
@@ -1878,7 +1884,8 @@ private fun assertTriggerUpdate(request: UpdateTriggerRequest, expected: String)
 private data class RecordedRequest(val method: String, val uri: URI, val headers: Headers, val body: String)
 
 private fun withResponse(
-    json: String, method: String, path: String, status: Int = 200, call: (CircleCIAPIClientV2) -> Unit
+    json: String, method: String, path: String, status: Int = 200,
+    asynchronous: Boolean = false, call: (CircleCIAPIClientV2) -> Unit
 ): String {
     val request = CompletableFuture<RecordedRequest>()
     val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
@@ -1894,7 +1901,8 @@ private fun withResponse(
     }
     server.start()
     try {
-        call(CircleCIAPIClient("test-token").clientV2("http://127.0.0.1:${server.address.port}/api/v2/"))
+        val api = if (asynchronous) CircleCIAPIClient.async("test-token") else CircleCIAPIClient("test-token")
+        call(api.clientV2("http://127.0.0.1:${server.address.port}/api/v2/"))
         val recorded = request.get(1, SECONDS)
         assertEquals(method, recorded.method)
         assertEquals(URI.create("/api/v2$path"), recorded.uri)

@@ -190,7 +190,7 @@ object CircleCIServerSpec : Spek({
                 origin.useHttps(serverTls.sslSocketFactory())
                 origin.start()
                 origin.enqueue(MockResponse(body = """{"items":[],"next_page_token":"next"}"""))
-                origin.enqueue(MockResponse(body = """{"name":"build","number":123,"status":"success"}"""))
+                origin.enqueue(MockResponse(body = jobDetailsJson("gh/org/repo")))
                 val url = origin.url("/").toString()
                 val client = CircleCIAPIClient.server(
                     token, if (asynchronous) url else url.removeSuffix("/"), asynchronous, transport,
@@ -200,7 +200,10 @@ object CircleCIServerSpec : Spek({
                     .doOnNext { assertEquals(asynchronous, Thread.currentThread() !== caller) }
                     .blockingSingle()
                 assertEquals("next", page.nextPageToken)
-                assertEquals("build", client.getJobDetails("gh/org/repo", "123").blockingSingle().name)
+                val details = client.getJobDetails("gh/org/repo", "123").blockingSingle()
+                assertEquals("build", details.name)
+                assertEquals("gh/org/repo", details.project.slug)
+                assertEquals("Job completed", details.messages.single().message)
 
                 listOf("/api/v2/workflow/workflow-id/job", "/api/v2/project/gh%2Forg%2Frepo/job/123").forEach { path ->
                     val request = origin.takeRequest(5, SECONDS)!!
