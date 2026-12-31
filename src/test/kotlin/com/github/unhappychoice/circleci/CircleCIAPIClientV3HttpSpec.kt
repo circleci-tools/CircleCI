@@ -537,8 +537,12 @@ object CircleCIAPIClientV3HttpSpec : Spek({
         listOf(
             Triple("missing type", """{"message":"Invalid workflow"}""", ".type"),
             Triple("null type", """{"type":null,"message":"Invalid workflow"}""", ".type"),
+            Triple("numeric type", """{"type":42,"message":"Invalid workflow"}""", ".type"),
+            Triple("boolean type", """{"type":false,"message":"Invalid workflow"}""", ".type"),
             Triple("missing message", """{"type":"config"}""", ".message"),
             Triple("null message", """{"type":"config","message":null}""", ".message"),
+            Triple("numeric message", """{"type":"config","message":42}""", ".message"),
+            Triple("boolean message", """{"type":"config","message":false}""", ".message"),
             Triple("null entry", "null", "")
         ).forEach { (scenario, entry, suffix) ->
             test("rejects $field with a $scenario in run details, polling and listings") {
