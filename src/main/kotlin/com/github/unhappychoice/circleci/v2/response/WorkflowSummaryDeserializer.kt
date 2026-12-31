@@ -27,7 +27,7 @@ internal class WorkflowSummaryDeserializer : JsonDeserializer<WorkflowSummary> {
         mttr = nullableLong("mttr"),
         durationMetrics = section("duration_metrics").durations(),
         totalCreditsUsed = nullableLong("total_credits_used"),
-        completedRuns = long("completed_runs"),
+        completedRuns = nullableLong("completed_runs"),
         windowStart = string("window_start"),
         windowEnd = string("window_end")
     )

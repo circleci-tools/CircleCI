@@ -39,12 +39,12 @@ object WorkflowSummaryResponseSpec : Spek({
 
     val required = listOf(
         "metrics", "trends", "metrics.duration_metrics",
-        "metrics.total_runs", "metrics.successful_runs", "metrics.failed_runs", "metrics.completed_runs",
+        "metrics.total_runs", "metrics.successful_runs", "metrics.failed_runs",
         "metrics.success_rate", "metrics.throughput", "metrics.window_start", "metrics.window_end",
         "trends.total_runs", "trends.failed_runs", "trends.success_rate", "trends.throughput",
         "trends.mttr", "trends.total_credits_used"
     )
-    val nullable = listOf("metrics.mttr", "metrics.total_credits_used") +
+    val nullable = listOf("metrics.mttr", "metrics.total_credits_used", "metrics.completed_runs") +
         listOf("min", "mean", "median", "p95", "max", "standard_deviation").map { "metrics.duration_metrics.$it" }
 
     (required + nullable).forEach { path ->
@@ -59,6 +59,13 @@ object WorkflowSummaryResponseSpec : Spek({
                 assertRejected(body.toString())
             }
         }
+    }
+
+    test("accepts an explicit null for completed runs") {
+        val body = JsonParser.parseString(workflowSummaryBody()).asJsonObject
+        body.getAsJsonObject("metrics").add("completed_runs", JsonNull.INSTANCE)
+        val summary = decodeSummary(body.toString()).assertComplete().assertNoErrors().values().single()
+        assertEquals(null, summary.metrics.completedRuns)
     }
 
     test("rejects invalid summary objects and measurements") {
