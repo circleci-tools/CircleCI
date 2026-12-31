@@ -3,15 +3,28 @@ package com.github.unhappychoice.circleci
 import com.github.unhappychoice.circleci.v3.response.RunResponse
 import io.reactivex.rxjava3.core.Observable
 import io.reactivex.rxjava3.disposables.CompositeDisposable
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.spekframework.spek2.Spek
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit.SECONDS
 import java.util.concurrent.TimeoutException
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 object PollLookupCancellationSpec : Spek({
+    test("disposal after lookup completion skips scheduling an interrupt") {
+        val task = FutureTask { Unit }
+        var interruptScheduled = false
+        val cancellation = task.onDisposeIfRunning { interruptScheduled = true }
+
+        task.run()
+        cancellation.dispose()
+
+        assertFalse(interruptScheduled)
+    }
+
     listOf("disposed", "expired").forEach { state ->
         test("$state lookups release all workers while upstream disposals are blocked") {
             val gate = DisposalGate()

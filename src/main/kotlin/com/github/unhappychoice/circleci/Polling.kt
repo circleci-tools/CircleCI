@@ -83,17 +83,19 @@ internal class PollCancellation(private val deadlineReached: () -> Boolean) : ()
     fun runLookup(subscribe: () -> Unit) {
         val task = FutureTask(subscribe)
         val interrupt = Runnable { task.cancel(true) }
-        val cancellation = Disposable.fromRunnable {
-            synchronized(task) {
-                if (!task.isDone) lookupInterrupts.execute(interrupt)
-            }
-        }
+        val cancellation = task.onDisposeIfRunning { lookupInterrupts.execute(interrupt) }
         try {
             if (running.add(cancellation)) task.run()
         } finally {
             // Each lookup worker leaves at most one interrupt queued, even if disposal races completion.
             if (!running.delete(cancellation)) synchronized(task) { lookupInterrupts.remove(interrupt) }
         }
+    }
+}
+
+internal fun FutureTask<*>.onDisposeIfRunning(action: () -> Unit): Disposable = Disposable.fromRunnable {
+    synchronized(this) {
+        if (!isDone) action()
     }
 }
 
