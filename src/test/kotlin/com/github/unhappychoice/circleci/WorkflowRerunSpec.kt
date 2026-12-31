@@ -2,6 +2,7 @@ package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v2.request.RerunWorkflowRequest
 import com.github.unhappychoice.circleci.v2.response.WorkflowId
+import com.google.gson.Gson
 import com.google.gson.JsonParser
 import com.google.gson.JsonSyntaxException
 import com.sun.net.httpserver.HttpServer
@@ -20,6 +21,18 @@ object WorkflowRerunSpec : Spek({
         withRerunResponse("{}", """{"workflow_id":" rerun-id "}""") {
             it.rerunWorkflow("workflow-id").test().assertResult(WorkflowId(" rerun-id "))
         }
+    }
+
+    test("round-trips a workflow ID using the workflow_id field") {
+        val gson = Gson()
+        val id = WorkflowId(" rerun-id ")
+        val json = gson.toJson(id)
+        assertEquals("""{"workflow_id":" rerun-id "}""", json)
+        assertEquals(id, gson.fromJson(json, WorkflowId::class.java))
+    }
+
+    test("serializes a null workflow ID response as JSON null") {
+        assertEquals("null", Gson().toJson(null, WorkflowId::class.java))
     }
 
     listOf(
