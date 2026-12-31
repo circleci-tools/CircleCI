@@ -21,10 +21,10 @@ internal class FlakyTestsAdapterFactory : TypeAdapterFactory {
     }
 }
 
-private class FlakyTestsBody(
-    val `flaky-tests`: List<FlakyTestBody?>?,
-    val `total-flaky-tests`: Double?
-) {
+private class FlakyTestsBody {
+    private var `flaky-tests`: List<FlakyTestBody?>? = null
+    private var `total-flaky-tests`: Double? = null
+
     fun toResult() = FlakyTests(
         required("flaky-tests", `flaky-tests`).mapIndexed { index, test ->
             required("flaky-tests[$index]", test).toResult()
@@ -33,24 +33,24 @@ private class FlakyTestsBody(
     )
 }
 
-private class FlakyTestBody(
-    val `time-wasted`: Long?,
-    val `workflow-created-at`: String?,
-    val `workflow-id`: String?,
-    val classname: String?,
-    val `pipeline-number`: Long?,
-    val `workflow-name`: String?,
-    val `test-name`: String?,
-    val `job-name`: String?,
-    val `job-number`: Long?,
-    val `pipeline-id`: String?,
-    val `rerun-workflow-id`: String?,
-    val `test-result`: String?,
-    val `workflow-rerun-number`: Long?,
-    val `times-flaked`: Long?,
-    val source: String?,
-    val file: String?
-) {
+private class FlakyTestBody {
+    private var `time-wasted`: Long? = null
+    private var `workflow-created-at`: String? = null
+    private var `workflow-id`: String? = null
+    private var classname: String? = null
+    private var `pipeline-number`: Long? = null
+    private var `workflow-name`: String? = null
+    private var `test-name`: String? = null
+    private var `job-name`: String? = null
+    private var `job-number`: Long? = null
+    private var `pipeline-id`: String? = null
+    private var `rerun-workflow-id`: String? = null
+    private var `test-result`: String? = null
+    private var `workflow-rerun-number`: Long? = null
+    private var `times-flaked`: Long? = null
+    private var source: String? = null
+    private var file: String? = null
+
     fun toResult() = FlakyTests.FlakyTest(
         `time-wasted`,
         required("workflow-created-at", `workflow-created-at`),
