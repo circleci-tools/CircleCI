@@ -10,13 +10,13 @@ import java.util.concurrent.TimeUnit.SECONDS
 object InsightsBranchFilterSpec : Spek({
     val project = "gh/example/project"
 
-    fun CircleCIAPIClientV2.requests(allBranches: Boolean?, branch: String?): List<Observable<*>> = listOf(
-        getProjectWorkflowMetrics(project, allBranches = allBranches, branch = branch),
-        getProjectWorkflowRuns(project, "ci", allBranches = allBranches, branch = branch),
-        getProjectWorkflowJobMetrics(project, "ci", allBranches = allBranches, branch = branch),
-        getProjectWorkflowJobMetrics(project, "ci", allBranches = allBranches, branch = branch, jobName = "lint"),
-        getWorkflowSummary(project, "ci", allBranches, branch),
-        getProjectWorkflowTestMetrics(project, "ci", allBranches, branch)
+    fun CircleCIAPIClientV2.requests(allBranches: Boolean?, branch: String?): List<Pair<Observable<*>, String>> = listOf(
+        getProjectWorkflowMetrics(project, allBranches = allBranches, branch = branch) to "{}",
+        getProjectWorkflowRuns(project, "ci", allBranches = allBranches, branch = branch) to "{}",
+        getProjectWorkflowJobMetrics(project, "ci", allBranches = allBranches, branch = branch) to "{}",
+        getProjectWorkflowJobMetrics(project, "ci", allBranches = allBranches, branch = branch, jobName = "lint") to "{}",
+        getWorkflowSummary(project, "ci", allBranches, branch) to "{}",
+        getProjectWorkflowTestMetrics(project, "ci", allBranches, branch) to emptyTestMetrics
     )
 
     listOf(true, false).forEach { allBranches ->
@@ -26,8 +26,8 @@ object InsightsBranchFilterSpec : Spek({
                 val baseUrl = server.url("/api/").toString()
                 val clients = listOf(CircleCIAPIClient("token", baseUrl), CircleCIAPIClient.async("token", baseUrl))
                 clients.forEach { client ->
-                    client.clientV2().requests(allBranches, "main").forEach { request ->
-                        server.enqueue(MockResponse(body = "{}"))
+                    client.clientV2().requests(allBranches, "main").forEach { (request, body) ->
+                        server.enqueue(MockResponse(body = body))
                         request.test().awaitDone(5, SECONDS).assertFailure(IllegalArgumentException::class.java)
                     }
                 }
@@ -41,8 +41,8 @@ object InsightsBranchFilterSpec : Spek({
             MockWebServer().use { server ->
                 server.start()
                 val client = CircleCIAPIClient("token", server.url("/api/").toString()).clientV2()
-                client.requests(allBranches, branch).forEach { request ->
-                    server.enqueue(MockResponse(body = "{}"))
+                client.requests(allBranches, branch).forEach { (request, body) ->
+                    server.enqueue(MockResponse(body = body))
                     request.blockingSingle()
                     val url = server.takeRequest().url
                     assertEquals(listOfNotNull(allBranches?.toString()), url.queryParameterValues("all-branches"))

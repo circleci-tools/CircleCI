@@ -1,5 +1,6 @@
 package com.github.unhappychoice.circleci.v2.response
 
+import com.google.gson.annotations.JsonAdapter
 import com.google.gson.annotations.SerializedName
 import java.util.Objects
 
@@ -133,6 +134,7 @@ data class WorkflowSummary(
     )
 }
 
+@JsonAdapter(TestMetricsAdapterFactory::class, nullSafe = false)
 data class TestMetricsResponse(
     @SerializedName("average_test_count") val averageTestCount: Long,
     @SerializedName("most_failed_tests") val mostFailedTests: List<FailedTest>,
