@@ -1,13 +1,17 @@
 package com.github.unhappychoice.circleci
 
+import com.github.unhappychoice.circleci.v2.response.Actor
 import com.github.unhappychoice.circleci.v2.response.Schedule
+import com.github.unhappychoice.circleci.v2.response.ScheduleAdapterFactory
 import com.github.unhappychoice.circleci.v2.response.ScheduleListResponse
 import com.github.unhappychoice.circleci.v2.response.ScheduleTimetable
 import com.google.gson.Gson
+import com.google.gson.GsonBuilder
 import com.google.gson.JsonNull
 import com.google.gson.JsonParseException
 import com.google.gson.JsonParser
 import com.google.gson.JsonSyntaxException
+import com.google.gson.reflect.TypeToken
 import com.sun.net.httpserver.HttpServer
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -47,6 +51,20 @@ object ScheduleResponseSpec : Spek({
         val page = JsonParser.parseString("""{"items":[$item]}""")
         val gson = Gson()
         assertEquals(page, gson.toJsonTree(gson.fromJson(page, ScheduleListResponse::class.java)))
+    }
+
+    test("delegates standalone actor decoding without requiring schedule fields") {
+        val adapter = ScheduleAdapterFactory().create(Gson(), TypeToken.get(Actor::class.java))
+        val json = """{"id":"actor-id","login":"example","name":"Example"}"""
+
+        assertEquals(Actor("actor-id", "example", "Example", null), adapter.fromJson(json))
+    }
+
+    test("decodes a timetable without optional calendar fields or JDK Unsafe") {
+        val gson = GsonBuilder().disableJdkUnsafe().create()
+        val json = """{"per-hour":2,"hours-of-day":[8,16]}"""
+
+        assertEquals(ScheduleTimetable(2, listOf(8, 16), null, null, null), gson.fromJson(json, ScheduleTimetable::class.java))
     }
 
     test("rejects a null schedule") {

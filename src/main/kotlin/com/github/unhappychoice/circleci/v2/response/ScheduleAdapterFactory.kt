@@ -58,11 +58,11 @@ internal class ScheduleTimetableDeserializer : JsonDeserializer<ScheduleTimetabl
     }
 
     private data class Fields(
-        @SerializedName("per-hour") val perHour: Int?,
-        @SerializedName("hours-of-day") val hoursOfDay: List<Int?>?,
-        @SerializedName("days-of-week") val daysOfWeek: List<String?>?,
-        @SerializedName("days-of-month") val daysOfMonth: List<Int?>?,
-        val months: List<String?>?
+        @SerializedName("per-hour") val perHour: Int? = null,
+        @SerializedName("hours-of-day") val hoursOfDay: List<Int?>? = null,
+        @SerializedName("days-of-week") val daysOfWeek: List<String?>? = null,
+        @SerializedName("days-of-month") val daysOfMonth: List<Int?>? = null,
+        val months: List<String?>? = null
     )
 
     private fun <T : Any> List<T?>.requireEntries(field: String): List<T> =
