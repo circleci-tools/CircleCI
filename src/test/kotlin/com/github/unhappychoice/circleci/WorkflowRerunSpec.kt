@@ -23,6 +23,13 @@ object WorkflowRerunSpec : Spek({
         }
     }
 
+    test("ignores nested workflow IDs before and after the top-level workflow ID") {
+        val response = """{"before":{"workflow_id":"first"},"workflow_id":"rerun-id","after":[{"workflow_id":"last"}]}"""
+        withRerunResponse("{}", response) {
+            it.rerunWorkflow("workflow-id").test().assertResult(WorkflowId("rerun-id"))
+        }
+    }
+
     test("round-trips a workflow ID using the workflow_id field") {
         val gson = Gson()
         val id = WorkflowId(" rerun-id ")
