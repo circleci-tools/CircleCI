@@ -29,6 +29,7 @@ import com.github.unhappychoice.circleci.v2.response.ContextEnvironmentVariableU
 import com.github.unhappychoice.circleci.v2.response.ContextProjectRestrictionsList
 import com.github.unhappychoice.circleci.v2.response.ContextRestriction
 import com.github.unhappychoice.circleci.v2.response.EnvironmentVariable
+import com.github.unhappychoice.circleci.v2.response.FlakyTests
 import com.github.unhappychoice.circleci.v2.response.FlakyTests.FlakyTest
 import com.github.unhappychoice.circleci.v2.response.JobDetails
 import com.github.unhappychoice.circleci.v2.response.Organization
@@ -43,7 +44,9 @@ import com.github.unhappychoice.circleci.v2.response.URLOrbAllowListEntryList
 import com.github.unhappychoice.circleci.v2.response.User
 import com.github.unhappychoice.circleci.v2.response.Webhook
 import com.github.unhappychoice.circleci.v2.response.WebhookScope
+import com.google.gson.Gson
 import com.google.gson.JsonNull
+import com.google.gson.JsonObject
 import com.google.gson.JsonParseException
 import com.google.gson.JsonParser
 import com.google.gson.JsonSyntaxException
@@ -294,6 +297,58 @@ object CircleCIAPIClientV2HttpSpec : Spek({
             assertNull(webhook.autoDisabledAt)
         }
         assertEquals(JsonParser.parseString("""{"name":"Renamed"}"""), JsonParser.parseString(body))
+    }
+
+    test("accepts an empty flaky-test list with an explicit zero total") {
+        withResponse("""{"flaky-tests":[],"total-flaky-tests":0}""", "GET", "/insights/gh%2Forg%2Frepo/flaky-tests") { client ->
+            client.getFlakyTests("gh/org/repo").test().assertResult(FlakyTests(emptyList(), 0.0))
+        }
+    }
+
+    test("rejects missing or null flaky-test results and totals without emitting a value") {
+        listOf(
+            "null",
+            """{"flaky-tests":[]}""",
+            """{"flaky-tests":[],"total-flaky-tests":null}""",
+            """{"total-flaky-tests":1}""",
+            """{"flaky-tests":null,"total-flaky-tests":1}""",
+            """{"flaky-tests":[null],"total-flaky-tests":1}"""
+        ).forEach { response ->
+            withResponse(response, "GET", "/insights/gh%2Forg%2Frepo/flaky-tests") { client ->
+                client.getFlakyTests("gh/org/repo").test().assertFailure(JsonParseException::class.java)
+            }
+        }
+    }
+
+    test("distinguishes zero flaky-test counts from missing or null required fields") {
+        val entry = JsonParser.parseString(
+            """
+            {
+                "workflow-created-at":"2024-01-01T00:00:00Z", "workflow-name":"build",
+                "test-name":"example", "job-name":"test",
+                "pipeline-number":0, "job-number":0, "times-flaked":0
+            }
+            """.trimIndent()
+        ).asJsonObject
+        fun response(test: JsonObject) = """{"flaky-tests":[$test],"total-flaky-tests":1}"""
+        val path = "/insights/gh%2Forg%2Frepo/flaky-tests"
+        withResponse(response(entry), "GET", path) { client ->
+            val tests = client.getFlakyTests("gh/org/repo").blockingSingle()
+            assertEquals(JsonParser.parseString(response(entry)), Gson().toJsonTree(tests))
+            val result = tests.`flaky-tests`.single()
+            assertEquals(0L, result.`times-flaked`)
+            assertEquals(0L, result.`pipeline-number`)
+            assertEquals(0L, result.`job-number`)
+        }
+        entry.keySet().forEach { field ->
+            val missing = entry.deepCopy().apply { remove(field) }
+            val withNull = entry.deepCopy().apply { add(field, null) }
+            listOf(missing, withNull).forEach { invalid ->
+                withResponse(response(invalid), "GET", path) { client ->
+                    client.getFlakyTests("gh/org/repo").test().assertFailure(JsonParseException::class.java)
+                }
+            }
+        }
     }
 
     test("decodes Insights flaky-test counts, nullable metadata, and time wasted") {
