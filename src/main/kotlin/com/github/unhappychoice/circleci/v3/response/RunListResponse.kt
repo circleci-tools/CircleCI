@@ -1,5 +1,6 @@
 package com.github.unhappychoice.circleci.v3.response
 
+import com.github.unhappychoice.circleci.StrictStringAdapter
 import com.google.gson.JsonDeserializationContext
 import com.google.gson.JsonDeserializer
 import com.google.gson.JsonElement
@@ -112,7 +113,10 @@ data class RunListResponse(val data: List<RunSummary>, val page: Page) {
 
     data class Project(val id: String)
 
-    data class Page(val next: String?, val prev: String?)
+    data class Page(
+        @JsonAdapter(StrictStringAdapter::class) val next: String?,
+        @JsonAdapter(StrictStringAdapter::class) val prev: String?
+    )
 }
 
 internal class RunListingWorkflowDeserializer : JsonDeserializer<RunListResponse.Workflow> {

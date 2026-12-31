@@ -693,7 +693,11 @@ object CircleCIAPIClientV3HttpSpec : Spek({
         "data" to """{"page":{}}""",
         "data" to """{"data":null,"page":{}}""",
         "page" to """{"data":[]}""",
-        "page" to """{"data":[],"page":null}"""
+        "page" to """{"data":[],"page":null}""",
+        "page.next" to """{"data":[],"page":{"next":false}}""",
+        "page.next" to """{"data":[],"page":{"next":123}}""",
+        "page.prev" to """{"data":[],"page":{"prev":false}}""",
+        "page.prev" to """{"data":[],"page":{"prev":123}}"""
     ).forEach { (field, body) ->
         test("all V3 listings reject $body and identify the invalid $field field") {
             MockWebServer().use { server ->
@@ -710,6 +714,22 @@ object CircleCIAPIClientV3HttpSpec : Spek({
                         error is JsonSyntaxException && error.message.orEmpty().contains(field)
                     }
                 }
+            }
+        }
+    }
+
+    listOf(
+        Triple("{}", null, null),
+        Triple("""{"next":null,"prev":null}""", null, null),
+        Triple("""{"next":"00123","prev":"back+/="}""", "00123", "back+/=")
+    ).forEach { (page, next, prev) ->
+        test("project and run listings preserve cursors in $page") {
+            MockWebServer().use { server ->
+                server.start()
+                repeat(2) { server.enqueue(MockResponse(body = """{"data":[],"page":$page}""")) }
+                val client = server.client()
+                assertEquals(ProjectListResponse.Page(next, prev), client.listFollowedProjects().blockingSingle().page)
+                assertEquals(RunListResponse.Page(next, prev), client.listMyRuns().blockingSingle().page)
             }
         }
     }

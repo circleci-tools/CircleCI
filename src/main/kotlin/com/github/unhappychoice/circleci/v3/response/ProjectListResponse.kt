@@ -1,5 +1,6 @@
 package com.github.unhappychoice.circleci.v3.response
 
+import com.github.unhappychoice.circleci.StrictStringAdapter
 import com.google.gson.JsonDeserializationContext
 import com.google.gson.JsonDeserializer
 import com.google.gson.JsonElement
@@ -23,7 +24,10 @@ data class ProjectListResponse(val data: List<ProjectSummary>, val page: Page) {
 
     data class OrganizationAttributes(val name: String)
 
-    data class Page(val next: String?, val prev: String?)
+    data class Page(
+        @JsonAdapter(StrictStringAdapter::class) val next: String?,
+        @JsonAdapter(StrictStringAdapter::class) val prev: String?
+    )
 }
 
 internal class ProjectSummaryDeserializer : JsonDeserializer<ProjectListResponse.ProjectSummary> {
