@@ -28,11 +28,19 @@ object InsightsTestMetricsValidationSpec : Spek({
         request(emptyTestMetrics).assertResult(TestMetricsResponse(0, emptyList(), 0, emptyList(), 0, 0, emptyList()))
     }
 
-    test("rejects an empty object") {
-        request("{}").assertFailure(JsonSyntaxException::class.java)
+    listOf("{}", "null", "[]").forEach { body ->
+        test("rejects invalid test metrics ($body)") {
+            request(body).assertFailure(JsonSyntaxException::class.java)
+        }
     }
 
     val metrics = JsonParser.parseString(emptyTestMetrics).asJsonObject
+    test("rejects a numeric string for total_test_runs") {
+        val body = metrics.deepCopy()
+        body.addProperty("total_test_runs", "0")
+        request(body.toString()).assertFailure(JsonSyntaxException::class.java)
+    }
+
     listOf("0.5", "9223372036854775808").forEach { count ->
         test("rejects total_test_runs outside the Long domain ($count)") {
             val body = metrics.deepCopy()
@@ -53,6 +61,12 @@ object InsightsTestMetricsValidationSpec : Spek({
             body.getAsJsonArray(field).add(JsonNull.INSTANCE)
             request(body.toString()).assertFailure(JsonSyntaxException::class.java)
         }
+    }
+
+    test("rejects a numeric test_name") {
+        val body = metrics.deepCopy()
+        body.getAsJsonArray("most_failed_tests")[0].asJsonObject.addProperty("test_name", 1)
+        request(body.toString()).assertFailure(JsonSyntaxException::class.java)
     }
 
     test("accepts zero nested counts and a null workflow ID") {
