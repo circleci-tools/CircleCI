@@ -3,6 +3,7 @@ package com.github.unhappychoice.circleci
 import com.github.unhappychoice.circleci.v2.response.DurationMetrics
 import com.google.gson.JsonNull
 import com.google.gson.JsonParser
+import com.google.gson.JsonPrimitive
 import com.google.gson.JsonSyntaxException
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -69,10 +70,26 @@ object WorkflowSummaryResponseSpec : Spek({
     }
 
     test("rejects invalid summary objects and measurements") {
+        assertRejected("[]")
         assertRejected("{}")
         assertRejected("null")
         assertRejected(workflowSummaryBody().replace("\"total_runs\": 5", "\"total_runs\": 0.5"))
         assertRejected(workflowSummaryBody().replace("\"throughput\": 2.5", "\"throughput\": 1e50"))
+    }
+
+    listOf("window_start" to JsonPrimitive(0), "total_runs" to JsonPrimitive("5")).forEach { (key, value) ->
+        test("rejects a workflow summary with the wrong JSON type for metrics.$key") {
+            val body = JsonParser.parseString(workflowSummaryBody()).asJsonObject
+            body.getAsJsonObject("metrics").add(key, value)
+            assertRejected(body.toString())
+        }
+    }
+
+    test("accepts a summary without workflow names") {
+        val body = JsonParser.parseString(workflowSummaryBody()).asJsonObject
+        body.remove("workflow_names")
+        val summary = decodeSummary(body.toString()).assertComplete().assertNoErrors().values().single()
+        assertEquals(null, summary.workflowNames)
     }
 
     test("preserves zero counters and nullable trends") {
