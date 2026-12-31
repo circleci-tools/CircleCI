@@ -30,7 +30,7 @@ object ScheduleRequestSpec : Spek({
             .protocol(Protocol.HTTP_1_1)
             .code(if (request.method == "POST") 201 else 200)
             .message("OK")
-            .body("""{"id":"schedule-id","parameters":$parametersJson}""".toResponseBody())
+            .body(scheduleJson(parametersJson = parametersJson).toResponseBody())
             .build()
     }.build()
     val client = CircleCIAPIClient("test-token", "https://circleci.com/api/", httpClient).clientV2()
@@ -148,7 +148,7 @@ object ScheduleRequestSpec : Spek({
     }
 
     test("fractional schedule response parameters retain precision but cannot be sent in an update") {
-        val json = """{"parameters":{"branch":"main","threshold":0.1234567890123456789}}"""
+        val json = scheduleJson(parametersJson = """{"branch":"main","threshold":0.1234567890123456789}""")
         val schedule = Gson().fromJson(json, Schedule::class.java)
 
         assertEquals("0.1234567890123456789", schedule.parameters.getValue("threshold").toString())

@@ -213,7 +213,7 @@ object CircleCIAPIClientV2HttpSpec : Spek({
             parameters = mapOf("branch" to "main", "deploy" to true)
         )
         val path = "/project/gh%2Fexample%2Fproject/schedule"
-        val body = withResponse("""{"id":"schedule-id"}""", "POST", path, 201) { client ->
+        val body = withResponse(scheduleJson(), "POST", path, 201) { client ->
             client.createSchedule("gh/example/project", request).blockingSingle()
         }
         val expected = """
