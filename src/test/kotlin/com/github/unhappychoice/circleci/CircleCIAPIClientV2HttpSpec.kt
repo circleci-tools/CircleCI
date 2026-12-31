@@ -43,6 +43,7 @@ import com.github.unhappychoice.circleci.v2.response.URLOrbAllowListEntryList
 import com.github.unhappychoice.circleci.v2.response.User
 import com.github.unhappychoice.circleci.v2.response.Webhook
 import com.github.unhappychoice.circleci.v2.response.WebhookScope
+import com.google.gson.Gson
 import com.google.gson.JsonNull
 import com.google.gson.JsonParseException
 import com.google.gson.JsonParser
@@ -693,14 +694,14 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         }
     }
 
-    test("decodes an organization with an avatar URL") {
+    test("round-trips an organization with an avatar URL") {
         val response = """
             {"id":"org-id","name":"CircleCI","slug":"gh/circleci","vcs_type":"github","avatar_url":"https://example.com/org.png"}
         """.trimIndent()
         withResponse(response, "GET", "/organization/org-id") { client ->
-            client.getOrganization("org-id").test().assertResult(
-                Organization("org-id", "CircleCI", "gh/circleci", "github", "https://example.com/org.png")
-            )
+            val observer = client.getOrganization("org-id").test()
+            observer.assertResult(Organization("org-id", "CircleCI", "gh/circleci", "github", "https://example.com/org.png"))
+            assertEquals(JsonParser.parseString(response), Gson().toJsonTree(observer.values().single()))
         }
     }
 
