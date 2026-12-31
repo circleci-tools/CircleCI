@@ -50,16 +50,28 @@ internal class ProjectSummaryAdapterFactory : TypeAdapterFactory {
         listOf("metrics", "trends").forEach { group ->
             val values = entry.get(group).requiredObject("$path.$group")
             fields.forEach { field ->
-                if ((values.get(field) as? JsonPrimitive)?.isNumber != true) {
-                    throw JsonParseException("Expected a number at $path.$group.$field")
-                }
+                val fieldPath = "$path.$group.$field"
+                val value = values.get(field) as? JsonPrimitive
+                if (value?.isNumber != true) throw JsonParseException("Expected a number at $fieldPath")
+                if (group == "metrics" && field in longMetrics) value.requireLong(fieldPath)
             }
+        }
+    }
+
+    private fun JsonPrimitive.requireLong(path: String) {
+        val message = "Expected a signed 64-bit integer at $path"
+        val number = asString.toBigDecimalOrNull() ?: throw JsonParseException(message)
+        try {
+            number.longValueExact()
+        } catch (error: ArithmeticException) {
+            throw JsonParseException(message, error)
         }
     }
 
     private fun JsonElement?.requiredObject(path: String): JsonObject =
         this as? JsonObject ?: throw JsonParseException("Expected an object at $path")
 
+    private val longMetrics = setOf("total_runs", "total_credits_used", "total_duration_secs")
     private val commonFields = listOf("total_runs", "total_credits_used", "success_rate")
     private val projectFields = commonFields + listOf("total_duration_secs", "throughput")
     private val workflowFields = commonFields + "p95_duration_secs"

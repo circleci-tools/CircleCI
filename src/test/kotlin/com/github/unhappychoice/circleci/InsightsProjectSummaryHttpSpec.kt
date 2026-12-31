@@ -68,6 +68,39 @@ object InsightsProjectSummaryHttpSpec : Spek({
         assertEquals(0f, branch.trends.p95DurationSecs)
     }
 
+    listOf(
+        "project_data.metrics.total_runs" to "0.5",
+        "project_data.metrics.total_duration_secs" to "9223372036854775808",
+        "project_data.metrics.total_credits_used" to "-9223372036854775809",
+        "project_workflow_data[0].metrics.total_runs" to "1.00000000000000001",
+        "project_workflow_branch_data[0].metrics.total_credits_used" to "1e20"
+    ).forEach { (path, value) ->
+        test("rejects $value at $path") {
+            val error = assertThrows(JsonParseException::class.java) {
+                fetchSummary(orgId, projectId) {
+                    addWorkflows()
+                    parentOf(path).add(path.substringAfterLast('.'), JsonParser.parseString(value))
+                }
+            }
+            assertTrue(error.message.orEmpty().contains(path), error.message)
+        }
+    }
+
+    test("preserves Long boundaries and fractional workflow trends") {
+        val summary = fetchSummary(orgId, projectId) {
+            addWorkflows()
+            parentOf("project_data.metrics.total_runs").apply {
+                addProperty("total_runs", Long.MAX_VALUE)
+                addProperty("total_duration_secs", Long.MIN_VALUE)
+            }
+            parentOf("project_workflow_data[0].trends.total_runs").addProperty("total_runs", 0.5)
+        }
+
+        assertEquals(Long.MAX_VALUE, summary.projectData?.metrics?.totalRuns)
+        assertEquals(Long.MIN_VALUE, summary.projectData?.metrics?.totalDurationSecs)
+        assertEquals(0.5f, summary.projectWorkflowData?.single()?.trends?.totalRuns)
+    }
+
     listOf("project_workflow_data", "project_workflow_branch_data").forEach { section ->
         test("rejects a null entry in $section") {
             val error = assertThrows(JsonParseException::class.java) {
