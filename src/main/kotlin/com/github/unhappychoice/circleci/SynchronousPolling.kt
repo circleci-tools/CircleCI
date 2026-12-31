@@ -21,9 +21,10 @@ internal fun lookupWorker(stopped: PollCancellation) =
 
 private val lookupExecutor = pollExecutor("CircleCI-lookup-poll")
 private val requestExecutor = pollExecutor("CircleCI-request-poll")
+internal val lookupInterrupts = pollExecutor("CircleCI-lookup-interrupt", SYNCHRONOUS_POLL_LIMIT)
 
-private fun pollExecutor(name: String) = ThreadPoolExecutor(
-    SYNCHRONOUS_POLL_LIMIT, SYNCHRONOUS_POLL_LIMIT, 0L, MILLISECONDS, ArrayBlockingQueue(PENDING_POLL_LIMIT)
+private fun pollExecutor(name: String, capacity: Int = PENDING_POLL_LIMIT) = ThreadPoolExecutor(
+    SYNCHRONOUS_POLL_LIMIT, SYNCHRONOUS_POLL_LIMIT, 0L, MILLISECONDS, ArrayBlockingQueue(capacity)
 ) { task ->
     CircleCIWorker(task, name)
 }
