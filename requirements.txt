@@ -1,2 +1,2 @@
 -c requirements-lock.txt
-mkdocs-ng==1.12.0
+mkdocs-ng==1.13.0
