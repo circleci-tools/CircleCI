@@ -67,6 +67,8 @@ object InsightsTestMetricsHttpSpec : Spek({
                     "job_name": "test-windows"
                   }, {
                     "test_name": "explicitNullDuration",
+                    "failed_runs": 0,
+                    "total_runs": 0,
                     "p95_duration": null
                   }],
                   "most_failed_tests_extra": 2147483648,
@@ -100,7 +102,9 @@ object InsightsTestMetricsHttpSpec : Spek({
                     "flaky": false,
                     "job_name": "test-windows"
                   }, {
-                    "test_name": "missingDuration"
+                    "test_name": "missingDuration",
+                    "failed_runs": 0,
+                    "total_runs": 0
                   }],
                   "slowest_tests_extra": 2147483649,
                   "total_test_runs": 4,
