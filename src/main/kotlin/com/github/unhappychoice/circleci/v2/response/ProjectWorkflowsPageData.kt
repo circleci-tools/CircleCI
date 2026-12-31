@@ -1,5 +1,6 @@
 package com.github.unhappychoice.circleci.v2.response
 
+import com.google.gson.annotations.JsonAdapter
 import com.google.gson.annotations.SerializedName
 
 data class ProjectWorkflowsPageData(
@@ -19,11 +20,13 @@ data class ProjectWorkflowsPageData(
     val allBranches: List<String>? get() = all_branches
     val allWorkflows: List<String>? get() = all_workflows
 
+    @JsonAdapter(ProjectSummaryAdapterFactory::class)
     data class ProjectData(
         val metrics: SummaryMetrics,
         val trends: SummaryTrends
     )
 
+    @JsonAdapter(ProjectSummaryAdapterFactory::class, nullSafe = false)
     data class ProjectWorkflowData(
         @SerializedName("workflow_name") val workflow_name: String,
         val metrics: WorkflowMetrics,
@@ -32,6 +35,7 @@ data class ProjectWorkflowsPageData(
         val workflowName: String get() = workflow_name
     }
 
+    @JsonAdapter(ProjectSummaryAdapterFactory::class, nullSafe = false)
     data class ProjectWorkflowBranchData(
         @SerializedName("workflow_name") val workflow_name: String,
         val branch: String,
