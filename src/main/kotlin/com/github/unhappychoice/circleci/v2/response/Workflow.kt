@@ -1,15 +1,14 @@
 package com.github.unhappychoice.circleci.v2.response
 
 import com.github.unhappychoice.circleci.StrictStringAdapter
-import com.google.gson.JsonDeserializationContext
-import com.google.gson.JsonDeserializer
-import com.google.gson.JsonElement
-import com.google.gson.JsonObject
-import com.google.gson.JsonPrimitive
 import com.google.gson.JsonSyntaxException
 import com.google.gson.annotations.JsonAdapter
 import com.google.gson.annotations.SerializedName
-import java.lang.reflect.Type
+import com.google.gson.stream.JsonReader
+import com.google.gson.stream.JsonToken
+import com.google.gson.stream.JsonWriter
+
+private const val WORKFLOW_ID = "workflow_id"
 
 data class Workflow(
     @JsonAdapter(StrictStringAdapter::class) val id: String,
@@ -28,17 +27,30 @@ data class Workflow(
     @SerializedName("max_auto_reruns") val maxAutoReruns: Long? = null
 )
 
-@JsonAdapter(WorkflowIdDeserializer::class, nullSafe = false)
+@JsonAdapter(ResultAdapterFactory::class, nullSafe = false)
 data class WorkflowId(
-    @SerializedName("workflow_id") val workflowId: String
+    @SerializedName(WORKFLOW_ID) val workflowId: String
 )
 
-internal class WorkflowIdDeserializer : JsonDeserializer<WorkflowId> {
-    override fun deserialize(json: JsonElement, type: Type, context: JsonDeserializationContext): WorkflowId {
-        val id = (json as? JsonObject)?.get("workflow_id")
-        if (id !is JsonPrimitive || !id.isString || id.asString.isBlank()) {
-            throw JsonSyntaxException("Expected a nonblank string workflow ID")
+internal fun JsonReader.readWorkflowId(): WorkflowId {
+    if (peek() != JsonToken.BEGIN_OBJECT) throw JsonSyntaxException("Expected a workflow rerun object")
+    var id: String? = null
+    beginObject()
+    while (hasNext()) {
+        when (nextName()) {
+            WORKFLOW_ID -> id = readStringOrNull()
+            else -> skipValue()
         }
-        return WorkflowId(id.asString)
     }
+    endObject()
+    if (id.isNullOrBlank()) throw JsonSyntaxException("Expected a nonblank string workflow ID")
+    return WorkflowId(id)
+}
+
+internal fun JsonWriter.writeWorkflowId(id: WorkflowId?) {
+    if (id == null) {
+        nullValue()
+        return
+    }
+    beginObject().name(WORKFLOW_ID).value(id.workflowId).endObject()
 }

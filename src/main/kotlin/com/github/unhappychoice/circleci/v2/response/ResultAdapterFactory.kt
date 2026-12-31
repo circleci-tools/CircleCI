@@ -18,6 +18,8 @@ internal class ResultAdapterFactory : TypeAdapterFactory {
                 gson.getAdapter(PipelineRunBody::class.java)::readResult,
                 JsonWriter::writePipelineRun
             )
+            rawType == WorkflowId::class.java ->
+                type.adapter(JsonReader::readWorkflowId, JsonWriter::writeWorkflowId)
             rawType == EnvironmentVariable::class.java ->
                 type.adapter(JsonReader::readEnvironmentVariable, JsonWriter::writeEnvironmentVariable)
             ContextEnvironmentVariableUpdateResult::class.java.isAssignableFrom(rawType) ->
