@@ -48,12 +48,18 @@ object WorkflowSummaryValidationSpec : Spek({
         }
     }
 
-    listOf("-1", "0.5", "9223372036854775808", "\"0\"", "false").forEach { value ->
+    listOf("-1", "0.5", "9223372036854775808", "1e2147483648", "\"0\"", "false").forEach { value ->
         test("rejects invalid total_runs of $value") {
             val summary = workflowSummaryFixture()
             summary.getAsJsonObject("metrics").add("total_runs", JsonParser.parseString(value))
             assertRejected(summary.toString())
         }
+    }
+
+    test("rejects a numeric window start") {
+        val summary = workflowSummaryFixture()
+        summary.getAsJsonObject("metrics").addProperty("window_start", 0)
+        assertRejected(summary.toString())
     }
 
     test("rejects a trend outside the finite float range") {
@@ -64,6 +70,7 @@ object WorkflowSummaryValidationSpec : Spek({
 
     test("keeps zero counts and accepts absent and null optional trends") {
         val body = workflowSummaryFixture()
+        body.remove("workflow_names")
         body.getAsJsonObject("metrics").addProperty("total_runs", 0)
         body.getAsJsonObject("metrics").add("completed_runs", JsonNull.INSTANCE)
         body.getAsJsonObject("trends").apply {
@@ -76,6 +83,7 @@ object WorkflowSummaryValidationSpec : Spek({
             val client = CircleCIAPIClient("token", server.url("/api/").toString()).clientV2()
             server.enqueue(MockResponse(body = body.toString()))
             val summary = client.getWorkflowSummary("gh/example/project", "ci").blockingSingle()
+            assertNull(summary.workflowNames)
             assertEquals(0L, summary.metrics.totalRuns)
             assertNull(summary.metrics.completedRuns)
             assertEquals(0f, summary.trends.failedRuns)

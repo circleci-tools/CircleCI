@@ -55,30 +55,33 @@ internal class WorkflowSummaryDeserializer : JsonDeserializer<WorkflowSummary> {
     private fun JsonObject.section(name: String) = required(name).objectValue(name)
 
     private fun JsonElement.objectValue(name: String): JsonObject =
-        if (isJsonObject) asJsonObject else invalid(name)
+        if (isJsonObject) asJsonObject else throw invalidField(name)
 
-    private fun JsonObject.timestamp(name: String): String =
-        required(name).takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString ?: invalid(name)
+    private fun JsonObject.timestamp(name: String): String {
+        val value = required(name)
+        if (!value.isJsonPrimitive || !value.asJsonPrimitive.isString) throw invalidField(name)
+        return value.asString
+    }
 
     private fun JsonObject.nullableCount(name: String) = if (required(name).isJsonNull) null else count(name)
 
     private fun JsonObject.count(name: String): Long = try {
-        number(name).asBigDecimal.longValueExact().takeIf { it >= 0 } ?: invalid(name)
+        number(name).asBigDecimal.longValueExact().takeIf { it >= 0 } ?: throw invalidField(name)
     } catch (_: ArithmeticException) {
-        invalid(name)
+        throw invalidField(name)
     } catch (_: NumberFormatException) {
-        invalid(name)
+        throw invalidField(name)
     }
 
     private fun JsonObject.optionalTrend(name: String) =
         if (!has(name) || get(name).isJsonNull) null else measurement(name)
 
-    private fun JsonObject.measurement(name: String) = number(name).asFloat.takeIf { it.isFinite() } ?: invalid(name)
+    private fun JsonObject.measurement(name: String) = number(name).asFloat.takeIf { it.isFinite() } ?: throw invalidField(name)
 
     private fun JsonObject.number(name: String) =
-        required(name).takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber } ?: invalid(name)
+        required(name).takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber } ?: throw invalidField(name)
 
-    private fun JsonObject.required(name: String): JsonElement = get(name) ?: invalid(name)
+    private fun JsonObject.required(name: String): JsonElement = get(name) ?: throw invalidField(name)
 
-    private fun invalid(name: String): Nothing = throw JsonParseException("Invalid or missing workflow summary field: $name")
+    private fun invalidField(name: String) = JsonParseException("Invalid or missing workflow summary field: $name")
 }
