@@ -47,9 +47,11 @@ internal fun <T : Any> pollUntilTerminal(
                 if (deadlineReached()) throw timeoutError()
                 response
             }
-            .doOnDispose { pollingStopped.running.dispose() }
             .let { disposalPool?.bind(it) ?: it.unsubscribeOn(timeoutScheduler) }
-            .doOnDispose { pollingStopped.pending.dispose() }
+            .doOnDispose {
+                pollingStopped.pending.dispose()
+                pollingStopped.running.dispose()
+            }
             .timeout(
                 timeoutNanos,
                 NANOSECONDS,
@@ -80,13 +82,20 @@ internal class PollCancellation(private val deadlineReached: () -> Boolean) : ()
     // Interrupt blocking decorators off the timer, without interrupting a later task on the same worker.
     fun runLookup(subscribe: () -> Unit) {
         val task = FutureTask(subscribe)
-        val cancellation = Disposable.fromFuture(task, true)
-        if (!running.add(cancellation)) return
+        val interrupt = Runnable { task.cancel(true) }
+        val cancellation = task.onDisposeIfRunning { lookupInterrupts.execute(interrupt) }
         try {
-            task.run()
+            if (running.add(cancellation)) task.run()
         } finally {
-            running.delete(cancellation)
+            // Each lookup worker leaves at most one interrupt queued, even if disposal races completion.
+            if (!running.delete(cancellation)) synchronized(task) { lookupInterrupts.remove(interrupt) }
         }
+    }
+}
+
+internal fun FutureTask<*>.onDisposeIfRunning(action: () -> Unit): Disposable = Disposable.fromRunnable {
+    synchronized(this) {
+        if (!isDone) action()
     }
 }
 
