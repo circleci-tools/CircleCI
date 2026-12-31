@@ -25,6 +25,11 @@ kotlin {
 }
 
 spotless {
+    format 'gradleScripts', {
+        target '*.gradle'
+        trimTrailingWhitespace()
+        endWithNewline()
+    }
     kotlin {
         target 'src/**/*.kt'
         trimTrailingWhitespace()

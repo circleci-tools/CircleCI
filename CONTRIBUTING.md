@@ -16,7 +16,8 @@ From the repository root, run the same Gradle tasks as CI:
 ```
 
 The build treats Kotlin compiler warnings as errors in both production and test code.
-Spotless checks trailing whitespace and final newlines. The ktlint CLI checks
+Spotless checks trailing whitespace and final newlines in Kotlin sources and
+root Gradle scripts. The ktlint CLI checks
 consecutive blank lines, unused imports, and unnecessary semicolons using
 `.editorconfig`. It requires parentheses when mixing `&&` and `||`.
 If one branch of an `if` expression uses braces, all branches must use them.
