@@ -1,7 +1,9 @@
 package com.github.unhappychoice.circleci
 
+import com.github.unhappychoice.circleci.v2.response.ProjectWorkflowsPageData
 import com.github.unhappychoice.circleci.v2.response.SummaryMetrics
 import com.github.unhappychoice.circleci.v2.response.SummaryTrends
+import com.google.gson.Gson
 import com.google.gson.JsonNull
 import com.google.gson.JsonObject
 import com.google.gson.JsonParseException
@@ -68,7 +70,18 @@ object InsightsProjectSummaryHttpSpec : Spek({
         assertEquals(0f, branch.trends.p95DurationSecs)
     }
 
+    test("round-trips populated project, workflow and branch sections through Gson") {
+        val summary = fetchSummary(orgId, projectId) { addWorkflows() }
+        val gson = Gson()
+
+        assertEquals(summary, gson.fromJson(gson.toJson(summary), ProjectWorkflowsPageData::class.java))
+    }
+
     listOf(
+        "project_workflow_data[0].workflow_name" to "42",
+        "project_workflow_branch_data[0].branch" to "false",
+        "project_data.trends.throughput" to "\"1.5\"",
+        "project_data.metrics.total_runs" to "1e9999999999",
         "project_data.metrics.total_runs" to "0.5",
         "project_data.metrics.total_duration_secs" to "9223372036854775808",
         "project_data.metrics.total_credits_used" to "-9223372036854775809",
