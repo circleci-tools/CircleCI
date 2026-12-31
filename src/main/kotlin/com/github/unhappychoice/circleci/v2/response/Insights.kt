@@ -1,5 +1,6 @@
 package com.github.unhappychoice.circleci.v2.response
 
+import com.google.gson.annotations.JsonAdapter
 import com.google.gson.annotations.SerializedName
 import java.util.Objects
 
@@ -101,6 +102,7 @@ data class JobMetricsResponse(
     )
 }
 
+@JsonAdapter(WorkflowSummaryDeserializer::class, nullSafe = false)
 data class WorkflowSummary(
     val metrics: Metrics,
     val trends: Trends,

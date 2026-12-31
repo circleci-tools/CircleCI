@@ -11,7 +11,6 @@ object WorkflowSummaryResponseSpec : Spek({
     listOf(Triple(null, 0L, null), Triple(0L, null, 0.0f)).forEach { (firstMetric, secondMetric, successfulRunsTrend) ->
         test("decodes workflow summary fields with mttr $firstMetric and credits $secondMetric") {
             val standardDeviation = secondMetric?.toFloat()
-            val successfulRunsField = successfulRunsTrend?.let { "\"successful_runs\": $it," }.orEmpty()
             val windowStart = "2025-01-01T00:00:00Z"
             val windowEnd = "2025-01-03T00:00:00Z"
 
@@ -20,42 +19,7 @@ object WorkflowSummaryResponseSpec : Spek({
                 val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
                 server.enqueue(MockResponse(
                     headers = headersOf("Content-Type", "application/json"),
-                    body = """
-                    {
-                      "metrics": {
-                        "total_runs": 5,
-                        "successful_runs": 4,
-                        "failed_runs": 0,
-                        "success_rate": 1.0,
-                        "throughput": 2.5,
-                        "mttr": $firstMetric,
-                        "total_credits_used": $secondMetric,
-                        "completed_runs": 4,
-                        "window_start": "$windowStart",
-                        "window_end": "$windowEnd",
-                        "duration_metrics": {
-                          "min": $firstMetric,
-                          "mean": $secondMetric,
-                          "median": $firstMetric,
-                          "p95": $secondMetric,
-                          "max": $firstMetric,
-                          "standard_deviation": $standardDeviation
-                        }
-                      },
-                      "trends": {
-                        $successfulRunsField
-                        "total_runs": 0.5,
-                        "failed_runs": 0.0,
-                        "success_rate": 0.0,
-                        "throughput": 0.5,
-                        "mttr": 0.0,
-                        "total_credits_used": 0.0,
-                        "p95_duration_secs": 0.25,
-                        "median_duration_secs": -0.5
-                      },
-                      "workflow_names": ["build", "deploy"]
-                    }
-                    """.trimIndent()
+                    body = workflowSummaryFixture(firstMetric, secondMetric, successfulRunsTrend).toString()
                 ))
 
                 val summary = client.getWorkflowSummary("gh/example/project", "build").blockingSingle()
