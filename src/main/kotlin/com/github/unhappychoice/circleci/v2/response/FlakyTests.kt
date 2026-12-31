@@ -1,5 +1,8 @@
 package com.github.unhappychoice.circleci.v2.response
 
+import com.google.gson.annotations.JsonAdapter
+
+@JsonAdapter(FlakyTestsAdapterFactory::class, nullSafe = false)
 data class FlakyTests(
     val `flaky-tests`: List<FlakyTest>,
     val `total-flaky-tests`: Double
