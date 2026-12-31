@@ -43,6 +43,7 @@ import com.github.unhappychoice.circleci.v2.response.URLOrbAllowListEntryList
 import com.github.unhappychoice.circleci.v2.response.User
 import com.github.unhappychoice.circleci.v2.response.Webhook
 import com.github.unhappychoice.circleci.v2.response.WebhookScope
+import com.google.gson.Gson
 import com.google.gson.JsonNull
 import com.google.gson.JsonParseException
 import com.google.gson.JsonParser
@@ -693,23 +694,41 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         }
     }
 
-    test("decodes an organization with an avatar URL") {
+    test("round-trips an organization with an avatar URL") {
         val response = """
             {"id":"org-id","name":"CircleCI","slug":"gh/circleci","vcs_type":"github","avatar_url":"https://example.com/org.png"}
         """.trimIndent()
         withResponse(response, "GET", "/organization/org-id") { client ->
-            client.getOrganization("org-id").test().assertResult(
-                Organization("org-id", "CircleCI", "gh/circleci", "github", "https://example.com/org.png")
-            )
+            val observer = client.getOrganization("org-id").test()
+            observer.assertResult(Organization("org-id", "CircleCI", "gh/circleci", "github", "https://example.com/org.png"))
+            assertEquals(JsonParser.parseString(response), Gson().toJsonTree(observer.values().single()))
         }
     }
 
-    test("decodes an organization with an omitted avatar URL") {
-        val response = """{"id":"org-id","name":"CircleCI","slug":"gh/circleci","vcs_type":"github"}"""
-        withResponse(response, "GET", "/organization/org-id") { client ->
-            client.getOrganization("org-id").test().assertResult(
-                Organization("org-id", "CircleCI", "gh/circleci", "github", null)
-            )
+    val organization = """{"id":"org-id","name":"CircleCI","slug":"gh/circleci","vcs_type":"github"}"""
+    test("rejects a null organization response") {
+        assertInvalidOrganization("null")
+    }
+
+    listOf("omitted", "null").forEach { variant ->
+        test("decodes organization responses with $variant avatar_url") {
+            val json = JsonParser.parseString(organization).asJsonObject
+            if (variant == "null") json.add("avatar_url", JsonNull.INSTANCE)
+            val expected = Organization("org-id", "CircleCI", "gh/circleci", "github")
+            withResponse(json.toString(), "GET", "/organization/org-id") { client ->
+                client.getOrganization("org-id").test().assertResult(expected)
+            }
+            withResponse(json.toString(), "POST", "/organization", status = 201) { client ->
+                client.createOrganization(CreateOrganizationRequest("CircleCI", "github")).test().assertResult(expected)
+            }
+        }
+
+        listOf("id", "name", "slug", "vcs_type").forEach { field ->
+            test("rejects organization responses with $variant $field") {
+                val json = JsonParser.parseString(organization).asJsonObject
+                if (variant == "null") json.add(field, JsonNull.INSTANCE) else json.remove(field)
+                assertInvalidOrganization(json.toString())
+            }
         }
     }
 
@@ -1873,6 +1892,16 @@ private fun assertTriggerUpdate(request: UpdateTriggerRequest, expected: String)
         assertEquals("trigger-id", client.updateTrigger("project-id", "trigger-id", request).blockingSingle().id)
     }
     assertEquals(JsonParser.parseString(expected), JsonParser.parseString(body))
+}
+
+private fun assertInvalidOrganization(response: String) {
+    withResponse(response, "GET", "/organization/org-id") { client ->
+        client.getOrganization("org-id").test().assertFailure(JsonParseException::class.java)
+    }
+    withResponse(response, "POST", "/organization", status = 201) { client ->
+        client.createOrganization(CreateOrganizationRequest("CircleCI", "github")).test()
+            .assertFailure(JsonParseException::class.java)
+    }
 }
 
 private data class RecordedRequest(val method: String, val uri: URI, val headers: Headers, val body: String)
