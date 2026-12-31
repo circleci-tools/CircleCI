@@ -10,7 +10,7 @@ data class DecisionLog(
     @SerializedName("created_at") val createdAt: String?,
     val decision: Decision?,
     @Redacted @JsonAdapter(NullablePipelineParametersAdapter::class) val metadata: Map<String, Any?>?,
-    val policies: Map<String, String>?,
+    @Redacted val policies: Map<String, String>?,
     @SerializedName("time_taken_ms") val timeTakenMs: Long?
 ) {
     override fun toString() = redactedToString(this)

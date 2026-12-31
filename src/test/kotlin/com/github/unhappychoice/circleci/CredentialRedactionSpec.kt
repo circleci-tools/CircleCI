@@ -7,6 +7,7 @@ import com.github.unhappychoice.circleci.v1.request.TriggerNewBuildWithBranchReq
 import com.github.unhappychoice.circleci.v1.response.Artifact
 import com.github.unhappychoice.circleci.v1.response.Build
 import com.github.unhappychoice.circleci.v1.response.EnvironmentVariable
+import com.github.unhappychoice.circleci.v2.request.BundlePayload
 import com.github.unhappychoice.circleci.v2.request.ContinuePipelineRequest
 import com.github.unhappychoice.circleci.v2.request.CreateEnvVarRequest
 import com.github.unhappychoice.circleci.v2.request.CreateWebhookRequest
@@ -15,7 +16,10 @@ import com.github.unhappychoice.circleci.v2.request.TriggerNewPipelineRequest
 import com.github.unhappychoice.circleci.v2.request.TriggerPipelineRunRequest
 import com.github.unhappychoice.circleci.v2.request.UpdateWebhookRequest
 import com.github.unhappychoice.circleci.v2.request.WebhookScopeRequest
+import com.github.unhappychoice.circleci.v2.response.DecisionLog
 import com.github.unhappychoice.circleci.v2.response.Pipeline
+import com.github.unhappychoice.circleci.v2.response.Policy
+import com.github.unhappychoice.circleci.v2.response.PolicyBundle
 import com.github.unhappychoice.circleci.v2.response.Webhook
 import com.github.unhappychoice.circleci.v2.response.WebhookScope
 import com.google.gson.FieldNamingPolicy
@@ -41,6 +45,32 @@ object CredentialRedactionSpec : Spek({
             assertTrue(description.contains("token=[REDACTED]"))
             assertEquals(token, client.token)
         }
+    }
+
+    test("redacts V2 policy source from bundle requests and decision logs while preserving JSON") {
+        val source = "package confidential_access"
+        val payload = BundlePayload(mapOf("access" to source))
+        val json = """{"policies":{"access":"$source"}}"""
+        val log = v2Gson.fromJson(json, DecisionLog::class.java)
+
+        assertRedacted(payload, "policies", source)
+        assertRedacted(log, "policies", source)
+        assertEquals(source, payload.policies["access"])
+        assertEquals(source, log.policies?.get("access"))
+        assertEquals(json, v2Gson.toJson(payload))
+        assertEquals(json, v2Gson.toJson(log))
+    }
+
+    test("redacts V2 policy content in documents and bundles while preserving JSON") {
+        val source = "package confidential_access"
+        val json = """{"name":"access","content":"$source"}"""
+        val policy = v2Gson.fromJson(json, Policy::class.java)
+        val bundle: PolicyBundle = mapOf("access" to listOf(policy))
+
+        assertRedacted(policy, "content", source)
+        assertRedacted(bundle, "content", source)
+        assertEquals(source, policy.content)
+        assertEquals(json, v2Gson.toJson(policy))
     }
 
     test("redacts V2 pipeline trigger request parameters and preserves them in JSON") {
