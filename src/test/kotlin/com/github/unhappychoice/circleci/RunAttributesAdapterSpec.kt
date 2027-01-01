@@ -73,14 +73,54 @@ object RunAttributesAdapterSpec : Spek({
         assertEquals(summary, gson.fromJson(entry, RunListResponse.RunSummary::class.java))
     }
 
-    test("serializes listing workflow summaries with their wire field names") {
-        val workflows = RunListResponse.WorkflowSummary(emptyList(), emptyMap(), emptyMap(), 0, false)
-        val attributes = RunListResponse.Attributes("ended", null, createdAt, 1L, workflows = workflows)
-        val expected = JsonParser.parseString(
-            """{"items":[],"count_by_phase":{},"count_by_outcome":{},"total_count":0,"is_truncated":false}"""
-        )
+    val summaryJson = JsonParser.parseString(
+        """{"items":[],"count_by_phase":{},"count_by_outcome":{},"total_count":0,"is_truncated":false}"""
+    ).asJsonObject
 
-        assertEquals(expected, gson.toJsonTree(attributes).asJsonObject.get("workflows"))
+    test("round trips empty workflow summaries directly and in listing attributes") {
+        val workflows = RunListResponse.WorkflowSummary(emptyList(), emptyMap(), emptyMap(), 0, false)
+        val listing = json.asJsonObject.deepCopy().apply { add("workflows", summaryJson) }
+
+        val direct = gson.fromJson(summaryJson, RunListResponse.WorkflowSummary::class.java)
+        val attributes = gson.fromJson(listing, RunListResponse.Attributes::class.java)
+
+        assertEquals(workflows, direct)
+        assertEquals(workflows, attributes.workflows)
+        assertEquals(summaryJson, gson.toJsonTree(direct))
+        assertEquals(listing, gson.toJsonTree(attributes))
+    }
+
+    test("rejects an array as a workflow summary directly and in listing attributes") {
+        val summary = JsonParser.parseString("[]")
+        val listing = json.asJsonObject.deepCopy().apply { add("workflows", summary) }
+
+        val direct = assertThrows(JsonSyntaxException::class.java) {
+            gson.fromJson(summary, RunListResponse.WorkflowSummary::class.java)
+        }
+        val nested = assertThrows(JsonSyntaxException::class.java) {
+            gson.fromJson(listing, RunListResponse.Attributes::class.java)
+        }
+        assertEquals("Expected a workflow summary object", direct.message)
+        assertEquals(direct.message, nested.message)
+    }
+
+    summaryJson.keySet().forEach { field ->
+        listOf("omitted", "null").forEach { scenario ->
+            test("rejects $scenario $field directly and in listing workflow summaries") {
+                val summary = summaryJson.deepCopy()
+                if (scenario == "omitted") summary.remove(field) else summary.add(field, null)
+                val listing = json.asJsonObject.deepCopy().apply { add("workflows", summary) }
+
+                val direct = assertThrows(JsonSyntaxException::class.java) {
+                    gson.fromJson(summary, RunListResponse.WorkflowSummary::class.java)
+                }
+                val nested = assertThrows(JsonSyntaxException::class.java) {
+                    gson.fromJson(listing, RunListResponse.Attributes::class.java)
+                }
+                assertEquals("Expected $field in workflow summary", direct.message)
+                assertEquals(direct.message, nested.message)
+            }
+        }
     }
 
     test("preserves defaults when detail metadata is missing") {
