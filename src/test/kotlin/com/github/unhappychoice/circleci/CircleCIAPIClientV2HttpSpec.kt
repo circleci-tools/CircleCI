@@ -475,6 +475,8 @@ object CircleCIAPIClientV2HttpSpec : Spek({
     }
 
     listOf(
+        "[]",
+        "null",
         "{}",
         """{"message":null}""",
         """{"message":123}""",
