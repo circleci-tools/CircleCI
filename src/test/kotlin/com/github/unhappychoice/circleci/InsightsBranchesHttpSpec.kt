@@ -25,6 +25,8 @@ object InsightsBranchesHttpSpec : Spek({
     }
 
     listOf(
+        "null",
+        "[]",
         """{"org_id":null,"project_id":null}""",
         """{"branches":null}""",
         """{"branches":"main"}""",
