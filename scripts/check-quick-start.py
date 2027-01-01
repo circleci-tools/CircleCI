@@ -24,6 +24,12 @@ rootProject.name = 'quick-start'
 """
 
 
+class Arguments(argparse.Namespace):
+    artifact_downloads: bool
+    maven_repo: Path | None
+    maven_version: str | None
+
+
 def code_block(document: str, heading: str, language: str) -> str:
     _, _, section = document.partition(heading + "\n")
     section = re.split(r"^#{1,6} ", section, maxsplit=1, flags=re.M)[0]
@@ -131,7 +137,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
     parser.add_argument("--maven-repo", type=Path, help="Path to an existing Maven repository.")
     parser.add_argument("--maven-version", help="Version of the existing CircleCI publication.")
-    args = parser.parse_args(argv)
+    args = parser.parse_args(argv, namespace=Arguments())
     repository, version = args.maven_repo, args.maven_version
     if repository is not None or version is not None:
         if not args.artifact_downloads or repository is None or not version:
