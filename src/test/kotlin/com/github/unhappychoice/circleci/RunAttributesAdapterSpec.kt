@@ -90,6 +90,20 @@ object RunAttributesAdapterSpec : Spek({
         assertEquals(listing, gson.toJsonTree(attributes))
     }
 
+    test("rejects an array as a workflow summary directly and in listing attributes") {
+        val summary = JsonParser.parseString("[]")
+        val listing = json.asJsonObject.deepCopy().apply { add("workflows", summary) }
+
+        val direct = assertThrows(JsonSyntaxException::class.java) {
+            gson.fromJson(summary, RunListResponse.WorkflowSummary::class.java)
+        }
+        val nested = assertThrows(JsonSyntaxException::class.java) {
+            gson.fromJson(listing, RunListResponse.Attributes::class.java)
+        }
+        assertEquals("Expected a workflow summary object", direct.message)
+        assertEquals(direct.message, nested.message)
+    }
+
     summaryJson.keySet().forEach { field ->
         listOf("omitted", "null").forEach { scenario ->
             test("rejects $scenario $field directly and in listing workflow summaries") {
