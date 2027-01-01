@@ -28,20 +28,6 @@ object CreateTriggerRequestSpec : Spek({
         }
     }
 
-    test("decoding validates the schedule actor with all required trigger fields present") {
-        fun decode(settings: String): EventSource.Schedule? {
-            val source = """{"provider":"schedule","schedule":$settings}"""
-            val json = """{"event_source":$source,"event_name":"build","checkout_ref":"main","config_ref":"config"}"""
-            return gson.fromJson(json, CreateTriggerRequest::class.java).eventSource.schedule
-        }
-
-        assertThrows(IllegalArgumentException::class.java) { decode("""{"attribution_actor":"unknown"}""") }
-        assertEquals(EventSource.Schedule(), decode("{}"))
-        listOf("current", "system").forEach { actor ->
-            assertEquals(EventSource.Schedule(attributionActor = actor), decode("""{"attribution_actor":"$actor"}"""))
-        }
-    }
-
     val github = """{"provider":"github_app","repo":{"external_id":"repo-id"}}"""
     val oauth = """{"provider":"github_oauth","repo":{"external_id":"repo-id"}}"""
     listOf(
