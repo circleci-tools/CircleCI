@@ -374,7 +374,8 @@ With the default synchronous client, each blocking HTTP call occupies a worker i
 shared pool of eight until it returns. Both `await()` extensions share a queue of up to
 256 pending subscriptions. When the queue is full, additional calls fail immediately
 with `RejectedExecutionException` without blocking the calling coroutine's dispatcher.
-Cancelling a queued call frees its slot immediately. A nested `await()`
+Cancelling a queued call frees its slot immediately. If a worker is still subscribing,
+cancellation interrupts it so that interruptible RxJava operators can exit. A nested `await()`
 called on an await worker subscribes inline. Calling `await()`
 directly on an asynchronous client result enqueues the call with OkHttp without using
 the worker pool. Sources produced by RxJava operators use the shared pool.
