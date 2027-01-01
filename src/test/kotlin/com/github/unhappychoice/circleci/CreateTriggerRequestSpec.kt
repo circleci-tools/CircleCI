@@ -43,6 +43,12 @@ object CreateTriggerRequestSpec : Spek({
         }
     }
 
+    test("decoding validates the attribution actor on standalone schedules") {
+        val invalid = """{"attribution_actor":"unknown"}"""
+        assertThrows(IllegalArgumentException::class.java) { gson.fromJson(invalid, EventSource.Schedule::class.java) }
+        assertEquals(schedule, gson.fromJson("""{"attribution_actor":"current"}""", EventSource.Schedule::class.java))
+    }
+
     test("decoding and encoding preserves a valid GitHub trigger") {
         val json = """{"event_source":$github,"event_preset":"only-tags","disabled":false}"""
         val request = gson.fromJson(json, CreateTriggerRequest::class.java)
