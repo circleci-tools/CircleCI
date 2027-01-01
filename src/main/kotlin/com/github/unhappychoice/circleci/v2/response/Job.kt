@@ -52,9 +52,15 @@ internal class JobAdapterFactory : TypeAdapterFactory {
         required("type", job.type)
         required("status", job.status)
         required("started_at", job.startedAt)
-        val dependencies: List<String?> = required("dependencies", job.dependencies)
-        val index = dependencies.indexOf(null)
-        if (index >= 0) throw JsonParseException("Expected a non-null workflow job field: dependencies[$index]")
+        validateList("dependencies", job.dependencies)
+        job.requires?.forEach { (dependency, conditions) ->
+            validateList("requires[$dependency]", conditions)
+        }
+    }
+
+    private fun validateList(field: String, values: List<String?>?) {
+        val index = required(field, values).indexOf(null)
+        if (index >= 0) throw JsonParseException("Expected a non-null workflow job field: $field[$index]")
     }
 
     private fun <T : Any> required(field: String, value: T?): T =

@@ -55,7 +55,7 @@ object WorkflowJobsHttpSpec : Spek({
                         {
                           "id": "legacy", "name": "legacy", "type": "build", "status": "blocked",
                           "started_at": "2026-01-01T00:00:00Z",
-                          "dependencies": ["build"]
+                          "dependencies": ["build"], "requires": null
                         }
                       ],
                       "next_page_token": null
@@ -112,6 +112,17 @@ object WorkflowJobsHttpSpec : Spek({
         assertInvalidJob(job.toString(), "dependencies[1]")
     }
 
+    listOf(
+        """{"build":null}""" to "requires[build]",
+        """{"build":["success"],"test":["failed",null]}""" to "requires[test][1]"
+    ).forEach { (requires, field) ->
+        test("rejects null at $field before emitting the page or its jobs") {
+            val job = JsonParser.parseString(workflowJobJson("deploy")).asJsonObject
+            job.add("requires", JsonParser.parseString(requires))
+            assertInvalidJob(job.toString(), field)
+        }
+    }
+
     test("rejects a null workflow job") {
         assertInvalidJob("null", "job")
     }
@@ -134,6 +145,7 @@ object WorkflowJobsHttpSpec : Spek({
             val secondPage = client.getWorkflowJobs("workflow-id", firstPage.nextPageToken).blockingSingle()
             assertEquals("$path?page-token=page%20%2B%20token", server.takeRequest(1, SECONDS)?.target)
             assertEquals("test", secondPage.items.single().id)
+            assertNull(secondPage.items.single().requires)
             assertNull(secondPage.nextPageToken)
 
             assertTrue(client.getWorkflowJobs("workflow-id", null).blockingSingle().items.isEmpty())

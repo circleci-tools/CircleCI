@@ -16,6 +16,7 @@ internal class TriggerRequestAdapterFactory : TypeAdapterFactory {
                 when (request) {
                     is CreateTriggerRequest -> request.requireValidTrigger()
                     is CreateTriggerRequest.EventSource -> request.requireValidSource()
+                    is CreateTriggerRequest.EventSource.Schedule -> request.requireValidSchedule()
                     is TriggerNewPipelineRequest -> requireTriggerReference(request.branch, request.tag, optional = true)
                     is TriggerPipelineRunRequest -> request.requireMatchingReferences()
                 }
