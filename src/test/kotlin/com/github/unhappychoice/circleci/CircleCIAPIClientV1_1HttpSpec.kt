@@ -100,6 +100,15 @@ object CircleCIAPIClientV1_1HttpSpec: Spek({
       }
     }
 
+    test("#followProject() should reject a non-object response") {
+      withResponse(200, "[]", method = "POST", path = followPath) { client ->
+        client.followProject("github", "octocat", "example").test()
+          .assertNoValues().assertNotComplete().assertError { error ->
+            error is JsonSyntaxException && error.message?.contains("project follow response object") == true
+          }
+      }
+    }
+
     listOf(
       "{}",
       """{"followed":null}""",
