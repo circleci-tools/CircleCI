@@ -91,7 +91,7 @@ appears once, even when the client provides several overloads.
 - **Schedule** — `getScheduleById`, `getProjectSchedules`, `createSchedule`,
   `updateSchedule`, `deleteSchedule`.
 - **Webhook** — `getWebhookById`, `getWebhooks`, `createWebhook`, `updateWebhook`,
-  `deleteWebhook`.
+  `deleteWebhook`. See [URL and event validation for webhook requests](#creating-and-updating-v2-webhooks-on-master).
 - **Workflow** — `getWorkflowById`, `getWorkflowJobs`, `cancelWorkflow`, `rerunWorkflow`,
   `approveJob`.
 
