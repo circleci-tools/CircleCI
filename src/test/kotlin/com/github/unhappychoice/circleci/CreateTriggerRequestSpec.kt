@@ -28,6 +28,18 @@ object CreateTriggerRequestSpec : Spek({
         }
     }
 
+    test("decoding a standalone schedule validates attribution_actor") {
+        val type = EventSource.Schedule::class.java
+        assertThrows(IllegalArgumentException::class.java) {
+            gson.fromJson("""{"attribution_actor":"unknown"}""", type)
+        }
+        assertEquals(EventSource.Schedule(), gson.fromJson("{}", type))
+        listOf("current", "system").forEach { actor ->
+            val json = """{"attribution_actor":"$actor"}"""
+            assertEquals(EventSource.Schedule(attributionActor = actor), gson.fromJson(json, type))
+        }
+    }
+
     val github = """{"provider":"github_app","repo":{"external_id":"repo-id"}}"""
     val oauth = """{"provider":"github_oauth","repo":{"external_id":"repo-id"}}"""
     listOf(
