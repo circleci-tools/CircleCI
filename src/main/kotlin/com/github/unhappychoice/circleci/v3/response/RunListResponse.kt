@@ -83,6 +83,7 @@ data class RunListResponse(val data: List<RunSummary>, val page: Page) {
         ): Attributes = copy(phase, currentOutcome, createdAt, number, errors, warnings, workflows)
     }
 
+    @JsonAdapter(WorkflowSummaryDeserializer::class)
     data class WorkflowSummary(
         val items: List<Workflow>,
         @SerializedName("count_by_phase") val countByPhase: Map<String, Int>,
