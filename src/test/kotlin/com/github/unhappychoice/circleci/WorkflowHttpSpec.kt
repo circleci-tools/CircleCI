@@ -187,7 +187,7 @@ object WorkflowHttpSpec : Spek({
         MockWebServer().use { server ->
             server.start()
             val client = CircleCIAPIClient("test-token", server.url("/api/").toString()).clientV2()
-            server.enqueue(MockResponse(body = """{"message":"Workflow canceled."}"""))
+            server.enqueue(MockResponse(code = 202, body = """{"message":"Workflow canceled."}"""))
 
             assertEquals("Workflow canceled.", client.cancelWorkflow("workflow-id").blockingSingle().message)
             val request = server.takeRequest()

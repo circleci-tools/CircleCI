@@ -474,6 +474,21 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         assertEquals("", body)
     }
 
+    listOf(
+        "{}",
+        """{"message":null}""",
+        """{"message":123}""",
+        """{"message":false}""",
+        """{"message":[]}""",
+        """{"message":{}}"""
+    ).forEach { response ->
+        test("rejects a job cancellation acknowledgment with an invalid message in $response") {
+            withResponse(response, "POST", "/jobs/job-id/cancel") { client ->
+                client.cancelJobByJobId("job-id").test().assertFailure(JsonParseException::class.java)
+            }
+        }
+    }
+
     test("returns the HTTP status and error body when a job cannot be found for cancellation") {
         val response = """{"message":"Job not found"}"""
         withResponse(response, "POST", "$jobPath/cancel", status = 404) { client ->
