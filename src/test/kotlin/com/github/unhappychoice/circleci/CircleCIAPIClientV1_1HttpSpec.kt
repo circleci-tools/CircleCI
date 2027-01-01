@@ -2,8 +2,10 @@ package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v1.request.CreateCheckoutKeyRequest
 import com.github.unhappychoice.circleci.v1.response.Workflow
+import com.google.gson.JsonSyntaxException
 import com.sun.net.httpserver.HttpServer
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -81,12 +83,37 @@ object CircleCIAPIClientV1_1HttpSpec: Spek({
       }
     }
 
-    test("#followProject() should allow a missing first build") {
+    test("#followProject() should allow a null first build") {
       val body = """{"followed":true,"first_build":null}"""
       withResponse(200, body, method = "POST", path = followPath) { client ->
         val result = client.followProject("github", "octocat", "example").blockingSingle()
         assertTrue(result.followed)
         assertNull(result.firstBuild)
+      }
+    }
+
+    test("#followProject() should preserve false when the first build is omitted") {
+      withResponse(200, """{"followed":false}""", method = "POST", path = followPath) { client ->
+        val result = client.followProject("github", "octocat", "example").blockingSingle()
+        assertFalse(result.followed)
+        assertNull(result.firstBuild)
+      }
+    }
+
+    listOf(
+      "{}",
+      """{"followed":null}""",
+      """{"followed":"unknown"}""",
+      """{"followed":"true"}""",
+      """{"followed":1}"""
+    ).forEach { body ->
+      test("#followProject() should reject an invalid follow status in $body") {
+        withResponse(200, body, method = "POST", path = followPath) { client ->
+          client.followProject("github", "octocat", "example").test()
+            .assertNoValues().assertNotComplete().assertError { error ->
+              error is JsonSyntaxException && error.message?.contains("boolean followed") == true
+            }
+        }
       }
     }
   }
