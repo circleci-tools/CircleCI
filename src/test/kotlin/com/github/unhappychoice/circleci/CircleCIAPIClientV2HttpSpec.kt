@@ -88,6 +88,33 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         }
     }
 
+    test("decodes an empty collaboration list") {
+        withResponse("[]", "GET", "/me/collaborations") { client ->
+            client.getCollaborations().test().assertResult(emptyList())
+        }
+    }
+
+    test("rejects a null collaboration") {
+        withResponse("[null]", "GET", "/me/collaborations") { client ->
+            client.getCollaborations().test().assertFailure(JsonSyntaxException::class.java)
+        }
+    }
+
+    val collaboration = """
+        {"id":null,"vcs-type":"github","name":"example","avatar_url":"https://example.com/org","slug":"gh/example"}
+    """.trimIndent()
+    listOf("vcs-type", "name", "avatar_url", "slug").forEach { field ->
+        listOf(null, JsonNull.INSTANCE, JsonParser.parseString("42")).forEach { value ->
+            val entry = JsonParser.parseString(collaboration).asJsonObject
+            if (value == null) entry.remove(field) else entry.add(field, value)
+            test("rejects a collaboration with ${value ?: "missing"} $field") {
+                withResponse("[$collaboration,$entry]", "GET", "/me/collaborations") { client ->
+                    client.getCollaborations().test().assertFailure(JsonSyntaxException::class.java)
+                }
+            }
+        }
+    }
+
     test("lists project checkout keys with a SHA-256 fingerprint digest") {
         val path = "/project/gh%2Fmy-org%2Fmy-repo/checkout-key?digest=sha256"
         val response = """
