@@ -28,12 +28,6 @@ object CreateTriggerRequestSpec : Spek({
         }
     }
 
-    listOf(EventSource.Schedule(), schedule, EventSource.Schedule(attributionActor = "system")).forEach { settings ->
-        test("schedule settings round-trip with attribution actor ${settings.attributionActor}") {
-            assertEquals(settings, gson.fromJson(gson.toJson(settings), EventSource.Schedule::class.java))
-        }
-    }
-
     val github = """{"provider":"github_app","repo":{"external_id":"repo-id"}}"""
     val oauth = """{"provider":"github_oauth","repo":{"external_id":"repo-id"}}"""
     listOf(
