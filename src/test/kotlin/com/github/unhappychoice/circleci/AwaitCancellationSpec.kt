@@ -1,14 +1,20 @@
 package com.github.unhappychoice.circleci
 
 import io.reactivex.rxjava3.core.Observable
+import io.reactivex.rxjava3.disposables.Disposable
+import io.reactivex.rxjava3.plugins.RxJavaPlugins
+import java.io.IOException
+import java.io.InterruptedIOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit.SECONDS
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -55,6 +61,21 @@ object AwaitCancellationSpec : Spek({
         }
     }
 
+    test("cancelled awaits suppress late interruptions but report unrelated I/O errors") {
+        val previous = RxJavaPlugins.getErrorHandler()
+        val errors = mutableListOf<Throwable>()
+        val failure = IOException("Connection lost")
+        RxJavaPlugins.setErrorHandler { errors.add(it) }
+        try {
+            listOf(InterruptedException(), InterruptedIOException(), failure).forEach { error ->
+                deliverAfterCancellation(error)
+            }
+            assertEquals(listOf(failure), errors.map { it.cause })
+        } finally {
+            RxJavaPlugins.setErrorHandler(previous)
+        }
+    }
+
     test("an interruption from an uncancelled source propagates to the caller") {
         val source = Observable.error<Int>(InterruptedException())
         assertThrows(InterruptedException::class.java) { runBlocking { source.await() } }
@@ -91,3 +112,15 @@ object AwaitCancellationSpec : Spek({
         }
     }
 })
+
+private fun deliverAfterCancellation(error: Throwable) = runBlocking {
+    val subscribed = CompletableDeferred<(Throwable) -> Unit>()
+    val source = Observable.unsafeCreate<Int> { observer ->
+        observer.onSubscribe(Disposable.empty())
+        subscribed.complete(observer::onError)
+    }
+    val job = launch { source.await() }
+    val onError = withTimeout(5_000) { subscribed.await() }
+    job.cancelAndJoin()
+    onError(error)
+}

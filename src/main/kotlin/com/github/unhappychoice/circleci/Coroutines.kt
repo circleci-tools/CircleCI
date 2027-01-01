@@ -28,7 +28,8 @@ suspend fun <T : Any> Observable<T>.await(): T =
     when {
         this is AsyncCallSource -> awaitSingle()
         Thread.currentThread() is AwaitThread -> awaitDisposals.bind(this).awaitSingle()
-        else -> SerialDisposable().let { running ->
+        else -> {
+            val running = SerialDisposable()
             val source = onErrorComplete(running::isCancellationInterrupt)
             awaitWorker(running).andThen(awaitDisposals.bind(source))
                 .doOnDispose(running::dispose)
@@ -52,7 +53,8 @@ suspend fun Completable.await() =
     when {
         this is AsyncCallSource -> awaitCompletion()
         Thread.currentThread() is AwaitThread -> awaitDisposals.bind(this).awaitCompletion()
-        else -> SerialDisposable().let { running ->
+        else -> {
+            val running = SerialDisposable()
             val source = onErrorComplete(running::isCancellationInterrupt)
             awaitWorker(running).andThen(awaitDisposals.bind(source))
                 .doOnDispose(running::dispose)
