@@ -29,6 +29,7 @@ import java.net.URI
 import java.net.URISyntaxException
 import java.time.Duration
 import java.time.OffsetDateTime
+import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit.MILLISECONDS
 
 class CircleCIAPIClient private constructor(
@@ -40,6 +41,7 @@ class CircleCIAPIClient private constructor(
   private val artifactDownloadTimeout: Duration = DEFAULT_ARTIFACT_DOWNLOAD_TIMEOUT,
   privateArtifactOrigins: Set<String> = emptySet(),
   private val maxPendingCalls: Int = DEFAULT_MAX_PENDING_CALLS,
+  private val encodingExecutor: Executor = apiEncodingExecutor,
 ) : CircleCIArtifactClient {
   constructor(token: String) : this(token, BASE_URL)
 
@@ -65,6 +67,9 @@ class CircleCIAPIClient private constructor(
   }
 
   private val allowedArtifactOrigins = privateArtifactOrigins.map { httpsOrigin(it, "Private artifact destination").toHttpUrl() }
+
+  internal constructor(token: String, baseUrl: String, encodingExecutor: Executor) :
+    this(token, baseUrl, asynchronous = false, encodingExecutor = encodingExecutor)
 
   internal constructor(token: String, baseUrl: String) :
     this(token, baseUrl, asynchronous = false)
@@ -317,9 +322,10 @@ class CircleCIAPIClient private constructor(
     val body = request.body ?: return chain.proceed(request)
     if (body is FormBody || body.isOneShot() || body.isDuplex()) return chain.proceed(request)
     if (chain.call().isCanceled()) throw IOException("Canceled")
+    if (body.contentLength() == 0L) return chain.proceed(request)
 
     // Buffer after admission so redirects can replay the body and the wire length stays known.
-    val encoded = deadline.run(apiEncodingExecutor, "JSON encoding", "JSON encoder is busy", cancellationMessage = "Canceled") {
+    val encoded = deadline.run(encodingExecutor, "JSON encoding", "JSON encoder is busy", cancellationMessage = "Canceled") {
       try {
         val bytes = Buffer()
         body.writeTo(bytes)
