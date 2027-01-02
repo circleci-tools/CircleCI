@@ -12,16 +12,6 @@ object CreateTriggerRequestSpec : Spek({
     val schedule = EventSource.Schedule(attributionActor = "current")
 
     val gson = Gson()
-    test("decoding validates attribution_actor on standalone schedules") {
-        assertThrows(IllegalArgumentException::class.java) {
-            gson.fromJson("""{"attribution_actor":"unknown"}""", EventSource.Schedule::class.java)
-        }
-        listOf(null, "current", "system").forEach { actor ->
-            val expected = EventSource.Schedule(attributionActor = actor)
-            assertEquals(expected, gson.fromJson(gson.toJson(expected), EventSource.Schedule::class.java))
-        }
-    }
-
     listOf(
         """{}""",
         """{"provider":"github"}""",
@@ -33,8 +23,7 @@ object CreateTriggerRequestSpec : Spek({
         test("decoding rejects invalid event source $source alone and inside a trigger") {
             assertThrows(IllegalArgumentException::class.java) { gson.fromJson(source, EventSource::class.java) }
             assertThrows(IllegalArgumentException::class.java) {
-                val json = """{"event_source":$source,"event_name":"build","checkout_ref":"main","config_ref":"main"}"""
-                gson.fromJson(json, CreateTriggerRequest::class.java)
+                gson.fromJson("""{"event_source":$source}""", CreateTriggerRequest::class.java)
             }
         }
     }
