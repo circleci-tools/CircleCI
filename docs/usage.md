@@ -91,7 +91,7 @@ appears once, even when the client provides several overloads.
 - **Schedule** — `getScheduleById`, `getProjectSchedules`, `createSchedule`,
   `updateSchedule`, `deleteSchedule`.
 - **Webhook** — `getWebhookById`, `getWebhooks`, `createWebhook`, `updateWebhook`,
-  `deleteWebhook`.
+  `deleteWebhook`. See [URL and event validation for webhook requests](#creating-and-updating-v2-webhooks-on-master).
 - **Workflow** — `getWorkflowById`, `getWorkflowJobs`, `cancelWorkflow`, `rerunWorkflow`,
   `approveJob`.
 
@@ -167,6 +167,27 @@ sending an HTTP request. If you have a single project name, use the two-argument
 To keep using the project-scoped endpoint, switch to
 `createProjectLegacy(provider, organization, project, request)`. It returns
 `ProjectSettings` with the default advanced settings.
+
+### Creating and updating V2 webhooks on master
+
+Pass a `CreateWebhookRequest` to `createWebhook`. To change only the destination,
+pass the webhook ID and an `UpdateWebhookRequest` to `updateWebhook`:
+
+```kotlin
+import com.github.unhappychoice.circleci.v2.request.UpdateWebhookRequest
+
+val request = UpdateWebhookRequest(url = "https://example.com:8443/hooks/circleci")
+client.updateWebhook(webhookId, request).blockingSingle()
+```
+
+Both request constructors throw `IllegalArgumentException` before any HTTP
+call if a supplied URL or event list fails validation. Creation requires
+both fields. Updates can omit either or both.
+
+- `url` must use HTTPS and include a host. An explicit port must be between
+  1 and 65535. Setting `verifyTls = false` still requires HTTPS.
+- `events` accepts `workflow-completed` and `job-completed`, each at most once.
+  To receive both, use `listOf("workflow-completed", "job-completed")`.
 
 ### Verifying webhook signatures
 
