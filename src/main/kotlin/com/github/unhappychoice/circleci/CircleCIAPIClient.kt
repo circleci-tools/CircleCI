@@ -29,6 +29,7 @@ import java.net.URI
 import java.net.URISyntaxException
 import java.time.Duration
 import java.time.OffsetDateTime
+import java.util.Date
 import java.util.concurrent.TimeUnit.MILLISECONDS
 
 class CircleCIAPIClient private constructor(
@@ -385,7 +386,10 @@ class CircleCIAPIClient private constructor(
   private fun converterV1() = GsonConverterFactory.create(
     GsonBuilder()
       .setFieldNamingPolicy(FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES)
-      .setDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSXXX")
+      .registerTypeAdapter(
+        Date::class.java,
+        JsonDeserializer<Date> { json, _, _ -> Date.from(OffsetDateTime.parse(json.asString).toInstant()) }
+      )
       .registerTypeAdapterFactory(StringMapAdapterFactory())
       .create()
   ).withStreaming()
