@@ -994,6 +994,14 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         }
     }
 
+    listOf("null", "[null]", "[{},null]").forEach { items ->
+        test("rejects $items as context restriction items") {
+            withResponse("""{"items":$items}""", "GET", "/context/context-id/restrictions") { client ->
+                client.getContextRestrictions("context-id").test().assertFailure(JsonSyntaxException::class.java)
+            }
+        }
+    }
+
     test("gets the first page of context restrictions without a page token") {
         val body = """{"items":[],"next_page_token":null}"""
         withResponse(body, "GET", "/context/context-id/restrictions") { client ->
