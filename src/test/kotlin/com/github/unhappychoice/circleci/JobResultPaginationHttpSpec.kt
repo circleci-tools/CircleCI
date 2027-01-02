@@ -241,7 +241,7 @@ private fun page(items: String, next: String? = null): MockResponse {
     return MockResponse(body = """{"items":[$items],"next_page_token":$token}""")
 }
 
-private fun testEntry(name: String) = JsonObject().apply {
+internal fun testEntry(name: String) = JsonObject().apply {
     addProperty("name", name)
     addProperty("result", "success")
     addProperty("run_time", 0.0)
