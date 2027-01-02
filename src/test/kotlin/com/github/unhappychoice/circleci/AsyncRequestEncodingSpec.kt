@@ -145,7 +145,7 @@ object AsyncRequestEncodingSpec : Spek({
         }
     }
 
-    test("the async V2 transport stops before the next interceptor when encoding cancels the call") {
+    fun assertCancellationDuringEncoding(pendingLookup: SerialDisposable?, expected: Class<out IOException>) {
         lateinit var call: Call
         val body = object : RequestBody() {
             override fun contentType() = "application/json".toMediaType()
@@ -161,17 +161,26 @@ object AsyncRequestEncodingSpec : Spek({
         MockWebServer().use { server ->
             server.start()
             val api = CircleCIAPIClient.async("test-token", server.url("/api/").toString(), transport)
-            // Keep the encoding task independent so the post-encoding cancellation check runs.
-            val request = Request.Builder().url(server.url("/api/v2/pipeline/continue"))
-                .tag(SerialDisposable::class.java, SerialDisposable())
+            val request = Request.Builder()
+                .url(server.url("/api/v2/pipeline/continue"))
+                .tag(SerialDisposable::class.java, pendingLookup)
                 .post(body)
                 .build()
             call = api.okHttpV2.newCall(request)
 
-            val error = assertThrowsExactly(IOException::class.java) { call.execute().close() }
+            val error = assertThrowsExactly(expected) { call.execute().close() }
             assertEquals("Canceled", error.message)
             assertEquals(0, server.requestCount)
         }
+    }
+
+    test("canceling an untagged V2 call interrupts JSON encoding") {
+        assertCancellationDuringEncoding(null, InterruptedIOException::class.java)
+    }
+
+    test("the async V2 transport checks cancellation after JSON encoding completes") {
+        // A queue-owned tag lets the encoder finish even when the underlying OkHttp call is canceled.
+        assertCancellationDuringEncoding(SerialDisposable(), IOException::class.java)
     }
 
     test("V2 preserves synchronous encoding failures and wraps asynchronous failures in IOException") {

@@ -14,6 +14,10 @@ internal class ResultAdapterFactory : TypeAdapterFactory {
     override fun <T> create(gson: Gson, type: TypeToken<T>): TypeAdapter<T>? {
         val rawType = type.rawType
         val adapter = when {
+            rawType == TriggerNewPipelineResponse::class.java -> type.adapter(
+                gson.getAdapter(PipelineRunBody::class.java)::readCreation,
+                JsonWriter::writeCreation
+            )
             PipelineRunResult::class.java.isAssignableFrom(rawType) -> type.adapter(
                 gson.getAdapter(PipelineRunBody::class.java)::readResult,
                 JsonWriter::writePipelineRun
