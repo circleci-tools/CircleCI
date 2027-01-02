@@ -3,6 +3,7 @@ package com.github.unhappychoice.circleci
 import com.github.unhappychoice.circleci.v2.request.CreateTriggerRequest.EventSource.Schedule
 import com.github.unhappychoice.circleci.v2.request.UpdateTriggerRequest
 import com.github.unhappychoice.circleci.v2.request.UpdateTriggerRequest.EventSource
+import com.google.gson.Gson
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.spekframework.spek2.Spek
 
@@ -22,6 +23,13 @@ object UpdateTriggerRequestSpec : Spek({
     test("rejects unsupported schedule actors") {
         assertThrows(IllegalArgumentException::class.java) {
             UpdateTriggerRequest(eventSource = EventSource(schedule = Schedule(attributionActor = "unknown")))
+        }
+    }
+
+    test("decoding rejects unsupported schedule actors in trigger updates") {
+        val json = """{"event_source":{"schedule":{"attribution_actor":"unknown"}}}"""
+        assertThrows(IllegalArgumentException::class.java) {
+            Gson().fromJson(json, UpdateTriggerRequest::class.java)
         }
     }
 
