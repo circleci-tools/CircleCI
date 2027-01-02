@@ -1,5 +1,7 @@
 package com.github.unhappychoice.circleci
 
+import com.github.unhappychoice.circleci.v2.response.EnvironmentVariableListResponse
+import com.google.gson.JsonParseException
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -38,6 +40,36 @@ object ContextEnvironmentVariablesHttpSpec : Spek({
             assertEquals("$path?page-token=page%20%2B%20token", server.takeRequest(1, SECONDS)?.target)
             assertEquals("SECOND", secondPage.items.single().variable)
             assertNull(secondPage.nextPageToken)
+        }
+    }
+
+    listOf(
+        "null",
+        "{}",
+        """{"items":null}""",
+        """{"items":{}}""",
+        """{"items":[null]}""",
+        """{"items":[],"next_page_token":false}""",
+        """{"items":[],"next_page_token":123}"""
+    ).forEach { body ->
+        test("rejects a context environment variable page with body $body") {
+            MockWebServer().use { server ->
+                server.start()
+                server.enqueue(MockResponse(body = body))
+                server.contextClient().listEnvironmentVariablesFromContext(contextId).test()
+                    .assertFailure(JsonParseException::class.java)
+            }
+        }
+    }
+
+    listOf("""{"items":[]}""", """{"items":[],"next_page_token":null}""").forEach { body ->
+        test("accepts an empty context environment variable page with body $body") {
+            MockWebServer().use { server ->
+                server.start()
+                server.enqueue(MockResponse(body = body))
+                server.contextClient().listEnvironmentVariablesFromContext(contextId).test()
+                    .assertResult(EnvironmentVariableListResponse(emptyList(), null))
+            }
         }
     }
 
