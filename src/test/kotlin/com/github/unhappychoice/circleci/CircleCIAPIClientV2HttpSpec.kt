@@ -754,6 +754,29 @@ object CircleCIAPIClientV2HttpSpec : Spek({
         }
     }
 
+    test("accepts an empty URL Orb allow-list page without a continuation token") {
+        withResponse("""{"items":[]}""", "GET", "/organization/org-id/url-orb-allow-list") { client ->
+            client.listUrlOrbAllowListEntries("org-id").test()
+                .assertResult(URLOrbAllowListEntryList(emptyList(), nextPageToken = null))
+        }
+    }
+
+    listOf(
+        "null", "{}", """{"items":null}""", """{"items":{}}""",
+        """{"items":[null]}""", """{"items":[{}]}""",
+        """{"items":[{"name":"Example","prefix":"url","auth":"none"}]}""",
+        """{"items":[{"id":"id","name":null,"prefix":"url","auth":"none"}]}""",
+        """{"items":[{"id":"id","name":"Example","prefix":42,"auth":"none"}]}""",
+        """{"items":[{"id":"id","name":"Example","prefix":"url","auth":false}]}""",
+        """{"items":[],"next_page_token":42}""", """{"items":[],"next_page_token":false}"""
+    ).forEach { page ->
+        test("rejects malformed URL Orb allow-list page $page") {
+            withResponse(page, "GET", "/organization/org-id/url-orb-allow-list") { client ->
+                client.listUrlOrbAllowListEntries("org-id").test().assertFailure(JsonSyntaxException::class.java)
+            }
+        }
+    }
+
     listOf("github-oauth", "bitbucket-oauth", "github-app", "none").forEach { auth ->
         test("creates a URL Orb allow-list entry with auth $auth and decodes the acknowledgment") {
             val response = """{"id":"entry-id","message":"Created."}"""
