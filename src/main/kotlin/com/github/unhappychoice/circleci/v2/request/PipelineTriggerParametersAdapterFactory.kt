@@ -1,6 +1,6 @@
 package com.github.unhappychoice.circleci.v2.request
 
-import com.github.unhappychoice.circleci.v2.response.pipelineParametersAdapter
+import com.github.unhappychoice.circleci.LosslessParametersAdapterFactory
 import com.google.gson.Gson
 import com.google.gson.TypeAdapter
 import com.google.gson.TypeAdapterFactory
@@ -8,14 +8,9 @@ import com.google.gson.reflect.TypeToken
 import com.google.gson.stream.JsonReader
 import com.google.gson.stream.JsonWriter
 
-internal class PipelineTriggerParametersAdapterFactory : TypeAdapterFactory {
-    override fun <T> create(gson: Gson, type: TypeToken<T>): TypeAdapter<T> =
-        gson.newBuilder().pipelineParametersAdapter(type)
-}
-
 internal class SizeLimitedPipelineParametersAdapterFactory : TypeAdapterFactory {
     override fun <T> create(gson: Gson, type: TypeToken<T>): TypeAdapter<T> =
-        PipelineTriggerParametersAdapterFactory().create(gson, type).validateOnWrite()
+        LosslessParametersAdapterFactory().create(gson, type).validateOnWrite()
 }
 
 internal class SizeLimitedScalarPipelineParametersAdapterFactory : TypeAdapterFactory {

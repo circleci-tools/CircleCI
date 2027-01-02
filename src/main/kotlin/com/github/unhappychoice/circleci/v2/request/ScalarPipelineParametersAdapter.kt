@@ -1,5 +1,6 @@
 package com.github.unhappychoice.circleci.v2.request
 
+import com.github.unhappychoice.circleci.LosslessParametersAdapterFactory
 import com.google.gson.Gson
 import com.google.gson.TypeAdapter
 import com.google.gson.TypeAdapterFactory
@@ -9,7 +10,7 @@ import com.google.gson.stream.JsonWriter
 
 internal class ScalarPipelineParametersAdapterFactory : TypeAdapterFactory {
     override fun <T> create(gson: Gson, type: TypeToken<T>): TypeAdapter<T> {
-        val delegate = PipelineTriggerParametersAdapterFactory().create(gson, type)
+        val delegate = LosslessParametersAdapterFactory().create(gson, type)
         return object : TypeAdapter<T>() {
             override fun read(reader: JsonReader): T =
                 delegate.read(reader).also { requireScalarParameters(it as Map<*, *>) }
