@@ -4,11 +4,8 @@ import io.reactivex.rxjava3.core.Completable
 import io.reactivex.rxjava3.core.Observable
 import io.reactivex.rxjava3.core.Single
 import io.reactivex.rxjava3.schedulers.Schedulers
-import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.Semaphore
-import java.util.concurrent.ThreadPoolExecutor
-import java.util.concurrent.TimeUnit.MILLISECONDS
 import java.util.concurrent.atomic.AtomicBoolean
 
 internal const val DISPOSAL_WORKERS = 8
@@ -22,9 +19,7 @@ internal class DisposalPool(name: String) {
     private val slots = Semaphore(DISPOSAL_CAPACITY)
     // Even if all workers are between releasing a slot and taking their next task,
     // the queue can accept every outstanding reservation.
-    private val executor = ThreadPoolExecutor(
-        DISPOSAL_WORKERS, DISPOSAL_WORKERS, 0L, MILLISECONDS, ArrayBlockingQueue(DISPOSAL_CAPACITY)
-    ) { task ->
+    private val executor = WorkerPool(DISPOSAL_WORKERS, DISPOSAL_CAPACITY) { task ->
         Thread(task, "CircleCI-$name-dispose").apply { isDaemon = true }
     }
 
