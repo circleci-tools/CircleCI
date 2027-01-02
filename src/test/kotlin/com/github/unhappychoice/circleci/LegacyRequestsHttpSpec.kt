@@ -58,6 +58,12 @@ object LegacyRequestsHttpSpec : Spek({
           fromFactory(CircleCIAPIClient("test-token", server.url("/api/").toString()))
         }
         checkRoutes(version, createClient, defaultBuilds, explicitBuilds)
+        test("GET me decodes all required user fields and project settings") {
+          val projects = mapOf("example" to mapOf("on_dashboard" to true))
+          val expected = User("avatar", "octocat", "Octocat", projects, "octocat@example.com", "pusher-1")
+          val body = legacyUserJson("""{"example":{"on_dashboard":true}}""")
+          assertLegacyGet(createClient, version, "me", body) { it.getMe().test().assertResult(expected) }
+        }
         checkInvalidUsers(version, createClient)
       }
       group("direct Retrofit client") {
@@ -82,7 +88,7 @@ object LegacyRequestsHttpSpec : Spek({
 
 internal fun legacyUserJson(projects: String = "{}") = """
   {"avatar_url":"avatar","login":"octocat","name":"Octocat","projects":$projects,
-   "selected_email":"octocat@example.com","pusher_id":"octocat"}
+   "selected_email":"octocat@example.com","pusher_id":"pusher-1"}
 """.trimIndent()
 
 private fun GroupBody.checkInvalidUsers(version: String, createClient: (MockWebServer) -> LegacyRequests) {

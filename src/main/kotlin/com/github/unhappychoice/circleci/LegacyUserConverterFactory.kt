@@ -21,12 +21,12 @@ internal object LegacyUserConverterFactory : Converter.Factory() {
 }
 
 private class UserResponse(
-  val avatarUrl: String?,
-  val login: String?,
-  val name: String?,
-  val projects: Map<String, Map<String, Any?>?>?,
-  val selectedEmail: String?,
-  val pusherId: String?
+  private val avatarUrl: String? = null,
+  private val login: String? = null,
+  private val name: String? = null,
+  private val projects: Map<String, Map<String, Any?>?>? = null,
+  private val selectedEmail: String? = null,
+  private val pusherId: String? = null
 ) {
   fun toUser() = User(
     avatarUrl.required("avatar_url"),
