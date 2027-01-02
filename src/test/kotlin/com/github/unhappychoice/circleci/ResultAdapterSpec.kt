@@ -5,6 +5,7 @@ import com.github.unhappychoice.circleci.v2.response.EnvironmentVariable
 import com.github.unhappychoice.circleci.v2.response.PipelineRunBody
 import com.github.unhappychoice.circleci.v2.response.PipelineRunResult
 import com.github.unhappychoice.circleci.v2.response.ResultAdapterFactory
+import com.github.unhappychoice.circleci.v2.response.TriggerNewPipelineResponse
 import com.google.gson.Gson
 import com.google.gson.JsonParseException
 import com.google.gson.JsonParser
@@ -45,6 +46,14 @@ object ResultAdapterSpec : Spek({
         assertEquals(
             ContextEnvironmentVariableUpdateResult.Acknowledgment("Updated"),
             gson.fromJson(json, ContextEnvironmentVariableUpdateResult::class.java)
+        )
+    }
+
+    test("round-trips the minimum signed 64-bit pipeline number in a trigger response") {
+        assertRoundTrip(
+            TriggerNewPipelineResponse::class.java,
+            TriggerNewPipelineResponse(Long.MIN_VALUE, "created", "id", "2025-01-01T00:00:00Z"),
+            """{"number":-9223372036854775808,"state":"created","id":"id","created_at":"2025-01-01T00:00:00Z"}"""
         )
     }
 
