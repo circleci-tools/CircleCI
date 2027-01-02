@@ -86,6 +86,7 @@ data class CreateTriggerRequest(
 
         data class Webhook(val sender: String? = null)
 
+        @JsonAdapter(ScalarRequestAdapterFactory::class)
         data class Schedule(
             @SerializedName("cron_expression")
             val cronExpression: String? = null,

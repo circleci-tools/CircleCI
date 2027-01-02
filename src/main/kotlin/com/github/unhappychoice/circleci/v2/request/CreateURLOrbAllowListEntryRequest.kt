@@ -1,5 +1,8 @@
 package com.github.unhappychoice.circleci.v2.request
 
+import com.google.gson.annotations.JsonAdapter
+
+@JsonAdapter(ScalarRequestAdapterFactory::class)
 data class CreateURLOrbAllowListEntryRequest(
     val name: String,
     val prefix: String,
