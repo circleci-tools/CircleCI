@@ -19,7 +19,7 @@ object V2RequestParametersHttpSpec : Spek({
         val json = """{"name":"Nightly","timetable":$timetable,"attribution-actor":"system","parameters":{"branch":"main",$integers}}"""
         val request = Gson().fromJson(json, CreateScheduleParameters::class.java)
         assertIntegerParameters(request.parameters)
-        assertEquals(json, requestBody("""{"id":"schedule-id"}""") {
+        assertEquals(json, requestBody(scheduleJson()) {
             it.createSchedule("gh/example/project", request).blockingSingle()
         })
     }

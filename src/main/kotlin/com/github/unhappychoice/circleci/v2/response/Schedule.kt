@@ -5,6 +5,7 @@ import com.github.unhappychoice.circleci.redactedToString
 import com.google.gson.annotations.JsonAdapter
 import com.google.gson.annotations.SerializedName
 
+@JsonAdapter(ScheduleAdapterFactory::class, nullSafe = false)
 data class Schedule(
     val id: String,
     val description: String?,
@@ -26,6 +27,7 @@ data class Actor(
     @SerializedName("avatar_url") val avatarUrl: String?
 )
 
+@JsonAdapter(ScheduleTimetableDeserializer::class)
 data class ScheduleTimetable(
     @SerializedName("per-hour") val perHour: Int,
     @SerializedName("hours-of-day") val hoursOfDay: List<Int>,
@@ -43,6 +45,7 @@ data class Timetable(
     @SerializedName("per_hour") val perHour: Int
 )
 
+@JsonAdapter(ScheduleAdapterFactory::class, nullSafe = false)
 data class ScheduleListResponse(
     val items: List<Schedule>,
     @SerializedName("next_page_token") val nextPageToken: String?

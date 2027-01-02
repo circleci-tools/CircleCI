@@ -122,26 +122,26 @@ object V2RequestBodiesHttpSpec : Spek({
     }
 
     test("updateSchedule sends an empty JSON object when all fields are omitted") {
-        assertRequest("PATCH", "/api/v2/schedule/schedule-id", "{}") {
+        assertScheduleUpdate("{}") {
             it.updateSchedule("schedule-id", UpdateScheduleParameters())
         }
     }
 
     test("updateSchedule sends an explicit null to clear the description") {
-        assertRequest("PATCH", "/api/v2/schedule/schedule-id", """{"description":null}""") {
+        assertScheduleUpdate("""{"description":null}""") {
             it.updateSchedule("schedule-id", UpdateScheduleParameters(clearDescription = true))
         }
     }
 
     test("updateSchedule sends the supplied description") {
-        assertRequest("PATCH", "/api/v2/schedule/schedule-id", """{"description":"Nightly build"}""") {
+        assertScheduleUpdate("""{"description":"Nightly build"}""") {
             it.updateSchedule("schedule-id", UpdateScheduleParameters(description = "Nightly build"))
         }
     }
 
     test("updateSchedule sends the supplied description when clearing is also requested") {
         val params = UpdateScheduleParameters(description = "Nightly build", clearDescription = true)
-        assertRequest("PATCH", "/api/v2/schedule/schedule-id", """{"description":"Nightly build"}""") {
+        assertScheduleUpdate("""{"description":"Nightly build"}""") {
             it.updateSchedule("schedule-id", params)
         }
     }
@@ -151,7 +151,7 @@ object V2RequestBodiesHttpSpec : Spek({
             timetable = UpdateScheduleTimetable(hoursOfDay = listOf(8)),
             clearDescription = true
         )
-        assertRequest("PATCH", "/api/v2/schedule/schedule-id", """{"description":null,"timetable":{"hours-of-day":[8]}}""") {
+        assertScheduleUpdate("""{"description":null,"timetable":{"hours-of-day":[8]}}""") {
             it.updateSchedule("schedule-id", params)
         }
     }
@@ -228,6 +228,9 @@ private fun assertInvalidProjectResponse(body: String, call: (CircleCIAPIClientV
             .assertError(JsonParseException::class.java).assertNoValues().assertNotComplete()
     }
 }
+
+private fun assertScheduleUpdate(expectedBody: String, call: (CircleCIAPIClientV2) -> Observable<*>) =
+    assertRequest("PATCH", "/api/v2/schedule/schedule-id", expectedBody, MockResponse(body = scheduleJson()), call)
 
 private fun assertRequest(
     method: String,
