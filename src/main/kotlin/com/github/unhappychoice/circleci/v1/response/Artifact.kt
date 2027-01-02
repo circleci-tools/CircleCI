@@ -39,10 +39,10 @@ internal class ArtifactAdapterFactory : TypeAdapterFactory {
 }
 
 private class ArtifactFields(
-  val nodeIndex: Int?,
-  val path: String?,
-  val prettyPath: String?,
-  val url: String?
+  private val nodeIndex: Int? = null,
+  private val path: String? = null,
+  private val prettyPath: String? = null,
+  private val url: String? = null
 ) {
   fun toArtifact() = Artifact(
     nodeIndex ?: throw missingField("node_index"),

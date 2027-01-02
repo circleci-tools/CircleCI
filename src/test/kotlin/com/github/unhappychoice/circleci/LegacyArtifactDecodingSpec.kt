@@ -1,11 +1,17 @@
 package com.github.unhappychoice.circleci
 
 import com.github.unhappychoice.circleci.v1.response.Artifact
+import com.github.unhappychoice.circleci.v1.response.ArtifactAdapterFactory
+import com.google.gson.FieldNamingPolicy
+import com.google.gson.GsonBuilder
 import com.google.gson.JsonObject
 import com.google.gson.JsonSyntaxException
+import com.google.gson.reflect.TypeToken
 import io.reactivex.rxjava3.core.Observable
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.spekframework.spek2.Spek
 
 @Suppress("DEPRECATION")
@@ -15,6 +21,21 @@ object LegacyArtifactDecodingSpec : Spek({
     addProperty("path", "tmp/report.xml")
     addProperty("pretty_path", "report.xml")
     addProperty("url", "https://example.com/report.xml")
+  }
+
+  val gson = GsonBuilder()
+    .setFieldNamingPolicy(FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES)
+    .disableJdkUnsafe()
+    .create()
+
+  test("round-trips a complete artifact without JDK Unsafe") {
+    val artifact = gson.fromJson(complete, Artifact::class.java)
+    assertEquals(Artifact(0, "tmp/report.xml", "report.xml", "https://example.com/report.xml"), artifact)
+    assertEquals(complete, gson.toJsonTree(artifact))
+  }
+
+  test("leaves unrelated types to Gson") {
+    assertNull(ArtifactAdapterFactory().create(gson, TypeToken.get(String::class.java)))
   }
 
   fun checkRoute(name: String, request: (CircleCIAPIClient) -> Observable<List<Artifact>>) {
