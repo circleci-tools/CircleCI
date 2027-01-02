@@ -1,12 +1,16 @@
 package com.github.unhappychoice.circleci
 
+import com.github.unhappychoice.circleci.v2.request.CreateOrganizationRequest
 import com.github.unhappychoice.circleci.v2.request.CreatePipelineDefinitionRequest
 import com.github.unhappychoice.circleci.v2.request.CreatePipelineDefinitionRequest.CheckoutSource
 import com.github.unhappychoice.circleci.v2.request.CreatePipelineDefinitionRequest.ConfigSource
+import com.github.unhappychoice.circleci.v2.request.CreateTriggerRequest.EventSource.Schedule
+import com.github.unhappychoice.circleci.v2.request.CreateURLOrbAllowListEntryRequest
 import com.github.unhappychoice.circleci.v2.request.CreateUsageExportRequest
 import com.github.unhappychoice.circleci.v2.request.PatchClaimsRequest
 import com.github.unhappychoice.circleci.v2.request.PipelineDefinitionRepository
 import com.github.unhappychoice.circleci.v2.request.ScalarRequestAdapterFactory
+import com.github.unhappychoice.circleci.v2.request.UpdateTriggerRequest
 import com.google.gson.Gson
 import com.google.gson.JsonParser
 import com.google.gson.reflect.TypeToken
@@ -57,6 +61,65 @@ object ScalarRequestDecodingSpec : Spek({
                 Gson().fromJson(json, CreateUsageExportRequest::class.java)
             }
         }
+    }
+
+    test("rejects unsupported organization VCS types during construction and decoding") {
+        assertRejected<CreateOrganizationRequest>("""{"name":"org","vcs_type":"unknown"}""") {
+            CreateOrganizationRequest("org", "unknown")
+        }
+    }
+
+    val prefix = "https://example.com/"
+    test("rejects unsupported URL orb authentication during construction and decoding") {
+        assertRejected<CreateURLOrbAllowListEntryRequest>("""{"name":"orb","prefix":"$prefix","auth":"unknown"}""") {
+            CreateURLOrbAllowListEntryRequest("orb", prefix, "unknown")
+        }
+    }
+
+    test("rejects unsupported trigger presets during construction and decoding") {
+        assertRejected<UpdateTriggerRequest>("""{"event_preset":"unknown"}""") {
+            UpdateTriggerRequest(eventPreset = "unknown")
+        }
+    }
+
+    test("rejects unsupported schedule actors during construction and trigger update decoding") {
+        assertRejected<UpdateTriggerRequest>("""{"event_source":{"schedule":{"attribution_actor":"unknown"}}}""") {
+            UpdateTriggerRequest(eventSource = UpdateTriggerRequest.EventSource(schedule = Schedule(attributionActor = "unknown")))
+        }
+    }
+
+    test("rejects missing or null required organization fields") {
+        listOf("""{"vcs_type":"github"}""", """{"name":"org","vcs_type":null}""").forEach { json ->
+            assertThrows(IllegalArgumentException::class.java) { Gson().fromJson(json, CreateOrganizationRequest::class.java) }
+        }
+    }
+
+    test("rejects missing or null required URL orb fields") {
+        listOf(
+            """{"prefix":"$prefix","auth":"none"}""",
+            """{"name":"orb","auth":"none"}""",
+            """{"name":"orb","prefix":"$prefix","auth":null}"""
+        ).forEach { json ->
+            assertThrows(IllegalArgumentException::class.java) {
+                Gson().fromJson(json, CreateURLOrbAllowListEntryRequest::class.java)
+            }
+        }
+    }
+
+    test("round-trips organization and URL orb requests") {
+        assertRoundTrip("""{"name":"org","vcs_type":"github"}""", CreateOrganizationRequest("org", "github"))
+        assertRoundTrip(
+            """{"name":"orb","prefix":"$prefix","auth":"none"}""",
+            CreateURLOrbAllowListEntryRequest("orb", prefix, "none")
+        )
+    }
+
+    test("round-trips partial trigger updates with and without a preset") {
+        assertRoundTrip("""{"event_preset":"only-tags"}""", UpdateTriggerRequest(eventPreset = "only-tags"))
+        assertRoundTrip(
+            """{"disabled":false,"parameters":{"marker":null}}""",
+            UpdateTriggerRequest(disabled = false, parameters = mapOf("marker" to null))
+        )
     }
 
     val repo = PipelineDefinitionRepository("repo-id")
