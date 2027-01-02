@@ -18,7 +18,7 @@ data class CreateTriggerRequest(
     @SerializedName("event_name")
     val eventName: String? = null,
     val disabled: Boolean? = null,
-    @JsonAdapter(PipelineTriggerParametersAdapterFactory::class)
+    @JsonAdapter(RequestParametersAdapterFactory::class)
     @Redacted val parameters: Map<String, Any>? = null
 ) {
     override fun toString() = redactedToString(this)
@@ -75,7 +75,7 @@ data class CreateTriggerRequest(
                 else -> throw IllegalArgumentException("Unsupported trigger provider")
             }
             if (provider == "schedule") {
-                require(schedule != null) { "Specify schedule settings for schedule triggers" }
+                requireNotNull(schedule) { "Specify schedule settings for schedule triggers" }.requireValidActor()
             }
         }
 
@@ -93,6 +93,10 @@ data class CreateTriggerRequest(
             val attributionActor: String? = null
         ) {
             init {
+                requireValidActor()
+            }
+
+            internal fun requireValidActor() {
                 require(attributionActor == null || attributionActor == "current" || attributionActor == "system") {
                     "Unsupported attribution_actor"
                 }

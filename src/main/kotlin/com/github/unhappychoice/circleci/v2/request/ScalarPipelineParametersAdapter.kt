@@ -9,7 +9,7 @@ import com.google.gson.stream.JsonWriter
 
 internal class ScalarPipelineParametersAdapterFactory : TypeAdapterFactory {
     override fun <T> create(gson: Gson, type: TypeToken<T>): TypeAdapter<T> {
-        val delegate = PipelineTriggerParametersAdapterFactory().create(gson, type)
+        val delegate = RequestParametersAdapterFactory().create(gson, type)
         return object : TypeAdapter<T>() {
             override fun read(reader: JsonReader): T =
                 delegate.read(reader).also { requireScalarParameters(it as Map<*, *>) }
