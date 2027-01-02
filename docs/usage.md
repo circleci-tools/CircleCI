@@ -301,6 +301,33 @@ the same method, keeping the page size and project ID, if applicable. In the
 example, each project's run listing has a cursor separate from the project
 listing's cursor.
 
+### Reading V3 run errors and warnings on master
+
+Use `data.attributes` on the response from `getRun` or `waitForRun` to inspect
+a run's errors and warnings. A successful run can still have warnings.
+For example, to print diagnostics for a known run ID:
+
+```kotlin
+val attributes = v3.getRun(runId).blockingSingle().data.attributes
+attributes.errors.orEmpty().forEach { error ->
+    println("Error (${error.type}): ${error.message}")
+}
+attributes.warnings.orEmpty().forEach { warning ->
+    println("Warning (${warning.type}): ${warning.message}")
+    warning.url?.let { println(it) }
+}
+```
+
+Each summary from `listProjectRuns` or `listMyRuns` also exposes
+`attributes.errors` and `attributes.warnings`, so you can inspect diagnostics
+without fetching each run separately. Both lists are `null` when omitted or
+explicitly null in JSON. An empty array decodes to an empty list.
+
+Each entry requires a `type` and a `message`. A warning can also include a
+`description` and a `url`. A null entry or a missing or null required field
+causes decoding to fail with a `JsonSyntaxException` that identifies the
+offending entry or field, such as `warnings[1].message`.
+
 ### Reading VCS refs on master
 
 Each `RunSummary` from `listProjectRuns` or `listMyRuns` exposes `branch`, `tag`,
