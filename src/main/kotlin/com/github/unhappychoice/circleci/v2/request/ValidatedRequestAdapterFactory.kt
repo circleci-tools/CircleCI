@@ -13,14 +13,14 @@ internal class ValidatedRequestAdapterFactory : TypeAdapterFactory {
 }
 
 internal fun <T> TypeAdapter<T>.withValidatedSnapshot(): TypeAdapter<T> = object : TypeAdapter<T>() {
-    override fun read(reader: JsonReader): T = this@withValidatedSnapshot.read(reader)
+    override fun read(reader: JsonReader): T = validatedSnapshot(this@withValidatedSnapshot.read(reader))
 
     override fun write(writer: JsonWriter, value: T) {
         this@withValidatedSnapshot.write(writer, validatedSnapshot(value))
     }
 }
 
-// Data class copies run the constructor checks on the same collections Gson will write.
+// Data class copies run constructor checks on the collections we return or serialize.
 @Suppress("UNCHECKED_CAST")
 private fun <T> validatedSnapshot(value: T): T = when (value) {
     is CreateScheduleParameters -> value.copy(parameters = value.parameters.toMap())
