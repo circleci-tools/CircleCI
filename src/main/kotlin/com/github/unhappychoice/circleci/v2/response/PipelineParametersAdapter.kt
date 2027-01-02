@@ -1,9 +1,8 @@
 package com.github.unhappychoice.circleci.v2.response
 
-import com.github.unhappychoice.circleci.StringMapAdapterFactory
+import com.github.unhappychoice.circleci.losslessParametersAdapter
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonSyntaxException
-import com.google.gson.ToNumberPolicy
 import com.google.gson.TypeAdapter
 import com.google.gson.reflect.TypeToken
 import com.google.gson.stream.JsonReader
@@ -25,7 +24,7 @@ internal class PipelineParametersAdapter : TypeAdapter<Map<String, Any?>>() {
     override fun write(writer: JsonWriter, value: Map<String, Any?>) = delegate.write(writer, value)
 
     private companion object {
-        val delegate = GsonBuilder().pipelineParametersAdapter(
+        val delegate = GsonBuilder().losslessParametersAdapter(
             object : TypeToken<@JvmSuppressWildcards Map<String, Any?>>() {}
         )
     }
@@ -47,9 +46,3 @@ internal open class NullPreservingParametersAdapter<T>(private val delegate: Typ
         }
     }
 }
-
-internal fun <T> GsonBuilder.pipelineParametersAdapter(type: TypeToken<T>): TypeAdapter<T> =
-    setObjectToNumberStrategy(ToNumberPolicy.LAZILY_PARSED_NUMBER)
-        .registerTypeAdapterFactory(StringMapAdapterFactory(checkNestedObjects = true))
-        .create()
-        .getAdapter(type)

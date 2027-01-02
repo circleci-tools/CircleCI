@@ -1,5 +1,6 @@
 package com.github.unhappychoice.circleci.v2.request
 
+import com.github.unhappychoice.circleci.LosslessParametersAdapterFactory
 import com.github.unhappychoice.circleci.Redacted
 import com.github.unhappychoice.circleci.redactedToString
 import com.google.gson.annotations.JsonAdapter
@@ -18,7 +19,7 @@ data class CreateTriggerRequest(
     @SerializedName("event_name")
     val eventName: String? = null,
     val disabled: Boolean? = null,
-    @JsonAdapter(PipelineTriggerParametersAdapterFactory::class)
+    @JsonAdapter(LosslessParametersAdapterFactory::class)
     @Redacted val parameters: Map<String, Any>? = null
 ) {
     override fun toString() = redactedToString(this)
@@ -86,6 +87,7 @@ data class CreateTriggerRequest(
 
         data class Webhook(val sender: String? = null)
 
+        @JsonAdapter(TriggerRequestAdapterFactory::class)
         data class Schedule(
             @SerializedName("cron_expression")
             val cronExpression: String? = null,
@@ -93,6 +95,10 @@ data class CreateTriggerRequest(
             val attributionActor: String? = null
         ) {
             init {
+                requireValidAttributionActor()
+            }
+
+            internal fun requireValidAttributionActor() {
                 require(attributionActor == null || attributionActor == "current" || attributionActor == "system") {
                     "Unsupported attribution_actor"
                 }
