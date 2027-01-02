@@ -28,6 +28,17 @@ internal class ScalarRequestAdapterFactory : TypeAdapterFactory {
             provider = requireNotNull(value.provider) { "provider is required." },
             filePath = requireNotNull(value.filePath) { "file_path is required." }
         )
+        is CreateOrganizationRequest -> value.copy(
+            name = requireNotNull(value.name) { "name is required." },
+            vcsType = requireNotNull(value.vcsType) { "vcs_type is required." }
+        )
+        is CreateURLOrbAllowListEntryRequest -> value.copy(
+            name = requireNotNull(value.name) { "name is required." },
+            prefix = requireNotNull(value.prefix) { "prefix is required." },
+            auth = requireNotNull(value.auth) { "auth is required." }
+        )
+        is CreateTriggerRequest.EventSource.Schedule -> value.copy()
+        is UpdateTriggerRequest -> value.copy()
         else -> error("Unsupported request type")
     } as T
 }

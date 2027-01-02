@@ -86,7 +86,7 @@ data class CreateTriggerRequest(
 
         data class Webhook(val sender: String? = null)
 
-        @JsonAdapter(TriggerRequestAdapterFactory::class)
+        @JsonAdapter(ScalarRequestAdapterFactory::class)
         data class Schedule(
             @SerializedName("cron_expression")
             val cronExpression: String? = null,
@@ -94,10 +94,6 @@ data class CreateTriggerRequest(
             val attributionActor: String? = null
         ) {
             init {
-                requireValidSchedule()
-            }
-
-            internal fun requireValidSchedule() {
                 require(attributionActor == null || attributionActor == "current" || attributionActor == "system") {
                     "Unsupported attribution_actor"
                 }
