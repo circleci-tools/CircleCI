@@ -3,3 +3,4 @@ line-length = 100
 
 [lint]
 select = ["E4", "E7", "E9", "F", "B", "PLE", "PLW", "RUF", "S602", "S604", "S605"]
+extend-select = ["PGH003", "PGH004"]
