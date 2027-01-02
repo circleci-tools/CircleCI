@@ -22,9 +22,8 @@ object CreateTriggerRequestSpec : Spek({
     ).forEach { source ->
         test("decoding rejects invalid event source $source alone and inside a trigger") {
             assertThrows(IllegalArgumentException::class.java) { gson.fromJson(source, EventSource::class.java) }
-            assertThrows(IllegalArgumentException::class.java) {
-                gson.fromJson("""{"event_source":$source}""", CreateTriggerRequest::class.java)
-            }
+            val json = """{"event_source":$source,"event_name":"build","checkout_ref":"main","config_ref":"config"}"""
+            assertThrows(IllegalArgumentException::class.java) { gson.fromJson(json, CreateTriggerRequest::class.java) }
         }
     }
 
