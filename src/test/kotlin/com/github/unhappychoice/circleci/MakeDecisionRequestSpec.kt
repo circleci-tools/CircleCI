@@ -20,6 +20,14 @@ object MakeDecisionRequestSpec : Spek({
         assertEquals("""{"input":"{}","metadata":{"build":{"build_number":42}}}""", gson.toJson(request))
     }
 
+    test("decoding preserves the input and exact numeric metadata") {
+        val json = """{"input":"config","metadata":{"build":9007199254740993}}"""
+        val decoded = Gson().fromJson(json, MakeDecisionRequest::class.java)
+
+        assertEquals("config", decoded.input)
+        assertEquals(9007199254740993L, (decoded.metadata?.get("build") as Number).toLong())
+    }
+
     test("metadata uses the caller's registered serializer for nested values") {
         val serializer = JsonSerializer<BuildInfo> { build, _, _ -> JsonPrimitive("build-${build.buildNumber}") }
         val gson = GsonBuilder().registerTypeAdapter(BuildInfo::class.java, serializer).create()
