@@ -16,6 +16,7 @@ object LegacyBuildDetailsHttpSpec : Spek({
       val json = """
         {
           "build_num": 42,
+          "canceler": {"login": "bob"},
           "all_commit_details": [{"commit": "abc123", "author_login": "alice"}],
           "steps": [{"name": "Test", "actions": [{"exit_code": 1, "status": "failed"}]}]
         }
@@ -26,6 +27,7 @@ object LegacyBuildDetailsHttpSpec : Spek({
         assertEquals("GET", request.method)
         assertEquals(path, request.target)
         assertEquals(42, build.buildNum)
+        assertEquals("bob", build.canceler?.login)
         val commit = checkNotNull(build.allCommitDetails).single()
         assertEquals("abc123", commit.commit)
         assertEquals("alice", commit.authorLogin)

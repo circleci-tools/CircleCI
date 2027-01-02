@@ -46,7 +46,7 @@ object LegacyTransportSpec : Spek({
     test("shares the legacy connection pool across concurrent first access and authenticates both versions") {
         MockWebServer().use { server ->
             server.start()
-            repeat(2) { server.enqueue(userResponse()) }
+            repeat(2) { server.enqueue(MockResponse(body = legacyUserJson())) }
             val api = CircleCIAPIClient("test-token", server.url("/api/").toString())
             val barrier = CyclicBarrier(2)
             val executor = Executors.newFixedThreadPool(2)

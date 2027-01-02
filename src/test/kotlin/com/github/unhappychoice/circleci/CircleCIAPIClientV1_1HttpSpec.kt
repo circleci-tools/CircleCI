@@ -48,7 +48,8 @@ object CircleCIAPIClientV1_1HttpSpec: Spek({
   }
 
   test("#getMe() should replace null values in project maps") {
-    val body = """{"projects":{"example":null,"example":{"build_num":null,"build_num":42}}}"""
+    val projects = """{"example":null,"example":{"build_num":null,"build_num":42}}"""
+    val body = legacyUserJson(projects)
     withResponse(200, body) { client ->
       val user = client.getMe().blockingSingle()
       assertEquals(mapOf("build_num" to 42.0), user.projects["example"])

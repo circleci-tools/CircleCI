@@ -338,6 +338,7 @@ class CircleCIAPIClient private constructor(
   internal fun retrofitV1(baseUrl: String): Retrofit = Retrofit.Builder()
     .callFactory(legacyApiCalls())
     .baseUrl(baseUrl)
+    .addConverterFactory(LegacyUserConverterFactory)
     .addConverterFactory(converterV1())
     .addCallAdapterFactory(callAdapterFactory)
     .build()
