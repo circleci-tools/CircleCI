@@ -18,11 +18,9 @@ import java.io.InputStream
 import java.net.ProtocolException
 import java.net.Proxy
 import java.time.Duration
-import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.Semaphore
 import java.util.concurrent.ThreadPoolExecutor
-import java.util.concurrent.TimeUnit
 
 internal class ArtifactDownloader(
   transport: OkHttpClient,
@@ -120,10 +118,7 @@ private inline fun <T> withDownloadSlot(onDownloadWorker: Boolean, download: () 
 }
 
 private val artifactDownloadExecutor by lazy {
-  ThreadPoolExecutor(
-    ARTIFACT_DOWNLOAD_LIMIT, ARTIFACT_DOWNLOAD_LIMIT, 0L, TimeUnit.MILLISECONDS,
-    ArrayBlockingQueue(ARTIFACT_DOWNLOAD_PENDING_LIMIT),
-  ) { task ->
+  WorkerPool(ARTIFACT_DOWNLOAD_LIMIT, ARTIFACT_DOWNLOAD_PENDING_LIMIT) { task ->
     ArtifactDownloadThread(task)
   }
 }

@@ -3,7 +3,6 @@ package com.github.unhappychoice.circleci
 import io.reactivex.rxjava3.core.Scheduler
 import io.reactivex.rxjava3.core.Single
 import io.reactivex.rxjava3.schedulers.Schedulers
-import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
@@ -57,10 +56,9 @@ internal open class CircleCIWorker(task: Runnable, name: String) : Thread(task, 
 
 internal class PollTimerThread(task: Runnable) : CircleCIWorker(task, "CircleCI-poll-timer")
 
-internal open class BoundedExecutor(threadFactory: (Runnable) -> Thread) : ThreadPoolExecutor(
-    REJECTION_WORKERS, REJECTION_WORKERS, 0L, MILLISECONDS, ArrayBlockingQueue(REJECTION_PENDING_LIMIT),
-    { task -> threadFactory(task).apply { isDaemon = true } },
-    { task, pool ->
+internal open class BoundedExecutor(threadFactory: (Runnable) -> Thread) : WorkerPool(
+    REJECTION_WORKERS, REJECTION_PENDING_LIMIT,
+    rejectionHandler = { task, pool ->
         when (Thread.currentThread()) {
             // Retry the same repeat without blocking deadlines or retaining cancelled waits.
             is PollTimerThread -> pollTimerScheduler.scheduleDirect({
@@ -69,7 +67,8 @@ internal open class BoundedExecutor(threadFactory: (Runnable) -> Thread) : Threa
             is CircleCIWorker -> pool.enqueueWithoutRunningCallback(task)
             else -> task.run()
         }
-    }
+    },
+    threadFactory = { task -> threadFactory(task).apply { isDaemon = true } },
 ) {
     override fun <T> newTaskFor(task: Runnable, result: T) = newTaskFor(Executors.callable(task, result))
 
@@ -92,6 +91,8 @@ private fun ThreadPoolExecutor.enqueueWithoutRunningCallback(task: Runnable) {
     while (true) {
         try {
             queue.put(task)
+            // Direct insertion bypasses execute's worker check if the last worker timed out.
+            if (poolSize == 0) prestartCoreThread()
             if (interrupted) Thread.currentThread().interrupt()
             return
         } catch (_: InterruptedException) {

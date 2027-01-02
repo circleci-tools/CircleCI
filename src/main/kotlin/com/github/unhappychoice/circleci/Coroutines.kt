@@ -2,10 +2,7 @@ package com.github.unhappychoice.circleci
 
 import io.reactivex.rxjava3.core.Completable
 import io.reactivex.rxjava3.core.Observable
-import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.RejectedExecutionException
-import java.util.concurrent.ThreadPoolExecutor
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.rx3.await as awaitCompletion
 import kotlinx.coroutines.rx3.awaitSingle
 
@@ -46,9 +43,7 @@ suspend fun Completable.await() =
 
 internal const val AWAIT_PENDING_LIMIT = 256
 
-internal val awaitExecutor = ThreadPoolExecutor(
-    8, 8, 0L, TimeUnit.MILLISECONDS, ArrayBlockingQueue(AWAIT_PENDING_LIMIT),
-) { task ->
+internal val awaitExecutor = WorkerPool(8, AWAIT_PENDING_LIMIT) { task ->
     AwaitThread(task).apply { isDaemon = true }
 }
 

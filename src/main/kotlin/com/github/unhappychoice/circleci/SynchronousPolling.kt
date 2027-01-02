@@ -3,10 +3,8 @@ package com.github.unhappychoice.circleci
 import io.reactivex.rxjava3.core.Completable
 import io.reactivex.rxjava3.core.Observable
 import io.reactivex.rxjava3.disposables.Disposable
-import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ThreadPoolExecutor
-import java.util.concurrent.TimeUnit.MILLISECONDS
 
 internal const val SYNCHRONOUS_POLL_LIMIT = 8
 internal const val PENDING_POLL_LIMIT = 256
@@ -22,9 +20,7 @@ internal fun lookupWorker(stopped: PollCancellation) =
 private val lookupExecutor = pollExecutor("CircleCI-lookup-poll")
 private val requestExecutor = pollExecutor("CircleCI-request-poll")
 
-private fun pollExecutor(name: String) = ThreadPoolExecutor(
-    SYNCHRONOUS_POLL_LIMIT, SYNCHRONOUS_POLL_LIMIT, 0L, MILLISECONDS, ArrayBlockingQueue(PENDING_POLL_LIMIT)
-) { task ->
+private fun pollExecutor(name: String) = WorkerPool(SYNCHRONOUS_POLL_LIMIT, PENDING_POLL_LIMIT) { task ->
     CircleCIWorker(task, name)
 }
 
