@@ -568,6 +568,11 @@ object CircleCIAPIClientV3HttpSpec : Spek({
         Triple("populated", workflowSummaryJson(validWorkflow), workflowSummary),
         Triple("truncated with no items", workflowSummaryJson(""), workflowSummary.copy(items = emptyList())),
         Triple(
+            "zero counts",
+            """{"items":[],"count_by_phase":{"ended":0},"count_by_outcome":{"failed":0},"total_count":0,"is_truncated":false}""",
+            RunListResponse.WorkflowSummary(emptyList(), mapOf("ended" to 0), mapOf("failed" to 0), 0, false)
+        ),
+        Triple(
             "empty",
             """{"items":[],"count_by_phase":{},"count_by_outcome":{},"total_count":0,"is_truncated":false}""",
             RunListResponse.WorkflowSummary(emptyList(), emptyMap(), emptyMap(), 0, false)
@@ -583,6 +588,25 @@ object CircleCIAPIClientV3HttpSpec : Spek({
 
                 assertEquals(expected, client.listProjectRuns(projectId).blockingSingle().data.first().attributes.workflows)
                 assertEquals(expected, client.listMyRuns().blockingSingle().data.first().attributes.workflows)
+            }
+        }
+    }
+
+    val validSummary = workflowSummaryJson(validWorkflow)
+    listOf(
+        "string truncation flag (unknown)" to validSummary.replace("true", "\"unknown\""),
+        "string truncation flag (false)" to validSummary.replace("true", "\"false\""),
+        "null phase count" to validSummary.replace("\"ended\":5", "\"ended\":null"),
+        "null outcome count" to validSummary.replace("\"failed\":1", "\"failed\":null")
+    ).forEach { (scenario, workflows) ->
+        test("both run listings reject workflows with a $scenario") {
+            MockWebServer().use { server ->
+                server.start()
+                repeat(2) { server.enqueue(runPage("null", "{}", workflows = workflows)) }
+                val client = server.client()
+
+                client.listProjectRuns(projectId).test().assertFailure(JsonSyntaxException::class.java)
+                client.listMyRuns().test().assertFailure(JsonSyntaxException::class.java)
             }
         }
     }
