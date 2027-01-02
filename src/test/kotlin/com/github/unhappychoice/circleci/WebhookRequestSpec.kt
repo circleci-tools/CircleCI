@@ -43,6 +43,23 @@ object WebhookRequestSpec : Spek({
         }
     }
 
+    listOf("name", "url", "signing-secret", "scope", "events").forEach { field ->
+        test("decoding a webhook requires $field") {
+            val json = gson.toJsonTree(createRequest(listOf("workflow-completed"))).asJsonObject
+            json.remove(field)
+            assertThrows(IllegalArgumentException::class.java) {
+                gson.fromJson(json, CreateWebhookRequest::class.java)
+            }
+        }
+    }
+
+    test("decoding a null verify-tls keeps the constructor default") {
+        val request = createRequest(listOf("workflow-completed"))
+        val json = gson.toJsonTree(request).asJsonObject
+        json.add("verify-tls", null)
+        assertEquals(request, gson.fromJson(json, CreateWebhookRequest::class.java))
+    }
+
     test("create and update reject invalid destinations without exposing credentials") {
         val create = createRequest(listOf("workflow-completed"))
         listOf(
