@@ -161,15 +161,16 @@ object AsyncRequestEncodingSpec : Spek({
         MockWebServer().use { server ->
             server.start()
             val api = CircleCIAPIClient.async("test-token", server.url("/api/").toString(), transport)
-            // Keep the encoding task independent so the post-encoding cancellation check runs.
-            val request = Request.Builder().url(server.url("/api/v2/pipeline/continue"))
-                .tag(SerialDisposable::class.java, SerialDisposable())
-                .post(body)
-                .build()
+            val request = Request.Builder().url(server.url("/api/v2/pipeline/continue")).post(body).build()
             call = api.okHttpV2.newCall(request)
-
-            val error = assertThrowsExactly(IOException::class.java) { call.execute().close() }
+            val error = assertThrows(IOException::class.java) { call.execute().close() }
             assertEquals("Canceled", error.message)
+
+            // Keep the encoding task independent so the post-encoding cancellation check runs.
+            val queuedRequest = request.newBuilder().tag(SerialDisposable::class.java, SerialDisposable()).build()
+            call = api.okHttpV2.newCall(queuedRequest)
+            val queuedError = assertThrowsExactly(IOException::class.java) { call.execute().close() }
+            assertEquals("Canceled", queuedError.message)
             assertEquals(0, server.requestCount)
         }
     }
