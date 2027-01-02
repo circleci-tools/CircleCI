@@ -12,7 +12,7 @@ data class RollbackProjectRequest(
     @SerializedName("target_version") val targetVersion: String,
     val reason: String? = null,
     val namespace: String? = null,
-    @JsonAdapter(PipelineTriggerParametersAdapterFactory::class)
+    @JsonAdapter(RequestParametersAdapterFactory::class)
     @Redacted val parameters: Map<String, Any>? = null
 ) {
     override fun toString() = redactedToString(this)

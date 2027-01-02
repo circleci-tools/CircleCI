@@ -2,7 +2,7 @@ package com.github.unhappychoice.circleci.v3.request
 
 import com.github.unhappychoice.circleci.TriggerReferenceDeserializer
 import com.github.unhappychoice.circleci.requireTriggerReference
-import com.github.unhappychoice.circleci.v2.request.PipelineTriggerParametersAdapterFactory
+import com.github.unhappychoice.circleci.v2.request.RequestParametersAdapterFactory
 import com.google.gson.annotations.JsonAdapter
 
 /** CircleCI enforces matching ref types when config and checkout use the same repository. */
@@ -27,7 +27,7 @@ class TriggerRunRequest(
     private data class Attributes(
         private val config: Ref?,
         private val checkout: Ref?,
-        @JsonAdapter(PipelineTriggerParametersAdapterFactory::class)
+        @JsonAdapter(RequestParametersAdapterFactory::class)
         private val parameters: Map<String, Any>?
     )
     private data class References(val pipeline: Pipeline)

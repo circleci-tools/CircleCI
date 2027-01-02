@@ -18,7 +18,7 @@ data class CreateTriggerRequest(
     @SerializedName("event_name")
     val eventName: String? = null,
     val disabled: Boolean? = null,
-    @JsonAdapter(PipelineTriggerParametersAdapterFactory::class)
+    @JsonAdapter(RequestParametersAdapterFactory::class)
     @Redacted val parameters: Map<String, Any>? = null
 ) {
     override fun toString() = redactedToString(this)
