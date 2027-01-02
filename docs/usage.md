@@ -104,6 +104,32 @@ overload with `pageToken = null` to fetch the first page. Pass the response's
 For `getOrganizationGroups(orgId, pageToken, limit)`, the annotated declaration
 is on `CircleCIAPIClientV2Service` itself.
 
+### Rerunning a V2 workflow on master
+
+Call `client.rerunWorkflow(workflowId)` on a V2 client to rerun the whole
+workflow. The client sends an empty JSON object by default. To rerun from
+the failed job, pass `fromFailed = true` and omit `jobs` entirely.
+
+```kotlin
+import com.github.unhappychoice.circleci.v2.request.RerunWorkflowRequest
+
+val rerun = client.rerunWorkflow(
+    workflowId,
+    RerunWorkflowRequest(fromFailed = true),
+).blockingSingle()
+val snapshot = client.getWorkflowById(rerun.workflowId).blockingSingle()
+println(snapshot.status)
+```
+
+Use the returned `rerun.workflowId` to check the new workflow or
+[wait for it to finish](#waiting-for-a-v2-workflow-on-master).
+
+To rerun selected jobs, pass their IDs in `jobs`. Both `enableSsh = true`
+and `sparseTree = true` require a nonempty job list. For example, use
+`RerunWorkflowRequest(jobs = listOf(jobId), enableSsh = true)` to enable SSH
+for the triggering user. Combining `fromFailed = true` with any job list,
+even an empty one, throws `IllegalArgumentException` when you construct the request.
+
 ### Waiting for a V2 workflow on master
 
 Use `getWorkflowById(workflowId)` for a single snapshot. To wait for a workflow
