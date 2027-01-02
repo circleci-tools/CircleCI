@@ -253,6 +253,7 @@ object CredentialRedactionSpec : Spek({
         val value = "dummy-v1-response-value"
         val json = """{"name":"EXAMPLE","value":"$value"}"""
         val response = v1Gson.fromJson(json, EnvironmentVariable::class.java)
+        assertEquals(value, v1Gson.toJsonTree(response).asJsonObject["value"].asString)
 
         assertEquals("EXAMPLE", response.name)
         assertEquals(value, response.value)
