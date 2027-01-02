@@ -66,6 +66,12 @@ object WorkflowRerunSpec : Spek({
         }
     }
 
+    test("preserves an explicit empty jobs array without rerun options") {
+        assertRerun("""{"jobs":[]}""") {
+            it.rerunWorkflow("workflow-id", RerunWorkflowRequest(jobs = emptyList()))
+        }
+    }
+
     test("rejects selected jobs combined with a rerun from the failed job") {
         assertThrows(IllegalArgumentException::class.java) {
             RerunWorkflowRequest(jobs = listOf("job-id"), fromFailed = true)
@@ -85,6 +91,24 @@ object WorkflowRerunSpec : Spek({
 
         test("rejects sparse tree reruns with jobs = $jobs") {
             assertThrows(IllegalArgumentException::class.java) { RerunWorkflowRequest(jobs = jobs, sparseTree = true) }
+        }
+    }
+
+    test("rejects SSH reruns with a whitespace-only job ID") {
+        assertThrows(IllegalArgumentException::class.java) {
+            RerunWorkflowRequest(jobs = listOf("   "), enableSsh = true)
+        }
+    }
+
+    test("rejects sparse tree reruns with an empty job ID") {
+        assertThrows(IllegalArgumentException::class.java) {
+            RerunWorkflowRequest(jobs = listOf(""), sparseTree = true)
+        }
+    }
+
+    test("rejects a blank job ID among selected jobs without rerun options") {
+        assertThrows(IllegalArgumentException::class.java) {
+            RerunWorkflowRequest(jobs = listOf("job-id", "\t"))
         }
     }
 
